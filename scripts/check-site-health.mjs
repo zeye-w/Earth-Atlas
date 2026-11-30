@@ -1,4 +1,5 @@
 import { checkStarlink } from "./starlink-health.mjs";
+import { classify, FEED_ERROR_STREAK } from "./health-streaks.mjs";
 /**
  * Production health check: the deployed site, its Worker endpoints and the
  * public feeds the browser calls directly, each parsed with the app's own
@@ -9,7 +10,9 @@ import { checkStarlink } from "./starlink-health.mjs";
  *
  *   node --experimental-strip-types scripts/check-site-health.mjs [report.md]
  *
- * Exit code 1 when a check still fails after one retry. Writes a Markdown
+ * Exit code 1 when the site or Worker still fails after one retry, or a public
+ * feed has failed FEED_ERROR_STREAK runs in a row (health-streaks.mjs); a
+ * shorter feed outage is only a warning in the report. Writes a Markdown
  * report (first argument) for the issue body.
  */
 import { writeFileSync, readFileSync, mkdirSync } from "node:fs";
@@ -179,7 +182,7 @@ async function run([area, name, check]) {
   try {
     return { area, name, ok: true, detail: await check(), ms: Date.now() - started };
   } catch (error) {
-    return { area, name, ok: false, detail: String(error?.message ?? error).slice(0, 200), ms: Date.now() - started };
+    return { area, name, ok: false, cooldown: error?.cooldown === true, detail: String(error?.message ?? error).slice(0, 200), ms: Date.now() - started };
   }
 }
 
@@ -193,15 +196,30 @@ if (failedFirst.length) {
   results = results.map((r) => retried.find((x) => x.name === r.name) ?? r);
 }
 
-const failed = results.filter((r) => !r.ok);
-for (const r of results) console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.area.padEnd(6)} ${r.name.padEnd(26)} ${r.detail} (${r.ms} ms)`);
+// Feed failure streaks live beside the Starlink cache, which the workflow keeps between runs.
+const STREAKS = ".cache/site-health/streaks.json";
+let previous = {};
+try { previous = JSON.parse(readFileSync(STREAKS, "utf8")); } catch { /* first run or no cache */ }
+const classified = classify(results, previous);
+results = classified.results;
+mkdirSync(".cache/site-health", { recursive: true });
+writeFileSync(STREAKS, JSON.stringify(classified.streaks));
+
+const failed = results.filter((r) => r.level === "error");
+const warned = results.filter((r) => r.level === "warning");
+const mark = { pass: "PASS", warning: "WARN", error: "FAIL" };
+const icon = { pass: "✅", warning: "⚠️", error: "❌" };
+const note = (r) => r.level === "warning" ? ` — failed ${r.streak} run${r.streak > 1 ? "s" : ""} in a row; an error after ${FEED_ERROR_STREAK}` : "";
+for (const r of results) console.log(`${mark[r.level]}  ${r.area.padEnd(6)} ${r.name.padEnd(26)} ${r.detail}${note(r)} (${r.ms} ms)`);
 if (report) {
+  const when = `checked ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC against ${SITE}`;
+  const warnings = warned.length ? `, ${warned.length} public feed${warned.length > 1 ? "s" : ""} warning (an error after ${FEED_ERROR_STREAK} failed runs in a row)` : "";
   const lines = [
-    failed.length ? `**${failed.length} of ${results.length} checks failing** (transient feeds retried once; CelesTrak downloads limited to 2-hour intervals), checked ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC against ${SITE}.` : `All ${results.length} checks pass.`,
+    failed.length ? `**${failed.length} of ${results.length} checks failing**${warnings} (transient feeds retried once; CelesTrak downloads limited to 2-hour intervals), ${when}.` : `All ${results.length} checks pass${warnings}, ${when}.`,
     "",
     "| | Area | Check | Detail |",
     "|---|---|---|---|",
-    ...results.map((r) => `| ${r.ok ? "✅" : "❌"} | ${r.area} | ${r.name} | ${r.detail.replace(/\|/g, "\\|")} |`),
+    ...results.map((r) => `| ${icon[r.level]} | ${r.area} | ${r.name} | ${(r.detail + note(r)).replace(/\|/g, "\\|")} |`),
   ];
   writeFileSync(report, lines.join("\n") + "\n");
   writeFileSync(report + ".failing", failed.map((r) => r.name).sort().join("\n"));
