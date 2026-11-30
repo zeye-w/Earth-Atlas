@@ -23,7 +23,8 @@ export async function checkStarlink({ read, write, request, now = Date.now() }) 
   } catch { /* Missing or corrupt cache must not pass the check. */ }
   if (cached) return `${cached.count} satellites (validated cache, ${Math.floor((now - cached.at) / 60000)} min old; no upstream download)`;
   if (Number.isFinite(previous?.attemptAt) && previous.attemptAt <= now && now - previous.attemptAt < CONSTELLATION_CACHE_MS) {
-    throw new Error('CelesTrak download cooldown: last attempt was less than 2 hours ago; no recent validated cache');
+    // Not a new observation: the streak in health-streaks.mjs leaves it unchanged.
+    throw Object.assign(new Error('CelesTrak download cooldown: last attempt was less than 2 hours ago; no recent validated cache'), { cooldown: true });
   }
   await write({ ...previous, attemptAt: now });
   const response = await request();

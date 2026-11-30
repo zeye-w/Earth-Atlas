@@ -3,6 +3,8 @@ name: Site health
 # the browser uses (scripts/check-site-health.mjs). While anything fails, one
 # open issue labelled "site-health" tracks it (a comment whenever the set of
 # failing checks changes); it is closed once everything passes again.
+# A failing public feed is only a warning until it fails 3 runs in a row
+# (scripts/health-streaks.mjs); the site and Worker fail at once.
 # CelesTrak asks for at most one download of the same data every two hours.
 # Also started by the Worker's cron (worker/dispatch.ts), as GitHub's own schedule runs late.
 on:
@@ -27,8 +29,10 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: .cache/site-health
-          key: site-health-starlink-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: site-health-starlink-v1-
+          key: site-health-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            site-health-v2-
+            site-health-starlink-v1-
       - name: Check the site, its Worker and its feeds
         id: health
         continue-on-error: true
@@ -37,7 +41,7 @@ jobs:
         if: always()
         with:
           path: .cache/site-health
-          key: site-health-starlink-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          key: site-health-v2-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Open, update or close the site-health issue
         env:
           GH_TOKEN: ${{ github.token }}
