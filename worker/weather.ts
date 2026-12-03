@@ -1,4 +1,5 @@
 import { parseWeather } from "../src/weatherData.ts";
+import type { LastGood } from "./lastGood.ts";
 let cached: { body: string; at: number } | undefined;
 let pending: Promise<string> | undefined;
 const RELEASE =
@@ -6,6 +7,7 @@ const RELEASE =
 export async function weatherResponse(
   request: Request,
   assets: { fetch: (request: Request) => Promise<Response> },
+  store?: LastGood,
 ): Promise<Response> {
   if (!["GET", "HEAD"].includes(request.method))
     return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
@@ -40,8 +42,14 @@ export async function weatherResponse(
       }
       const body = new TextDecoder().decode(buffer);
       parseWeather(JSON.parse(body));
+      store?.save("weather", body);
       return body;
     } catch {
+      // Another isolate's last good release, while it is still valid.
+      const saved = await store?.read("weather", 24 * 3_600_000);
+      if (saved) {
+        try { parseWeather(JSON.parse(saved)); return saved; } catch { /* expired: try the bundled copy */ }
+      }
       const fallback = await assets.fetch(
         new Request(new URL("/data/weather/latest.json", request.url)),
       );

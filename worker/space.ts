@@ -11,6 +11,8 @@ const FRESH_MS = 30 * 60_000;
 const STALE_MS = 48 * 3_600_000;
 const MAX_BYTES = 800_000;
 
+import type { LastGood } from "./lastGood.ts";
+
 let cached: { body: string; at: number } | null = null;
 let pending: Promise<string> | null = null;
 
@@ -31,16 +33,18 @@ function reply(body: string, status = 200): Response {
   });
 }
 
-export async function spaceResponse(request: Request): Promise<Response> {
+export async function spaceResponse(request: Request, store?: LastGood): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
   const now = Date.now();
   if (cached && now - cached.at < FRESH_MS) return reply(cached.body);
   try {
-    pending ??= load().then((body) => { cached = { body, at: Date.now() }; return body; }).finally(() => { pending = null; });
+    pending ??= load().then((body) => { cached = { body, at: Date.now() }; store?.save("space", body); return body; }).finally(() => { pending = null; });
     return reply(await pending);
   } catch (error) {
     console.warn("Space data unavailable", String(error));
     if (cached && now - cached.at < STALE_MS) return reply(cached.body);
+    const saved = await store?.read("space", STALE_MS);
+    if (saved) return reply(saved);
     return reply(JSON.stringify({ error: "Space data unavailable" }), 502);
   }
 }
