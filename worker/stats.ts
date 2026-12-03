@@ -12,7 +12,7 @@ import { ADMIN_HTML } from "./statsAdmin.ts";
  * Storage is the D1 database bound as STATS. Without it collection is a
  * no-op and the dashboard says statistics are not set up yet.
  */
-interface D1Statement { bind(...values: unknown[]): D1Statement; run(): Promise<unknown>; all<T>(): Promise<{ results: T[] }>; first<T>(): Promise<T | null> }
+export interface D1Statement { bind(...values: unknown[]): D1Statement; run(): Promise<unknown>; all<T>(): Promise<{ results: T[] }>; first<T>(): Promise<T | null> }
 export interface D1Database { prepare(sql: string): D1Statement; batch(statements: D1Statement[]): Promise<unknown> }
 export interface StatsEnv { STATS?: D1Database; STATS_TOKEN?: string }
 interface Ctx { waitUntil(promise: Promise<unknown>): void }

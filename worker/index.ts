@@ -5,6 +5,7 @@ import { launchesResponse } from "./launches.ts";
 import { hazardsResponse } from "./hazards.ts";
 import { spaceResponse } from "./space.ts";
 import { runSchedule, type DispatchEnv } from "./dispatch.ts";
+import { lastGood, type LastGood } from "./lastGood.ts";
 /**
  * Cloudflare Worker in front of the static site. Only /api/* reaches it
  * (see run_worker_first in wrangler.jsonc); everything else is served
@@ -43,17 +44,22 @@ let cached: { body: string; fetchedAt: number } | null = null;
 let pending: Promise<string> | null = null;
 
 /** The latest snapshot published by the flight-data workflow (see src/flightData.ts for why). */
+/** Throws unless the snapshot is decodable, large enough and recent enough to show. */
+function checkFlights(body: string): void {
+  const { time, flights } = decodeFlights(JSON.parse(body));
+  if (flights.length < 100) throw new Error("flight snapshot: only " + flights.length + " aircraft");
+  const age = Date.now() - time;
+  // Old traffic is not shown as current: the workflow has stopped or its feed failed.
+  if (age > FLIGHT_SNAPSHOT_MAX_AGE_MS) throw new Error("flight snapshot is " + Math.round(age / 60_000) + " min old");
+}
+
 async function refresh(): Promise<string> {
   const response = await fetch(FLIGHT_SNAPSHOT_URL, { headers: { "User-Agent": FLIGHT_USER_AGENT }, signal: AbortSignal.timeout(15_000) })
     .catch((error) => { throw new Error("flight snapshot: " + (error instanceof Error ? error.message : String(error))); });
   if (!response.ok) throw new Error("flight snapshot: HTTP " + response.status);
   const body = await response.text();
   if (body.length > MAX_SNAPSHOT_BYTES) throw new Error("flight snapshot: oversized");
-  const { time, flights } = decodeFlights(JSON.parse(body));
-  if (flights.length < 100) throw new Error("flight snapshot: only " + flights.length + " aircraft");
-  const age = Date.now() - time;
-  // Old traffic is not shown as current: the workflow has stopped or its feed failed.
-  if (age > FLIGHT_SNAPSHOT_MAX_AGE_MS) throw new Error("flight snapshot is " + Math.round(age / 60_000) + " min old");
+  checkFlights(body);
   cached = { body, fetchedAt: Date.now() };
   return body;
 }
@@ -65,15 +71,18 @@ function reply(body: string, status = 200): Response {
   });
 }
 
-async function flights(): Promise<Response> {
+async function flights(store?: LastGood): Promise<Response> {
   const now = Date.now();
   if (cached && now - cached.fetchedAt < FRESH_MS) return reply(cached.body);
   try {
-    pending ??= refresh().finally(() => { pending = null; });
+    pending ??= refresh().then((body) => { store?.save("flights", body); return body; }).finally(() => { pending = null; });
     return reply(await pending);
   } catch (error) {
     console.warn("Flight feeds unavailable", String(error));
     if (cached && now - cached.fetchedAt < STALE_MS) return reply(cached.body);
+    // Another isolate's last good snapshot, if its traffic is still recent enough to show.
+    const saved = await store?.read("flights", FLIGHT_SNAPSHOT_MAX_AGE_MS);
+    if (saved) { try { checkFlights(saved); return reply(saved); } catch { /* too old: report the outage */ } }
     // Which feeds failed and how (public hosts and status codes only).
     return reply(JSON.stringify({ error: "Flight data unavailable", detail: (error instanceof Error ? error.message : String(error)).slice(0, 300) }), 502);
   }
@@ -82,20 +91,21 @@ async function flights(): Promise<Response> {
 export default {
   async fetch(request: Request, env: Env, ctx: DnsFlowsContext): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname === "/data/weather/latest.json") return weatherResponse(request, env.ASSETS);
+    const store = () => lastGood(env.STATS, ctx);
+    if (url.pathname === "/data/weather/latest.json") return weatherResponse(request, env.ASSETS, store());
     if (url.pathname === "/api/internet/dns-flows") {
       if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
       return dnsFlowsResponse(request, env.ASSETS, ctx);
     }
-    if (url.pathname === "/api/launches") return launchesResponse(request);
-    if (url.pathname === "/api/hazards") return hazardsResponse(request);
-    if (url.pathname === "/api/space") return spaceResponse(request);
+    if (url.pathname === "/api/launches") return launchesResponse(request, store());
+    if (url.pathname === "/api/hazards") return hazardsResponse(request, store());
+    if (url.pathname === "/api/space") return spaceResponse(request, store());
     if (url.pathname === "/api/stats/collect") return collectStats(request, env, ctx);
     if (url.pathname === "/api/stats/summary") return statsSummary(request, env);
     if (url.pathname === "/admin" || url.pathname === "/admin/") return adminPage();
     if (url.pathname === "/api/flights") {
       if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
-      return flights();
+      return flights(store());
     }
     return env.ASSETS.fetch(request);
   },
