@@ -3,6 +3,7 @@ import { selectProbes, anchorPageUrl, ANCHOR_PAGE_LIMIT, ANCHOR_PAGE_SIZE, PROBE
 import { parseRootSites } from './ripeAtlas/roots.ts';
 import { DNS_MEASUREMENTS, buildSnapshot, type AtlasResult } from '../src/internet/dnsFlows.ts';
 import { ROOT_LETTERS, type LonLat, type RootLetter, type RootInstance } from '../src/internet/types.ts';
+import type { LastGood } from './lastGood.ts';
 export interface Assets {
     fetch(request: Request): Promise<Response>;
 }
@@ -11,6 +12,8 @@ export interface DnsFlowsContext {
 }
 const TTL = 300000;
 const ROOT_TTL = 86400000;
+/** When RIPE Atlas fails and no isolate or edge copy is left, another isolate's snapshot (kept in D1) may be served this long. */
+const SAVED_TTL = 3 * 3600000;
 class RootsUnavailable extends Error {
 }
 const UA = 'Earth-Atlas (+https://github.com/zeye-w/Earth-Atlas)';
@@ -161,7 +164,7 @@ export function createDnsFlowsHandler(network: typeof fetch = fetch, clock = Dat
         await cache?.put(key, new Response(JSON.stringify({ at: locations.at, points: [...points] }), { headers: { 'Cache-Control': 'public, max-age=86400' } })).catch(() => undefined);
         return points;
     }
-    return async (request: Request, _assets?: Assets, ctx?: DnsFlowsContext): Promise<Response> => {
+    return async (request: Request, _assets?: Assets, ctx?: DnsFlowsContext, store?: LastGood): Promise<Response> => {
         if (!['GET', 'HEAD'].includes(request.method))
             return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
         const origin = new URL(request.url).origin;
@@ -198,6 +201,7 @@ export function createDnsFlowsHandler(network: typeof fetch = fetch, clock = Dat
                     const entry = { body: JSON.stringify(snapshot), at: clock() };
                     await cache?.put(key, new Response(entry.body, { headers: { 'Cache-Control': 'public, max-age=300' } })).catch(() => undefined);
                     cached = entry;
+                    store?.save('dns-flows', entry.body);
                     return entry;
                 })().finally(() => { pending = undefined; });
                 try {
@@ -215,6 +219,10 @@ export function createDnsFlowsHandler(network: typeof fetch = fetch, clock = Dat
             // Say which upstream failed (no secrets: public URLs and status codes only).
             const detail = (error instanceof Error ? error.message : String(error)).slice(0, 300);
             console.warn('DNS flows unavailable', detail);
+            // A brief RIPE Atlas timeout on a cold isolate: fall back on the last good snapshot in D1.
+            const saved = await store?.read('dns-flows', SAVED_TTL);
+            if (saved)
+                return new Response(request.method === 'HEAD' ? null : saved, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
             return new Response(request.method === 'HEAD' ? null : JSON.stringify({ error: 'Measured DNS flows temporarily unavailable', detail }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
         }
     };

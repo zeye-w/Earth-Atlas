@@ -95,7 +95,7 @@ export default {
     if (url.pathname === "/data/weather/latest.json") return weatherResponse(request, env.ASSETS, store());
     if (url.pathname === "/api/internet/dns-flows") {
       if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
-      return dnsFlowsResponse(request, env.ASSETS, ctx);
+      return dnsFlowsResponse(request, env.ASSETS, ctx, store());
     }
     if (url.pathname === "/api/launches") return launchesResponse(request, store());
     if (url.pathname === "/api/hazards") return hazardsResponse(request, store());
@@ -113,5 +113,8 @@ export default {
   /** Cron trigger (wrangler.jsonc): start the data workflows that are due (worker/dispatch.ts). */
   async scheduled(controller: { scheduledTime: number }, env: Env, ctx: DnsFlowsContext): Promise<void> {
     ctx.waitUntil(runSchedule(controller.scheduledTime, env));
+    // Keep the D1 copy of the flight snapshot under 15 minutes old even with no visitors, so a
+    // request that meets the release asset mid-replacement (404) still has a fallback.
+    ctx.waitUntil(flights(lastGood(env.STATS, ctx)).then(() => undefined, () => undefined));
   },
 };
