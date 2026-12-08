@@ -244,3 +244,14 @@ test('requests never use redirect "error" (Cloudflare Workers reject it) and sti
   assert.equal(response.status, 503);
   assert.match((await response.json()).detail, /Upstream redirect 302 from root-servers\.org\/root\/[A-M]\/json\//);
 });
+test('a RIPE Atlas outage on a cold isolate falls back on the last good snapshot kept in D1',async()=>{
+ const failing=async()=>{throw new Error('The operation was aborted due to timeout');};
+ const store={saved:'{"generatedAt":"x","flows":[]}',save(){},async read(name,maxAgeMs){assert.equal(name,'dns-flows');assert.ok(maxAgeMs>=2*3600000);return this.saved;}};
+ const edge={match:async()=>undefined,put:async()=>undefined};
+ const handler=createDnsFlowsHandler(failing,Date.now,edge,async()=>{});
+ const ok=await handler(new Request('https://example.test/api/internet/dns-flows'),undefined,undefined,store);
+ assert.equal(ok.status,200);assert.equal(await ok.text(),store.saved);
+ store.saved=null;
+ const down=await createDnsFlowsHandler(failing,Date.now,edge,async()=>{})(new Request('https://example.test/api/internet/dns-flows'),undefined,undefined,store);
+ assert.equal(down.status,503);
+});
