@@ -116,5 +116,8 @@ export default {
     // Keep the D1 copy of the flight snapshot under 15 minutes old even with no visitors, so a
     // request that meets the release asset mid-replacement (404) still has a fallback.
     ctx.waitUntil(flights(lastGood(env.STATS, ctx)).then(() => undefined, () => undefined));
+    // The same for natural hazards: if EONET and GDACS both fail, the copy served is at most
+    // about 30 minutes old (FRESH_MS) instead of however long ago the last visitor came.
+    ctx.waitUntil(hazardsResponse(new Request("https://cron.invalid/api/hazards"), lastGood(env.STATS, ctx)).then(() => undefined, () => undefined));
   },
 };
