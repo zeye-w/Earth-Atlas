@@ -11,12 +11,19 @@ const smoothstep = (edge0: number, edge1: number, x: number) => {
 };
 
 export function lightPixel(r: number, g: number, b: number): [number, number, number, number] {
-  const warmth = 0.62 * r + 0.48 * g - 0.55 * b;
-  // Reject cool reflected terrain before boosting small warm settlements.
-  const emission = Math.max(smoothstep(0, 0.22, (r - b) / Math.max(16, r)), smoothstep(170, 235, 0.2126 * r + 0.7152 * g + 0.0722 * b));
-  const alpha = smoothstep(10, 110, warmth) ** 0.9 * emission;
+  // Moonlit ground and the navy background have red at about half of blue;
+  // whatever red exceeds that is emitted light. This keeps small towns that
+  // sit on blue terrain (their pixels mix light with ground) instead of
+  // dropping every pixel that is not clearly warm.
+  const excess = r - 0.6 * b;
+  const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  // Bright pixels are lit enough to show their own colour: grey or bluish
+  // ones there are moonlit desert, snow or cloud, not lights.
+  const warm = smoothstep(0, 0.22, (r - b) / Math.max(16, r));
+  const gate = 1 - smoothstep(70, 110, luma) * (1 - warm);
+  const alpha = Math.max(smoothstep(6, 70, excess) ** 0.7 * gate, smoothstep(170, 235, luma));
   // Sodium-amber for dim lights, whitening toward bright city cores.
-  const hot = smoothstep(70, 200, warmth);
+  const hot = smoothstep(60, 190, excess);
   return [255, Math.round(184 + 62 * hot), Math.round(108 + 120 * hot), Math.round(alpha * 255)];
 }
 

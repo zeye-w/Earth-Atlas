@@ -30,3 +30,9 @@ test("cool terrain is rejected and transparent source pixels stay transparent", 
   extractLights(data);
   assert.equal(data[3],0);assert.equal(data[7],128);
 });
+
+test("dim towns mixed with blue ground are kept", () => {
+  assert.ok(lightPixel(51, 47, 55)[3] > 30, "town pixel on moonlit ground");
+  assert.ok(lightPixel(68, 59, 55)[3] > 120);
+  assert.equal(lightPixel(30, 29, 58)[3], 0, "plain moonlit ground");
+});
