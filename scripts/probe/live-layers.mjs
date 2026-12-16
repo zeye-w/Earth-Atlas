@@ -35,3 +35,4 @@ for (const [name, path] of [["default", "/?lang=zh"], ["night-arctic", scene(150
   await context.close();
 }
 await browser.close();
+// run 2

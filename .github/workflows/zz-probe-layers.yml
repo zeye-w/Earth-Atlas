@@ -4,7 +4,7 @@ on:
     branches: [claude/exciting-hypatia-1rt14s]
     paths: ["scripts/probe/**", ".github/workflows/zz-probe-layers.yml"]
 permissions:
-  contents: read
+  contents: write
 jobs:
   probe:
     runs-on: ubuntu-latest
@@ -17,8 +17,10 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - run: node scripts/probe/live-layers.mjs
-      - uses: actions/upload-artifact@v7
+      - name: Publish screenshots for review
         if: always()
-        with:
-          name: probe
-          path: out/
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view probe-build >/dev/null 2>&1 || gh release create probe-build --title 'Probe output (temporary)' --notes 'Temporary diagnostics.' --latest=false
+          gh release upload probe-build out/* --clobber
