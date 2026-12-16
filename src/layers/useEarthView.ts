@@ -40,6 +40,8 @@ function darkenForNight(layer: ImageryLayer, show: boolean): ImageryLayer {
 // dayAlpha/nightAlpha across the solar terminator when lighting is on (with
 // lighting off everything counts as day, so it disappears). Tiles lying
 // entirely in daylight are never downloaded (NightLightsImageryProvider).
+const LIGHTS_BRIGHTNESS = 1 / 0.3;
+
 function createLightsLayer(show: boolean, skipDaylit: boolean): ImageryLayer {
   const provider = new NightLightsImageryProvider({
     url: BLACK_MARBLE_URL,
@@ -50,6 +52,10 @@ function createLightsLayer(show: boolean, skipDaylit: boolean): ImageryLayer {
   const layer = new ImageryLayer(provider);
   layer.dayAlpha = 0;
   layer.nightAlpha = 1;
+  // Cesium's day/night shading multiplies the night side by 0.3 (GlobeFS:
+  // lambert * 5 + 0.3), lights included, which leaves them a dull brown.
+  // Lights emit rather than reflect, so undo that dimming.
+  layer.brightness = LIGHTS_BRIGHTNESS;
   layer.show = show;
   return layer;
 }
