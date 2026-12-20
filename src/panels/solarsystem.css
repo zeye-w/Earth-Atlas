@@ -25,3 +25,8 @@
 .space-list .planet-moons .moon-fly { width:auto; display:inline-flex; align-items:center; white-space:nowrap; }
 .planet-moons .moon-fly { flex:none; padding:2px 8px; border:1px solid var(--line, rgba(255,255,255,.16)); border-radius:999px; background:transparent; color:var(--text); font-size:10px; cursor:pointer; }
 .planet-moons .moon-fly:hover { background:rgba(255,255,255,.08); }
+
+.lunar-terrain-status { position:absolute; right:24px; bottom:42px; z-index:1; display:flex; align-items:center; gap:8px; padding:5px 8px 5px 12px; border:1px solid var(--line); border-radius:999px; color:var(--text); background:rgba(15,17,20,.72); font-size:11px; pointer-events:none; font-variant-numeric:tabular-nums; }
+.lunar-terrain-status[hidden] { display:none; }
+.lunar-terrain-status button { pointer-events:auto; font:inherit; color:var(--text); background:var(--fill); border:1px solid var(--line); border-radius:999px; padding:3px 9px; cursor:pointer; }
+.lunar-terrain-status button[aria-pressed="true"] { background:var(--fill-strong); }

@@ -3,6 +3,7 @@ import {
   PerspectiveFrustum, PolylineDashMaterialProperty, SceneTransforms, Transforms, type Viewer,
 } from "cesium";
 import { closeViewDistanceKm, hasSphere, MOONS, moonFrame, moonPositions, moonViewDistanceKm, PLANET_FACTS, planetFrame, SUN_RADIUS_KM, type MoonInfo, type SphereKey } from "./astronomy/planetBodies.ts";
+import { LUNAR_MIN_CAMERA_ALTITUDE } from "./lunarTerrainMesh";
 import { PlanetSpheres } from "./planetSpheres";
 import { AU_KM, BELT_RINGS, eclipticRing, ECLIPTIC_NORTH, fromEarth, helio, length, orbit, SOLAR_PLANETS, sunFromEarth, type SolarBodyKey, type Vec3 } from "./astronomy/solarSystem.ts";
 import { probeAt, probeInfo, type SpaceSnapshot } from "./spaceData";
@@ -100,6 +101,7 @@ export class SolarSystemOverlay {
   private pivotRadius = 0;
   /** Cesium's own zoom setting, restored when the pivot goes. */
   private cesiumZoom = true;
+  private cesiumRotate = true;
   private removeZoom: () => void = () => {};
   private restoreCamera: () => void;
   private spheres: PlanetSpheres;
@@ -169,16 +171,39 @@ export class SolarSystemOverlay {
     const touches = new Map<number, { x: number; y: number }>();
     let spread = 0;
     const span = () => { const [a, b] = [...touches.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
-    const onDown = (event: PointerEvent) => { if (event.pointerType === "touch") { touches.set(event.pointerId, { x: event.clientX, y: event.clientY }); spread = span(); } };
-    const onMove = (event: PointerEvent) => {
-      if (event.pointerType !== "touch" || !touches.has(event.pointerId)) return;
-      touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      if (touches.size !== 2 || !this.pivotActive()) return;
-      const now = span();
-      if (spread > 0 && now > 0) this.zoomBy(spread / now);
-      spread = now;
+    const drags = new Map<number, { x: number; y: number }>();
+    const onDown = (event: PointerEvent) => {
+      if (event.pointerType === "touch") {
+        touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        spread = span();
+      }
+      if (event.button === 0 && this.pivotKey === "moon" && this.pivotActive()) {
+        drags.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      }
     };
-    const onUp = (event: PointerEvent) => { touches.delete(event.pointerId); spread = span(); };
+    const onMove = (event: PointerEvent) => {
+      const previous = drags.get(event.pointerId);
+      if (previous) drags.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (event.pointerType === "touch" && touches.has(event.pointerId)) {
+        touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (touches.size === 2 && this.pivotActive()) {
+          const now = span();
+          if (spread > 0 && now > 0) this.zoomBy(spread / now);
+          spread = now;
+          return;
+        }
+      }
+      if (previous && touches.size <= 1 && this.pivotKey === "moon" && this.pivotActive()) {
+        const camera = this.viewer.camera;
+        const height = Math.max(LUNAR_MIN_CAMERA_ALTITUDE, Cartesian3.magnitude(camera.position) - this.pivotRadius);
+        // At low orbital altitude, pan by surface distance rather than swinging across the whole globe.
+        const rate = Math.min(2 * Math.PI / canvas.clientWidth, height / this.pivotRadius / canvas.clientHeight);
+        camera.rotateRight((previous.x - event.clientX) * rate);
+        camera.rotateUp((previous.y - event.clientY) * rate);
+        this.viewer.scene.requestRender();
+      }
+    };
+    const onUp = (event: PointerEvent) => { drags.delete(event.pointerId); touches.delete(event.pointerId); spread = span(); };
     canvas.addEventListener("wheel", onWheel, { passive: false });
     canvas.addEventListener("pointerdown", onDown);
     canvas.addEventListener("pointermove", onMove);
@@ -201,7 +226,12 @@ export class SolarSystemOverlay {
     const camera = this.viewer.camera;
     const d = Cartesian3.magnitude(camera.position);
     if (!(d > 0)) return;
-    const target = Math.min(Math.max(d * factor, this.pivotRadius * 1.15), 2e14);
+    const lunar = this.pivotKey === "moon";
+    const minimum = lunar ? this.pivotRadius + LUNAR_MIN_CAMERA_ALTITUDE : this.pivotRadius * 1.15;
+    // Near the Moon, scale height above its reference sphere for fine-grained zoom.
+    const next = lunar && d < this.pivotRadius * 2
+      ? this.pivotRadius + (d - this.pivotRadius) * factor : d * factor;
+    const target = Math.min(Math.max(next, minimum), 2e14);
     Cartesian3.multiplyByScalar(camera.position, target / d, camera.position);
     this.viewer.scene.requestRender();
   }
@@ -218,6 +248,7 @@ export class SolarSystemOverlay {
         camera.constrainedAxis = this.constrainedAxis && Cartesian3.clone(this.constrainedAxis);
         controller.minimumZoomDistance = this.minimumZoom;
         controller.enableZoom = this.cesiumZoom;
+        controller.enableRotate = this.cesiumRotate;
       }
       this.pivotMatrix = null;
       return;
@@ -233,8 +264,12 @@ export class SolarSystemOverlay {
     controller.minimumZoomDistance = Math.max(this.minimumZoom, radius - EARTH, EARTH * 0.5);
     this.pivotRadius = radius / 1.6;
     // Our zoom (zoomBy) replaces Cesium's while the camera turns around a body.
-    if (!this.pivotMatrix) this.cesiumZoom = controller.enableZoom;
+    if (!this.pivotMatrix) {
+      this.cesiumZoom = controller.enableZoom;
+      this.cesiumRotate = controller.enableRotate;
+    }
     controller.enableZoom = false;
+    controller.enableRotate = key === "moon" ? false : this.cesiumRotate;
     // The pivot's frame is the stars' (J2000), not the Earth's: it does not turn with
     // the Earth, and rotation goes round the ecliptic's pole, so the planets' plane
     // stays level instead of wobbling round the Earth's axis.
@@ -308,6 +343,7 @@ export class SolarSystemOverlay {
       }
       this.labels.setOffset(item.label, disc ? discPx : 0);
     }
+    this.spheres.updateLunarTerrain(pxPerRadian);
     // In a close view the orbits and belts would cut across the disc: hide them.
     const close = moonClose || [...this.near.values()].some((n) => n.disc);
     if (close !== this.closeView) {
@@ -330,6 +366,7 @@ export class SolarSystemOverlay {
       camera.constrainedAxis = this.constrainedAxis && Cartesian3.clone(this.constrainedAxis);
       this.viewer.scene.screenSpaceCameraController.minimumZoomDistance = this.minimumZoom;
       this.viewer.scene.screenSpaceCameraController.enableZoom = this.cesiumZoom;
+      this.viewer.scene.screenSpaceCameraController.enableRotate = this.cesiumRotate;
       return;
     }
     const origin = this.positionOf(this.pivotKey);

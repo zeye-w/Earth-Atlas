@@ -146,7 +146,13 @@ test("Pluto, Charon and the large moons are mapped spheres one can fly to; Uranu
 });
 
 
-test("the Moon can be visited from the solar system with its surface map", async ({ page }) => {
+test("the Moon can be visited from the solar system with its surface map and LOLA terrain levels", async ({ page }) => {
+  test.setTimeout(180_000);
+  const terrainLevels = new Set<number>();
+  page.on("response", (response) => {
+    const match = /\/planets\/lola\/(\d+)\/[^/]+\.bin\.gz$/.exec(response.url());
+    if (match && response.ok()) terrainLevels.add(Number(match[1]));
+  });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await mockNetwork(page);
@@ -158,6 +164,7 @@ test("the Moon can be visited from the solar system with its surface map", async
   await layerPanel(page).getByRole("button", { name: /^\u6708\u7403/ }).click();
   const label = page.locator(".solar-labels span", { hasText: /^\u6708\u7403$/ });
   await expect(label).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => terrainLevels.has(0), { timeout: 30_000 }).toBe(true);
   await page.waitForTimeout(4000);
   const map = await page.evaluate(async () => {
     const image = new Image();
@@ -169,11 +176,31 @@ test("the Moon can be visited from the solar system with its surface map", async
   const canvas = (await page.locator(".cesium-widget canvas").boundingBox())!;
   await page.mouse.move(canvas.x + canvas.width * 0.7, canvas.y + canvas.height * 0.5);
   await page.mouse.wheel(0, -240);
+  await page.waitForTimeout(1000);
+  if (process.env.PLANET_SHOTS) await page.screenshot({ path: `${process.env.PLANET_SHOTS}/lola-globe.png` });
+  for (let i = 0; i < 7; i++) {
+    await page.mouse.wheel(0, -400);
+    await page.waitForTimeout(200);
+    if (i === 3 && process.env.PLANET_SHOTS) {
+      await page.waitForTimeout(6000);
+      await page.screenshot({ path: `${process.env.PLANET_SHOTS}/lola-regional.png` });
+      await page.getByRole("button", { name: "地形斜照" }).click();
+      await page.waitForTimeout(1500);
+      await page.screenshot({ path: `${process.env.PLANET_SHOTS}/lola-relief.png` });
+      await page.getByRole("button", { name: "影像模式" }).click();
+    }
+  }
+  await expect.poll(() => terrainLevels.has(5), { timeout: 60_000 }).toBe(true);
+  await expect(page.locator(".lunar-terrain-status")).toHaveAttribute("data-level", "5", { timeout: 60_000 });
+  await page.getByRole("button", { name: "地形斜照" }).click();
+  await expect(page.getByRole("button", { name: "影像模式" })).toHaveAttribute("aria-pressed", "true");
+  await page.waitForTimeout(3000);
+  await page.mouse.move(canvas.x + canvas.width * 0.7, canvas.y + canvas.height * 0.5);
   await page.mouse.down();
   await page.mouse.move(canvas.x + canvas.width * 0.8, canvas.y + canvas.height * 0.45, { steps: 8 });
   await page.mouse.up();
   await page.waitForTimeout(1500);
-  if (process.env.PLANET_SHOTS) await page.screenshot({ path: `${process.env.PLANET_SHOTS}/moon.png` });
+  if (process.env.PLANET_SHOTS) await page.screenshot({ path: `${process.env.PLANET_SHOTS}/lola-close.png` });
   await expect(page.locator(".cesium-widget-errorPanel")).toHaveCount(0);
   expect(errors).toEqual([]);
 });

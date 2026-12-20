@@ -89,7 +89,7 @@ export function SolarSystemGroup({ layers, setLayer, module, failed, lapse, onLa
               );
             })}
           </ul>
-          <p className="layer-note">{t("月球贴图：Solar System Scope（CC BY 4.0），基于 NASA 月面影像与高程数据，8192 × 4096。")}</p>
+          <p className="layer-note">{t("月球贴图：Solar System Scope（CC BY 4.0），8192 × 4096；三维地形：NASA LRO LOLA LDEM_64，真实高程，随缩放分级加载，赤道最细约 474 米。近景可切换地形斜照，使用中性底色与低角度辅助光观察真实起伏。")}</p>
           <p className="layer-note">{t("轨道和距离按真实比例；行星本身太小，在这个尺度下画成发光的点。拉远到内太阳系或外太阳系视角可以看到全貌；点一颗行星，镜头飞到它附近，看到带真实贴图、按真实自转的行星和它的主要卫星；大卫星和冥王星、冥卫一可以单独飞过去近看。位置由 astronomy-engine 计算；行星贴图来自 Solar System Scope（CC BY 4.0）；冥王星、卫星地图来自 USGS 天体地质中心整理的 NASA 新视野号、伽利略号、旅行者号与卡西尼号数据，冥王星和木卫一的颜色取自 NASA/JHUAPL/SwRI 与 JPL（D. Seal）的彩色图，木卫二、木卫三、木卫四和冥卫一为灰度图加整体色调，土卫六画成它的橙色大气，未观测区域按周围亮度填充。")}</p>
         </div>
       )}
