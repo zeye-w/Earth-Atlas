@@ -1,0 +1,25 @@
+{
+  "product": "NASA LRO LOLA LDEM_64 V3.1",
+  "source": "https://pds-geosciences.wustl.edu/missions/lro/lola.htm",
+  "losslessMirror": "https://github.com/Kritsos/LunarMissionPlanner/tree/d915619835e2232de8d44dcc510d4c054669fb40/Assets/StreamingAssets/LOLA_LDEM64",
+  "sourceGrid": [
+    23040,
+    11520
+  ],
+  "sourceSha256": "1c4958699d4cffd7e777d51421b6044bba300aa0bef286a544309efb082cdbd6",
+  "radiusMeters": 1737400,
+  "sourceMetersPerSampleAtEquator": 473.8,
+  "grid": "planetocentric, east-positive, -180 to 180 degrees",
+  "heightEncoding": "signed int16 metres, two-dimensional deltas, gzip, one-sample halo",
+  "segments": [
+    64,
+    64,
+    64,
+    64,
+    96,
+    180
+  ],
+  "minimumMeters": -9114.5,
+  "maximumMeters": 10757.0,
+  "levelCount": 6
+}

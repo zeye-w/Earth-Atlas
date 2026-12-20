@@ -2,6 +2,7 @@ import {
   BoundingSphere, Cartesian3, ComponentDatatype, Geometry, GeometryAttribute, GeometryAttributes, GeometryInstance, Material, MaterialAppearance,
   Matrix3, Matrix4, Primitive, PrimitiveType, type Viewer,
 } from "cesium";
+import { LunarTerrain } from "./lunarTerrain";
 import type { Mat3 } from "./astronomy/planetBodies.ts";
 
 /** What a sphere needs: size (km), map, and a ring system if any. */
@@ -73,6 +74,9 @@ czm_material czm_getMaterial(czm_materialInput m) {
   mat.alpha = 1.0;
   return mat;
 }`;
+// Terrain inspection uses neutral albedo and an explicitly labelled oblique light.
+const LUNAR_SHADER = PLANET_SHADER.replace("vec3 c = texture(image, m.st).rgb;", "vec3 c = mix(texture(image, m.st).rgb, vec3(0.72), relief);")
+  .replace("mat3(czm_view) * sun", "mat3(czm_view) * mix(sun, reliefLight, relief)");
 const RING_SHADER = `
 czm_material czm_getMaterial(czm_materialInput m) {
   czm_material mat = czm_getDefaultMaterial(m);
@@ -92,6 +96,7 @@ interface Sphere { planet: Primitive; ring?: Primitive; material: Material; ring
 export class PlanetSpheres {
   private spheres = new Map<string, Sphere>();
   private specs = new Map<string, BodySpec>();
+  private lunarTerrain: LunarTerrain | undefined;
 
   constructor(private viewer: Viewer) {}
 
@@ -100,7 +105,12 @@ export class PlanetSpheres {
     let s = this.spheres.get(key);
     if (s) return s;
     const facts = this.specs.get(key)!;
-    const material = new Material({ fabric: { uniforms: { image: `/planets/${facts.texture}.jpg`, sun: new Cartesian3(1, 0, 0) }, source: PLANET_SHADER }, translucent: false });
+    const image = `/planets/${facts.texture}.jpg`;
+    const sun = new Cartesian3(1, 0, 0);
+    const material = new Material({ fabric: {
+      uniforms: key === "moon" ? { image, sun, relief: 0, reliefLight: new Cartesian3(1, 0, 0) } : { image, sun },
+      source: key === "moon" ? LUNAR_SHADER : PLANET_SHADER,
+    }, translucent: false });
     const planet = this.viewer.scene.primitives.add(new Primitive({
       geometryInstances: new GeometryInstance({ geometry: sphereGeometry(facts.radius * KM, facts.polarRadius * KM) }),
       appearance: new MaterialAppearance({ material, flat: true, translucent: false, materialSupport: MaterialAppearance.MaterialSupport.TEXTURED, closed: true }),
@@ -118,6 +128,7 @@ export class PlanetSpheres {
     }
     s = { planet, ring, material, ringMaterial };
     this.spheres.set(key, s);
+    if (key === "moon") this.lunarTerrain = new LunarTerrain(this.viewer, material);
     // The map arrives a moment later; the scene only redraws when asked.
     for (let i = 1; i <= 10; i++) window.setTimeout(() => { if (!this.viewer.isDestroyed()) this.viewer.scene.requestRender(); }, i * 400);
     return s;
@@ -146,6 +157,7 @@ export class PlanetSpheres {
     if (visible === this.shown.has(key)) return;
     if (visible) { this.shown.add(key); this.apply(key); return; }
     this.shown.delete(key);
+    if (key === "moon") this.lunarTerrain?.hide();
     const s = this.spheres.get(key);
     if (s) { s.planet.show = false; if (s.ring) s.ring.show = false; }
   }
@@ -155,13 +167,21 @@ export class PlanetSpheres {
     if (!pose) return;
     const s = this.ensure(key);
     s.planet.modelMatrix = pose.body;
-    s.planet.show = true;
+    if (key !== "moon" || !this.lunarTerrain) s.planet.show = true;
     if (s.ring) { s.ring.modelMatrix = pose.equator; s.ring.show = true; }
     s.material.uniforms.sun = pose.toSun;
     if (s.ringMaterial) s.ringMaterial.uniforms.sun = pose.toSun;
   }
 
+  updateLunarTerrain(pixelsPerRadian: number): void {
+    const moon = this.spheres.get("moon");
+    const pose = this.poses.get("moon");
+    if (!moon || !pose || !this.shown.has("moon")) return;
+    moon.planet.show = !this.lunarTerrain?.update(pose.body, pixelsPerRadian);
+  }
+
   dispose(): void {
+    this.lunarTerrain?.dispose();
     const primitives = this.viewer.scene.primitives;
     for (const s of this.spheres.values()) { primitives.remove(s.planet); if (s.ring) primitives.remove(s.ring); }
     this.spheres.clear();
