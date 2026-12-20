@@ -35,7 +35,7 @@ const sceneTime = (state: TimeState) => (state.live ? now() : state.time);
  * timeline; an eclipse being viewed runs on its own clock (`eclipse.time`),
  * since eclipses are months or years away from the timeline's range.
  */
-export function useAstronomy(viewer: Viewer | null, module: AstronomyModule | null, layers: { moon: boolean; meteors: boolean },
+export function useAstronomy(viewer: Viewer | null, module: AstronomyModule | null, layers: { moon: boolean; meteors: boolean; solarSystem: boolean },
   shower: Shower | null, eclipse: EclipseView | null, timeline: TimeController) {
   const overlayRef = useRef<Overlay | null>(null);
   const active = Boolean(module) && (layers.moon || layers.meteors || eclipse !== null);
@@ -52,7 +52,7 @@ export function useAstronomy(viewer: Viewer | null, module: AstronomyModule | nu
     if (!overlay) return;
     const apply = (state: TimeState) => {
       const time = sceneTime(state);
-      overlay.setMoon(layers.moon, time);
+      overlay.setMoon(layers.moon, time, !layers.solarSystem);
       overlay.setMeteors(layers.meteors ? shower : null, time);
     };
     apply(timeline.getState());
@@ -60,7 +60,7 @@ export function useAstronomy(viewer: Viewer | null, module: AstronomyModule | nu
     // Live, the Moon moves a quarter of a degree a minute over the ground.
     const timer = window.setInterval(() => { if (timeline.getState().live && document.visibilityState === "visible") apply(timeline.getState()); }, 60_000);
     return () => { off(); window.clearInterval(timer); };
-  }, [layers.moon, layers.meteors, shower, timeline, active, viewer, module]);
+  }, [layers.moon, layers.meteors, layers.solarSystem, shower, timeline, active, viewer, module]);
 
   useEffect(() => { overlayRef.current?.setEclipse(eclipse); }, [eclipse, active, viewer, module]);
 }

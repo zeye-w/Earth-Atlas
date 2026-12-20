@@ -129,10 +129,10 @@ export class AstronomyOverlay {
   }
 
   /** The Moon layer at a moment. */
-  setMoon(show: boolean, time: number): void {
+  setMoon(show: boolean, time: number, renderSkyMoon = true): void {
     const scene = this.viewer.scene;
-    if (show && !scene.moon) scene.moon = new Moon({ onlySunLighting: true });
-    if (scene.moon) scene.moon.show = show;
+    if (show && renderSkyMoon && !scene.moon) scene.moon = new Moon({ onlySunLighting: true });
+    if (scene.moon) scene.moon.show = show && renderSkyMoon;
     this.moonOn = show;
     if (!show) {
       for (const e of [this.moonMarker, this.moonCircle]) if (e) this.viewer.entities.remove(e);

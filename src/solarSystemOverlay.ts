@@ -34,7 +34,7 @@ const ORBIT_SELECTED = new ColorMaterialProperty(Color.WHITE.withAlpha(0.75));
  */
 class HtmlLabels {
   private root: HTMLDivElement;
-  private items: { el: HTMLSpanElement; position: Cartesian3 | null; offset: number }[] = [];
+  private items: { el: HTMLSpanElement; position: Cartesian3 | null; offset: number; nearby: boolean }[] = [];
   private removeListener: () => void;
   private scratch = new Cartesian2();
 
@@ -46,12 +46,12 @@ class HtmlLabels {
     this.removeListener = viewer.scene.postRender.addEventListener(() => this.place());
   }
 
-  add(text: string, color: string): number {
+  add(text: string, color: string, nearby = false): number {
     const el = document.createElement("span");
     el.textContent = text;
     el.style.color = color;
     this.root.appendChild(el);
-    this.items.push({ el, position: null, offset: 0 });
+    this.items.push({ el, position: null, offset: 0, nearby });
     return this.items.length - 1;
   }
 
@@ -66,11 +66,9 @@ class HtmlLabels {
     const { scene, camera } = this.viewer;
     // Only from far out, as with the points (near the Earth they would be clutter).
     const far = Cartesian3.magnitude(camera.positionWC) > 1.0e9;
-    this.root.style.display = far ? "" : "none";
-    if (!far) return;
     for (const item of this.items) {
       const p = item.position;
-      const inFront = p && Cartesian3.dot(Cartesian3.subtract(p, camera.positionWC, new Cartesian3()), camera.directionWC) > 0;
+      const inFront = p && (far || item.nearby) && Cartesian3.dot(Cartesian3.subtract(p, camera.positionWC, new Cartesian3()), camera.directionWC) > 0;
       const screen = inFront ? SceneTransforms.worldToWindowCoordinates(scene, p!, this.scratch) : undefined;
       if (!screen) { item.el.style.display = "none"; continue; }
       item.el.style.display = "";
@@ -138,7 +136,7 @@ export class SolarSystemOverlay {
     this.spheres = new PlanetSpheres(viewer);
     for (const moon of MOONS) {
       const entity = add({ show: false, point: { pixelSize: 4, color: Color.fromCssColorString("#ddd6c8") } });
-      this.moons.push({ moon, entity, label: this.labels.add(t(moon.name), "#ddd6c8"), position: null });
+      this.moons.push({ moon, entity, label: this.labels.add(t(moon.name), "#ddd6c8", moon.planet === "Earth"), position: null });
     }
     this.minimumZoom = viewer.scene.screenSpaceCameraController.minimumZoomDistance;
     this.constrainedAxis = viewer.camera.constrainedAxis && Cartesian3.clone(viewer.camera.constrainedAxis);
@@ -285,14 +283,25 @@ export class SolarSystemOverlay {
         this.labels.set(item.label, state.moons ? item.position : null);
       }
     }
+    // Earth already has its own globe; its Moon uses the same mapped-sphere path.
+    const earthMoon = this.moons.find((item) => item.moon.planet === "Earth")!;
+    const earthDistance = Math.max(1, Cartesian3.magnitude(camera.positionWC));
+    const earthMoonNear = earthMoon.moon.distance * KM / earthDistance * pxPerRadian > 10;
+    if (earthMoon.entity.show !== earthMoonNear) {
+      earthMoon.entity.show = earthMoonNear;
+      changed = true;
+    }
+    this.labels.set(earthMoon.label, earthMoonNear ? earthMoon.position : null);
+    let moonClose = false;
     // Moons with a map: their sphere once more than a pixel across, and in place of their point once it is a disc.
     for (const item of this.moons) {
       if (!item.moon.texture || !item.position) continue;
       const d = Math.max(1, Cartesian3.distance(camera.positionWC, item.position));
       const discPx = (item.moon.radius * KM / d) * pxPerRadian;
-      const planetNear = this.near.get(item.moon.planet)?.moons ?? false;
-      this.spheres.setVisible(item.moon.key, planetNear && discPx > 0.6);
+      const planetNear = item.moon.planet === "Earth" ? earthMoonNear : this.near.get(item.moon.planet)?.moons ?? false;
+      this.spheres.setVisible(item.moon.key, planetNear && discPx > (item.moon.planet === "Earth" ? 4 : 0.6));
       const disc = planetNear && discPx > 4;
+      moonClose ||= disc;
       if ((item.entity.point!.show?.getValue(this.viewer.clock.currentTime) ?? true) === disc) {
         item.entity.point!.show = new ConstantProperty(!disc);
         changed = true;
@@ -300,7 +309,7 @@ export class SolarSystemOverlay {
       this.labels.setOffset(item.label, disc ? discPx : 0);
     }
     // In a close view the orbits and belts would cut across the disc: hide them.
-    const close = [...this.near.values()].some((n) => n.disc);
+    const close = moonClose || [...this.near.values()].some((n) => n.disc);
     if (close !== this.closeView) {
       this.closeView = close;
       for (const o of this.orbits.values()) o.entity.show = !close;
@@ -384,12 +393,14 @@ export class SolarSystemOverlay {
     for (const b of this.beltLabels) b.entity.position = new ConstantPositionProperty(place(b.helio));
     for (const p of this.probes) p.entity.position = new ConstantPositionProperty(fixed(p.at(time)));
     // The planets' discs and moons, for the close views.
-    for (const key of Object.keys(PLANET_FACTS) as SphereKey[]) {
+    for (const { key } of SOLAR_PLANETS) {
       const h = helio(key, time);
       const center = place(h);
-      const frame = planetFrame(key, time);
-      const toSun = Cartesian3.normalize(fixed([-h[0], -h[1], -h[2]]), new Cartesian3());
-      this.spheres.setPose(key, PLANET_FACTS[key], center, m, frame.body, frame.equator, toSun);
+      if (hasSphere(key)) {
+        const frame = planetFrame(key, time);
+        const toSun = Cartesian3.normalize(fixed([-h[0], -h[1], -h[2]]), new Cartesian3());
+        this.spheres.setPose(key, PLANET_FACTS[key], center, m, frame.body, frame.equator, toSun);
+      }
       for (const { moon, position } of moonPositions(key, time)) {
         const item = this.moons.find((x) => x.moon.key === moon.key)!;
         item.position = Cartesian3.add(center, fixed(position), new Cartesian3());
@@ -397,6 +408,7 @@ export class SolarSystemOverlay {
         // Moons with a map: a sphere keeping one face to the planet, lit like it.
         if (moon.texture) {
           const body = moonFrame(moon, time);
+          const toSun = Cartesian3.normalize(fixed([-h[0] - position[0], -h[1] - position[1], -h[2] - position[2]]), new Cartesian3());
           this.spheres.setPose(moon.key, { radius: moon.radius, polarRadius: moon.radius, texture: moon.texture }, item.position, m, body, body, toSun);
         }
       }

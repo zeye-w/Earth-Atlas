@@ -4,7 +4,7 @@
  * and the main moons. Positions are J2000 equatorial km, relative to the
  * planet (add the planet's heliocentric position to place them).
  */
-import { Body, JupiterMoons, MakeTime, RotationAxis } from "astronomy-engine";
+import { Body, GeoMoon, JupiterMoons, MakeTime, RotationAxis } from "astronomy-engine";
 import { AU_KM, type SolarBodyKey, type Vec3 } from "./solarSystem.ts";
 
 export type SphereKey = Exclude<SolarBodyKey, "Earth">;
@@ -62,7 +62,7 @@ export const apply = (m: Mat3, v: Vec3): Vec3 => [
  * `body` adds the rotation, turning body-fixed coordinates (x to the prime
  * meridian) into J2000. IAU: R = Rz(α + 90°) · Rx(90° − δ) · Rz(W).
  */
-export function planetFrame(key: SphereKey, time: number): { equator: Mat3; body: Mat3; north: Vec3 } {
+export function planetFrame(key: SphereKey | "Moon", time: number): { equator: Mat3; body: Mat3; north: Vec3 } {
   const axis = RotationAxis(Body[key], MakeTime(new Date(time)));
   const equator = mul(rotZ(rad(axis.ra * 15 + 90)), rotX(rad(90 - axis.dec)));
   return { equator, body: mul(equator, rotZ(rad(axis.spin))), north: [axis.north.x, axis.north.y, axis.north.z] };
@@ -71,18 +71,19 @@ export function planetFrame(key: SphereKey, time: number): { equator: Mat3; body
 export interface MoonInfo {
   key: string;
   name: string;
-  planet: SphereKey;
+  planet: SolarBodyKey;
   /** Mean distance from the planet, km, and period, days (negative: retrograde). */
   distance: number;
   period: number;
   radius: number;
-  /** Computed from a theory (Jupiter's four), locked to the planet's rotation (Charon), or a circular orbit in the planet's equator. */
+  /** Computed from a theory (Earth's Moon and Jupiter's four), locked to the planet's rotation (Charon), or a circular orbit in the planet's equator. */
   approximate: boolean;
   /** Global map in public/planets/ (drawn as a sphere, turning with one face to the planet); none: a point. */
   texture?: string;
 }
 
 export const MOONS: readonly MoonInfo[] = [
+  { key: "moon", name: "月球", planet: "Earth", distance: 384_400, period: 27.3217, radius: 1_737.4, approximate: false, texture: "moon" },
   { key: "phobos", name: "火卫一", planet: "Mars", distance: 9_376, period: 0.3189, radius: 11, approximate: true },
   { key: "deimos", name: "火卫二", planet: "Mars", distance: 23_463, period: 1.2624, radius: 6, approximate: true },
   { key: "io", name: "木卫一", planet: "Jupiter", distance: 421_700, period: 1.769, radius: 1_822, approximate: false, texture: "io" },
@@ -97,9 +98,13 @@ export const MOONS: readonly MoonInfo[] = [
 export const moonsOf = (key: SolarBodyKey) => MOONS.filter((m) => m.planet === key);
 
 /** Moon positions relative to their planet (J2000 km). */
-export function moonPositions(key: SphereKey, time: number): { moon: MoonInfo; position: Vec3 }[] {
+export function moonPositions(key: SolarBodyKey, time: number): { moon: MoonInfo; position: Vec3 }[] {
   const moons = moonsOf(key);
   if (!moons.length) return [];
+  if (key === "Earth") {
+    const { x, y, z } = GeoMoon(MakeTime(new Date(time)));
+    return [{ moon: moons[0], position: [x * AU_KM, y * AU_KM, z * AU_KM] }];
+  }
   if (key === "Jupiter") {
     const j = JupiterMoons(MakeTime(new Date(time)));
     const at = (s: { x: number; y: number; z: number }): Vec3 => [s.x * AU_KM, s.y * AU_KM, s.z * AU_KM];
@@ -124,6 +129,7 @@ export function moonPositions(key: SphereKey, time: number): { moon: MoonInfo; p
  * the planet's own longitudes sit where the IAU puts them for these moons.
  */
 export function moonFrame(moon: MoonInfo, time: number): Mat3 {
+  if (moon.planet === "Earth") return planetFrame("Moon", time).body;
   const at = (t: number) => moonPositions(moon.planet, t).find((m) => m.moon.key === moon.key)!.position;
   const r = at(time), r2 = at(time + 60_000);
   const v: Vec3 = [r2[0] - r[0], r2[1] - r[1], r2[2] - r[2]];
