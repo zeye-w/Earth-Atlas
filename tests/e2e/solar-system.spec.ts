@@ -13,7 +13,7 @@ test("the solar system lists the planets, flies out to them and fast-forwards", 
   const details = layerPanel(page).locator("details", { has: page.locator("summary", { hasText: "SOLAR SYSTEM" }) });
   if (!(await details.evaluate((el) => (el as HTMLDetailsElement).open))) await details.locator(":scope > summary").click();
   const list = layerPanel(page).locator(".space-list.planets li");
-  await expect(list).toHaveCount(8, { timeout: 30_000 });
+  await expect(list).toHaveCount(9, { timeout: 30_000 });
   await expect(list.filter({ hasText: "木星" })).toContainText(/离太阳 5\.\d+ 天文单位/);
   // Out to the outer solar system: the planet names appear over the scene.
   await layerPanel(page).getByRole("button", { name: "外太阳系" }).click();
@@ -76,7 +76,7 @@ test("flying to a planet shows its mapped disc, its moons and its facts; maps lo
   await layerPanel(page).getByRole("button", { name: "外太阳系" }).click();
   await expect(page.locator(".solar-labels span", { hasText: "海王星" })).toBeVisible({ timeout: 20_000 });
   // From out here every planet is a point: no maps fetched.
-  expect(maps).toEqual([]);
+  expect(maps.filter((key) => key !== "moon")).toEqual([]);
   await layerPanel(page).getByRole("button", { name: /^土星/ }).click();
   const facts = layerPanel(page).locator(".planet-facts");
   await expect(facts).toContainText("已知卫星");
@@ -141,6 +141,39 @@ test("Pluto, Charon and the large moons are mapped spheres one can fly to; Uranu
   // Mars's two small moons stay points: no button.
   await layerPanel(page).getByRole("button", { name: /^火星/ }).click();
   await expect(facts.locator(".planet-moons li", { hasText: "火卫一" }).getByRole("button")).toHaveCount(0);
+  await expect(page.locator(".cesium-widget-errorPanel")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+
+test("the Moon can be visited from the solar system with its surface map", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await mockNetwork(page);
+  await page.goto(sceneUrl(116, 30, 20_000_000, { solarSystem: true, moon: true }));
+  await waitForGlobe(page);
+  await showLayerGroup(page, "SOLAR SYSTEM");
+  const details = layerPanel(page).locator("details", { has: page.locator("summary", { hasText: "SOLAR SYSTEM" }) });
+  if (!(await details.evaluate((el) => (el as HTMLDetailsElement).open))) await details.locator(":scope > summary").click();
+  await layerPanel(page).getByRole("button", { name: /^\u6708\u7403/ }).click();
+  const label = page.locator(".solar-labels span", { hasText: /^\u6708\u7403$/ });
+  await expect(label).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(4000);
+  const map = await page.evaluate(async () => {
+    const image = new Image();
+    image.src = "/planets/moon.jpg";
+    await image.decode();
+    return [image.naturalWidth, image.naturalHeight];
+  });
+  expect(map).toEqual([8192, 4096]);
+  const canvas = (await page.locator(".cesium-widget canvas").boundingBox())!;
+  await page.mouse.move(canvas.x + canvas.width * 0.7, canvas.y + canvas.height * 0.5);
+  await page.mouse.wheel(0, -240);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + canvas.width * 0.8, canvas.y + canvas.height * 0.45, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(1500);
+  if (process.env.PLANET_SHOTS) await page.screenshot({ path: `${process.env.PLANET_SHOTS}/moon.png` });
   await expect(page.locator(".cesium-widget-errorPanel")).toHaveCount(0);
   expect(errors).toEqual([]);
 });

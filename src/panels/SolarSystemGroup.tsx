@@ -63,6 +63,15 @@ export function SolarSystemGroup({ layers, setLayer, module, failed, lapse, onLa
           </div>
           {lapse && <p className="layer-note"><FastForward size={11} aria-hidden="true" /> {t("快进只移动行星和探测器；地球的昼夜和其他图层仍按时间轴显示。")}</p>}
           <ul className="space-list planets">
+            {module && <li>
+              <button type="button" onClick={() => onViewMoon("moon")}>
+                <i style={{ background: "#ddd6c8" }} />
+                <span><strong>{t("月球")}</strong>
+                  <small>{t("离地球 {0}", distanceLabel(module.moonState(step * 600_000).distanceKm, locale))} · {t("飞过去")}</small>
+                  <small>{t("直径 {0} 公里", number(module.moonsOf("Earth")[0].radius * 2, 1))} · {t("周期 {0}", duration(module.moonsOf("Earth")[0].period))}</small>
+                </span>
+              </button>
+            </li>}
             {planets.map((p) => {
               const info = module!.SOLAR_PLANETS.find((x) => x.key === p.key)!;
               return (
@@ -80,6 +89,7 @@ export function SolarSystemGroup({ layers, setLayer, module, failed, lapse, onLa
               );
             })}
           </ul>
+          <p className="layer-note">{t("月球贴图：Solar System Scope（CC BY 4.0），基于 NASA 月面影像与高程数据，8192 × 4096。")}</p>
           <p className="layer-note">{t("轨道和距离按真实比例；行星本身太小，在这个尺度下画成发光的点。拉远到内太阳系或外太阳系视角可以看到全貌；点一颗行星，镜头飞到它附近，看到带真实贴图、按真实自转的行星和它的主要卫星；大卫星和冥王星、冥卫一可以单独飞过去近看。位置由 astronomy-engine 计算；行星贴图来自 Solar System Scope（CC BY 4.0）；冥王星、卫星地图来自 USGS 天体地质中心整理的 NASA 新视野号、伽利略号、旅行者号与卡西尼号数据，冥王星和木卫一的颜色取自 NASA/JHUAPL/SwRI 与 JPL（D. Seal）的彩色图，木卫二、木卫三、木卫四和冥卫一为灰度图加整体色调，土卫六画成它的橙色大气，未观测区域按周围亮度填充。")}</p>
         </div>
       )}

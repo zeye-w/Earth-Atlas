@@ -1707,6 +1707,7 @@ export const ENGLISH: Readonly<Record<string, string>> = {
   "直径": "Diameter",
   "直径 {0} 公里": "{0} km across",
   "飞过去": "Fly there",
+  "月球贴图：Solar System Scope（CC BY 4.0），基于 NASA 月面影像与高程数据，8192 × 4096。": "Moon texture: Solar System Scope (CC BY 4.0), based on NASA lunar imagery and elevation data, 8192 × 4096.",
   "冥卫一": "Charon",
   "自转": "Day",
   "公转": "Year",

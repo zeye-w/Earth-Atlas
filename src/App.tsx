@@ -315,7 +315,7 @@ function App() {
     const { METEOR_SHOWERS, showerOutlook } = astronomy.module;
     return METEOR_SHOWERS.find((s) => s.code === showerCode) ?? showerOutlook(now())[0]?.shower ?? null;
   }, [astronomy.module, layers.meteors, showerCode]);
-  useAstronomy(viewer, astronomy.module, { moon: layers.moon, meteors: layers.meteors }, shower, layers.eclipses ? eclipseView : null, timeline);
+  useAstronomy(viewer, astronomy.module, { moon: layers.moon, meteors: layers.meteors, solarSystem: layers.solarSystem }, shower, layers.eclipses ? eclipseView : null, timeline);
   // Turning eclipses off closes the eclipse (and gives the globe back to the timeline).
   useEffect(() => { if (!layers.eclipses) setEclipseView(null); }, [layers.eclipses]);
 
