@@ -112,7 +112,7 @@ export class FireworksOverlay {
     this.clearBackdrop();
     const token = ++this.generation;
     this.pendingFlight = true;
-    void this.cityContext.view(site);
+    this.cityContext.view(site);
     const frame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(site.longitude, site.latitude));
     const { position, direction, up } = orbitPose(CITY_START);
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;

@@ -1,5 +1,5 @@
 name: city-ground
-# Rebuilds the 3D city view's ground plans (scripts/city/build-ground.py) and
+# Rebuilds the 3D city view's plans (scripts/city/build-ground.py) and
 # commits them to the branch it was started on. Streets change slowly: run by hand.
 on:
   workflow_dispatch:

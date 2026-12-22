@@ -17,8 +17,15 @@ export interface CityPlan {
   rails: number[][];
   /** Mapped trees, as one packed line. */
   trees?: number[];
-  /** Height in metres and outline. */
-  buildings: [number, number[]][];
+  /**
+   * Top and underside (units), use (1 homes, 2 offices and shops, 3 towers and
+   * monuments, 4 public and religious), roof (0 flat, 1 pyramid, 2 gabled,
+   * 3 hipped, 4 dome, 5 mansard), roof height (units, 0 unknown), rings. Use
+   * 5 stands in for the landmark: it casts the shadow and is not drawn.
+   */
+  buildings: [number, number, number, number, number, number[][]][];
+  /** A building with a model of its own (eiffelTower.ts), at metres east and north. */
+  landmark?: { name: string; at: [number, number] };
 }
 
 export function checkPlan(plan: CityPlan): CityPlan {
@@ -47,7 +54,10 @@ function trace(context: Canvas2D, points: readonly number[], close: boolean) {
 /** A square canvas whose drawing units are metres from the site; its first row is the southernmost, as textures are stored. */
 function planCanvas(plan: CityPlan, size: number, background: string): [OffscreenCanvas, Canvas2D] {
   const canvas = new OffscreenCanvas(size, size);
-  const context = canvas.getContext("2d")!;
+  const context = canvas.getContext("2d", {
+    // Drawn by the processor: on the graphics card so many outlines would hold up the whole page.
+    willReadFrequently: true,
+  })!;
   context.fillStyle = background;
   context.fillRect(0, 0, size, size);
   const scale = size / (2 * plan.half);
@@ -108,16 +118,18 @@ export function drawLight(plan: CityPlan, size: number, shadow: readonly [number
   strokeRoads(context, plan, [4, 3, 2, 1, 0], "rgb(0,0,26)", (kind, lanes) => roadWidth(kind, lanes) * 3.2);
   strokeRoads(context, plan, [4, 3], "rgb(0,0,60)", roadWidth);
   strokeRoads(context, plan, [2, 1, 0], "rgb(0,0,125)", roadWidth);
-  const outlines = plan.buildings.map(([, outline]) => unpackLine(outline, plan.unit));
+  const outlines = plan.buildings.map((building) => unpackLine(building[5][0], plan.unit));
   for (const [width, level] of [[16, 45], [7, 70]]) {
     context.strokeStyle = `rgb(0,${level},0)`; context.lineWidth = width;
     // One path each: a single path of them all takes minutes to stroke.
-    for (const outline of outlines) { context.beginPath(); trace(context, outline, true); context.stroke(); }
+    outlines.forEach((outline, index) => { if (plan.buildings[index][1] < 6) { context.beginPath(); trace(context, outline, true); context.stroke(); } });
   }
   if (shadow) {
     context.fillStyle = "rgb(255,0,0)";
-    outlines.forEach((outline, index) => {
-      const dx = shadow[0] * plan.buildings[index][0], dy = shadow[1] * plan.buildings[index][0];
+    outlines.forEach((ground, index) => {
+      // From where the underside's shadow falls to where the top's does.
+      const [top, base] = plan.buildings[index], reach = (top - base) * plan.unit, dx = shadow[0] * reach, dy = shadow[1] * reach;
+      const outline = base ? ground.map((value, i) => value + shadow[i % 2] * base * plan.unit) : ground;
       context.beginPath();
       trace(context, outline, true);
       trace(context, outline.map((value, i) => value + (i % 2 ? dy : dx)), true);
@@ -141,10 +153,10 @@ export function roofLevels(plan: CityPlan): Uint8Array {
   const [, context] = planCanvas(plan, ROOF_GRID, "#000");
   context.lineWidth = 16;
   // Lower first, so that the tallest wins where margins overlap.
-  for (const [height, outline] of [...plan.buildings].sort((a, b) => a[0] - b[0])) {
-    context.fillStyle = context.strokeStyle = `rgb(${Math.min(255, Math.ceil(height / ROOF_STEP_M))},0,0)`;
+  for (const [top, , , , , rings] of [...plan.buildings].sort((a, b) => a[0] - b[0])) {
+    context.fillStyle = context.strokeStyle = `rgb(${Math.min(255, Math.ceil(top * plan.unit / ROOF_STEP_M))},0,0)`;
     context.beginPath();
-    trace(context, unpackLine(outline, plan.unit), true);
+    trace(context, unpackLine(rings[0], plan.unit), true);
     context.fill();
     context.stroke();
   }
@@ -181,7 +193,7 @@ export function plantTrees(plan: CityPlan, limit: number, reach: number): Tree[]
   fillAreas(context, plan.wooded, plan.unit, "#0f0");
   fillAreas(context, plan.water, plan.unit, "#f00");
   context.fillStyle = "#f00";
-  for (const [, outline] of plan.buildings) { context.beginPath(); trace(context, unpackLine(outline, plan.unit), true); context.fill(); }
+  for (const [, base, , , , rings] of plan.buildings) if (base < 6) { context.beginPath(); trace(context, unpackLine(rings[0], plan.unit), true); context.fill(); }
   strokeRoads(context, plan, [5, 4, 3, 2, 1, 0], "#f00", roadWidth);
   const mask = context.getImageData(0, 0, size, size).data;
   const at = (x: number, y: number, channel: number) => {

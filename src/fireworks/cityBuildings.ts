@@ -1,0 +1,115 @@
+import { BoundingSphere, Cartesian3, Color, ComponentDatatype, IndexDatatype, Matrix4, PrimitiveType } from "cesium";
+import { Buffer, BufferUsage, DrawCommand, Pass, RenderState, ShaderProgram, VertexArray, type CesiumCommand, type Destroyable } from "../stars/cesiumRenderer.ts";
+import { FACADE_GLSL } from "./cityFacade.ts";
+import { TINTS, VERTEX_BYTES, type MeshChunk } from "./cityMesh.ts";
+
+const tintList = [...TINTS.glass, ...TINTS.masonry, TINTS.plain].map((css) => {
+  const { red, green, blue } = Color.fromCssColorString(css);
+  return `vec3(${red.toFixed(4)}, ${green.toFixed(4)}, ${blue.toFixed(4)})`;
+});
+
+const VS = `
+in vec2 a_across;
+in vec2 a_heightNumber;
+in vec4 a_normalTint;
+out vec3 v_place;
+out vec3 v_positionEC;
+out vec3 v_normalEC;
+flat out vec3 v_facing;
+flat out float v_number;
+flat out float v_tint;
+void main() {
+  v_place = vec3(a_across, a_heightNumber.x) * 0.1;
+  v_facing = a_normalTint.xyz;
+  v_number = a_heightNumber.y;
+  v_tint = a_normalTint.w * 127.0;
+  v_positionEC = (czm_modelView * vec4(v_place, 1.0)).xyz;
+  v_normalEC = czm_normal * a_normalTint.xyz;
+  gl_Position = czm_projection * vec4(v_positionEC, 1.0);
+}`;
+
+const FS = `
+in vec3 v_place;
+in vec3 v_positionEC;
+in vec3 v_normalEC;
+flat in vec3 v_facing;
+flat in float v_number;
+flat in float v_tint;
+uniform vec3 u_sun;
+uniform float u_night;
+const vec3 CITY_TINTS[${tintList.length}] = vec3[${tintList.length}](${tintList.join(", ")});
+${FACADE_GLSL}
+void main() {
+  vec3 tint = CITY_TINTS[clamp(int(v_tint + 0.5), 0, ${tintList.length - 1})];
+  vec3 color = cityFacade(v_place, normalize(v_facing), v_positionEC, normalize(v_normalEC), tint, v_number, v_place.z, normalize(czm_normal * vec3(0.0, 0.0, 1.0)), normalize(czm_viewRotation * u_sun), u_night, 1.0);
+  out_FragColor = vec4(czm_linearToSrgb(color) * tint, 1.0);
+}`;
+
+interface FrameState { context: unknown; passes: { render: boolean }; commandList: CesiumCommand[]; afterRender: Array<() => boolean> }
+
+/** Squares sent to the graphics card per frame: the city fills in without a hitch. */
+const UPLOADS_PER_FRAME = 3;
+
+/** The city's buildings, drawn straight from cityMesh.ts's packed vertices (a Cesium scene primitive). */
+export class CityBuildings {
+  show = true;
+  night = 0;
+  /** Towards the Sun, Earth-fixed. */
+  readonly sun = new Cartesian3(0, 0, 1);
+  private waiting: MeshChunk[];
+  private readonly frame: Matrix4;
+  private commands: Array<CesiumCommand & Record<string, any>> = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+  private resources: Destroyable[] = [];
+  private shader: Destroyable | null = null;
+  private destroyed = false;
+
+  constructor(chunks: MeshChunk[], frame: Matrix4) {
+    // The middle first.
+    this.waiting = [...chunks].sort((a, b) => Math.hypot(a.center[0], a.center[1]) - Math.hypot(b.center[0], b.center[1]));
+    this.frame = frame;
+  }
+
+  /** Everything is on the graphics card. */
+  get complete(): boolean { return this.waiting.length === 0; }
+
+  update(frameState: FrameState): void {
+    if (this.destroyed || !this.show || !frameState.passes.render) return;
+    for (const chunk of this.waiting.splice(0, UPLOADS_PER_FRAME)) this.upload(chunk, frameState.context);
+    // More to come: ask for another frame.
+    if (this.waiting.length) frameState.afterRender.push(() => true);
+    for (const command of this.commands) frameState.commandList.push(command);
+  }
+
+  private upload(chunk: MeshChunk, context: unknown): void {
+    const vertexBuffer = Buffer.createVertexBuffer({ context, typedArray: new Uint8Array(chunk.vertices), usage: BufferUsage.STATIC_DRAW });
+    const indexBuffer = Buffer.createIndexBuffer({ context, typedArray: chunk.indices, usage: BufferUsage.STATIC_DRAW, indexDatatype: IndexDatatype.UNSIGNED_INT });
+    const shared = { vertexBuffer, strideInBytes: VERTEX_BYTES };
+    const vertexArray = new VertexArray({ context, indexBuffer, attributes: [
+      { ...shared, index: 0, componentsPerAttribute: 2, componentDatatype: ComponentDatatype.SHORT, offsetInBytes: 0 },
+      { ...shared, index: 1, componentsPerAttribute: 2, componentDatatype: ComponentDatatype.UNSIGNED_SHORT, offsetInBytes: 4 },
+      { ...shared, index: 2, componentsPerAttribute: 4, componentDatatype: ComponentDatatype.BYTE, normalize: true, offsetInBytes: 8 },
+    ] });
+    this.shader ??= ShaderProgram.fromCache({ context, vertexShaderSource: VS, fragmentShaderSource: FS, attributeLocations: { a_across: 0, a_heightNumber: 1, a_normalTint: 2 } });
+    this.resources.push(vertexArray);
+    const center = Matrix4.multiplyByPoint(this.frame, new Cartesian3(...chunk.center), new Cartesian3());
+    this.commands.push(new DrawCommand({
+      vertexArray, shaderProgram: this.shader, owner: this, primitiveType: PrimitiveType.TRIANGLES, count: chunk.indices.length,
+      boundingVolume: new BoundingSphere(center, chunk.radius), modelMatrix: this.frame, pass: Pass.OPAQUE,
+      castShadows: true, receiveShadows: true,
+      renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
+      uniformMap: { u_sun: () => this.sun, u_night: () => this.night },
+    }));
+  }
+
+  isDestroyed(): boolean { return this.destroyed; }
+
+  destroy(): void {
+    // Vertex arrays own their buffers.
+    for (const resource of this.resources) if (!resource.isDestroyed()) resource.destroy();
+    if (this.shader && !this.shader.isDestroyed()) this.shader.destroy();
+    this.resources = [];
+    this.commands = [];
+    this.waiting = [];
+    this.destroyed = true;
+  }
+}

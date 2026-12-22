@@ -82,6 +82,7 @@ English · [简体中文](README.zh-CN.md)
 
 - **Fireworks.** Choose Beijing, Shanghai, Tokyo or Paris, or pick a point on the globe. Three artistic styles — sphere, ring and golden willow — play as a short multi-burst show with a coordinated finale. This is a visual simulation, not a real event or a physically modelled ballistic trajectory.
 - **Virtual rocket launch.** Choose one of the 14 bundled real launch sites or open an upcoming mission from the launch calendar. The show builds a launch complex with a service tower and swing arms, runs a T−10 sequence with venting and engine ignition, then follows the rocket during simulated ascent. Altitude, speed, smoke and trajectory are visualised effects, not telemetry from a real launch.
+- **City models.** The CITIES group can open six cities as a separate 3D scene. Buildings, streets, water, parks and trees within about 3 km all come from one bundled plan per city (OpenStreetMap, via Overture Maps): no token, no aerial imagery. Facades and night lights are generated and illustrative.
 - **Local 3D city backdrop.** During a show, TerraScope can load Cesium ion OSM Buildings and nearby Bing aerial imagery on demand. Warm window lights are an artistic day/night effect. This optional backdrop requires `VITE_CESIUM_ION_TOKEN`; fireworks and the rocket show remain usable without it, but the city assets are unavailable.
 - **Opening and language.** The 1080p intro can be skipped or replayed; English and Simplified Chinese are available, with the first-visit default set to English and the user's choice remembered.
 
@@ -128,7 +129,7 @@ English · [简体中文](README.zh-CN.md)
 | Geology | Macrostrat (CC BY 4.0) | live tiles & queries |
 | Submarine cables | OpenStreetMap contributors, via Overpass (ODbL 1.0) | bundled, refreshed weekly by workflow |
 | Data centres | OpenStreetMap contributors, via Overpass (ODbL 1.0) | bundled, refreshed weekly by workflow |
-| 3D city ground plans | OpenStreetMap contributors, via Overture Maps (ODbL 1.0) | bundled, rebuilt by hand (`city-ground` workflow) |
+| 3D city buildings and ground plans | OpenStreetMap contributors, via Overture Maps (ODbL 1.0) | bundled, rebuilt by hand (`city-ground` workflow) |
 | Internet exchanges | Wikidata, via SPARQL (CC0 1.0) | bundled, refreshed weekly by workflow |
 | DNS queries | RIPE Atlas built-in root-server measurements (RIPE NCC; Service Terms and Conditions, article 4 — commercial use needs prior permission), via the site's Worker | every 5 min (live only) |
 | DNS root instances | root-servers.org — used on the server only to identify the answering site; not republished | on demand |
