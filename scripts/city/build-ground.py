@@ -16,13 +16,22 @@ from shapely.geometry import LineString, MultiPolygon, Polygon, box, shape as fr
 from shapely.ops import transform, unary_union
 
 SITES = {
-    "beijing": (39.9087, 116.4605), "washington": (38.8895, -77.0353), "london": (51.5138, -0.0837),
+    "beijing": (39.9087, 116.4605), "shanghai": (31.2370, 121.5010),
+    "washington": (38.8895, -77.0353), "london": (51.5138, -0.0837),
     "paris": (48.8584, 2.2945), "tokyo": (35.6812, 139.7671), "new-york": (40.7075, -74.0113),
 }
 HALF = 3300
 UNIT = 0.5
-# Buildings with a model of their own (src/fireworks/eiffelTower.ts): metres east and north, radius, lowest top to replace.
-LANDMARKS = {"paris": ("eiffel-tower", 0, -15, 75, 50)}
+# Buildings with a model of their own (src/fireworks/eiffelTower.ts, orientalPearl.ts): metres east and north, radius,
+# lowest top to replace, and stand-ins for the shadow: top, base, half width, distance of legs from the middle (0: one shaft).
+LANDMARKS = {
+    "paris": ("eiffel-tower", 0, -15, 75, 50,
+              ((30, 0, 9, 59), (57, 30, 8, 44), (61, 55, 30, 0), (115, 61, 7, 26), (119, 113, 17, 0),
+               (170, 115, 8, 0), (230, 170, 5, 0), (300, 230, 4, 0), (330, 300, 1, 0))),
+    "shanghai": ("oriental-pearl", -547, 542, 62, 9,
+                 ((9, 0, 26, 0), (40, 0, 3, 44), (82, 40, 3, 22), (280, 0, 9, 0), (118, 76, 19, 0), (291, 253, 17, 0),
+                  (350, 291, 4, 0), (400, 350, 2, 0), (468, 400, 1, 0))),
+}
 OUT = Path(__file__).resolve().parents[2] / "public" / "data" / "cities"
 FRAME = box(-HALF, -HALF, HALF, HALF)
 
@@ -43,7 +52,7 @@ def place_landmark(name, data):
     """Swaps a landmark's mapped blocks for stand-ins (use 5) that only cast its shadow."""
     if name not in LANDMARKS:
         return
-    model, east, north, radius, lowest = LANDMARKS[name]
+    model, east, north, radius, lowest, stand_ins = LANDMARKS[name]
 
     def mapped(building):
         x = y = east_sum = north_sum = 0
@@ -56,9 +65,7 @@ def place_landmark(name, data):
 
     buildings = [b for b in data["buildings"] if not mapped(b)]
     print(name, "landmark replaces", len(data["buildings"]) - len(buildings), "buildings", flush=True)
-    # Top, base, half width, distance of the four legs from the middle (0: one shaft).
-    for top, base, half, leg in ((30, 0, 9, 59), (57, 30, 8, 44), (61, 55, 30, 0), (115, 61, 7, 26), (119, 113, 17, 0),
-                                 (170, 115, 8, 0), (230, 170, 5, 0), (300, 230, 4, 0), (330, 300, 1, 0)):
+    for top, base, half, leg in stand_ins:
         for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1)) if leg else ((0, 0),):
             size = round(half * 2 / UNIT)
             corner = [round((east + sx * leg - half) / UNIT), round((north + sy * leg - half) / UNIT)]

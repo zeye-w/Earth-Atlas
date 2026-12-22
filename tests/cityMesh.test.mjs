@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { buildMesh, tintOf, VERTEX_BYTES } from "../src/fireworks/cityMesh.ts";
+import { buildMesh, looksOf, tintOf, VERTEX_BYTES } from "../src/fireworks/cityMesh.ts";
 import { eiffelTower } from "../src/fireworks/eiffelTower.ts";
+import { orientalPearl } from "../src/fireworks/orientalPearl.ts";
 import { checkPlan } from "../src/fireworks/cityPlan.ts";
 
 const plan = (buildings) => ({ half: 3300, unit: 0.5, water: [], wooded: [], grass: [], roads: [], rails: [], buildings });
@@ -59,7 +60,7 @@ test("materials follow use and height", () => {
   }
 });
 
-for (const id of ["beijing", "washington", "london", "paris", "tokyo", "new-york"]) {
+for (const id of ["beijing", "shanghai", "washington", "london", "paris", "tokyo", "new-york"]) {
   test(id + ": the bundled plan is complete and makes a mesh", () => {
     const city = checkPlan(JSON.parse(readFileSync(new URL(`../public/data/cities/${id}.json`, import.meta.url), "utf8")));
     assert.match(city.source, /OpenStreetMap/);
@@ -78,4 +79,20 @@ test("the Eiffel Tower is an open frame of closed, outward beams, not its mapped
   const drawn = triangles(buildMesh(standIn, 3000));
   assert.ok(drawn.flat().every(({ p }) => p[0] > 0), "the stand-in itself is not drawn");
   assert.deepEqual(buildMesh({ ...standIn, landmark: undefined }, 3000), []);
+});
+
+test("the Oriental Pearl Tower closes its spheres and faces outward", () => {
+  const parts = orientalPearl(), heights = parts.flatMap(({ face }) => face.map((point) => point[2]));
+  assert.equal(Math.max(...heights), 468); assert.equal(Math.min(...heights), 0);
+  // All spheres together, by their outward faces.
+  const solid = parts.filter(({ rose }) => rose).flatMap(({ face: [a, b, c, d] }) => [[a, b, c], [a, c, d]]).map((face) => face.map((p) => ({ p })));
+  const expected = [25, 22.5, 8, 6.5, 6.5, 6.5, 6.5, 6.5].reduce((sum, r) => sum + 4 / 3 * Math.PI * r ** 3, 0);
+  near(volume(solid), expected, expected * 0.05);
+});
+
+test("stages of one skyscraper look alike, neighbours keep their own look", () => {
+  const stage = (top, base) => [top, base, 2, 0, 0, [BOX]];
+  const looks = looksOf(plan([stage(600, 400), stage(200, 0), stage(400, 200), [300, 0, 2, 0, 0, [[600, 0, 80, 0, 0, 40, -80, 0]]]]));
+  assert.deepEqual(looks[0], looks[1]); assert.deepEqual(looks[2], looks[1]);
+  assert.equal(looks[1].number, 1); assert.equal(looks[3].number, 3);
 });

@@ -3,6 +3,10 @@ name: city-ground
 # commits them to the branch it was started on. Streets change slowly: run by hand.
 on:
   workflow_dispatch:
+    inputs:
+      cities:
+        description: City ids, separated by spaces (empty for all)
+        default: ''
 permissions:
   contents: write
 jobs:
@@ -15,7 +19,9 @@ jobs:
         with:
           python-version: '3.13'
       - run: pip install overturemaps shapely
-      - run: python scripts/city/build-ground.py
+      - run: python scripts/city/build-ground.py $CITIES
+        env:
+          CITIES: ${{ inputs.cities }}
       - name: Commit changed plans
         env:
           BRANCH: ${{ github.ref_name }}
