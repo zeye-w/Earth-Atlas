@@ -842,11 +842,11 @@ function App() {
 
         <section className="globe-panel" aria-label={t("可交互三维数字地球")}>
           <div className="globe-mount" ref={mountRef} />
-          <div className="globe-top-left">
+          {!inCity && <div className="globe-top-left">
             <span className="map-tag"><span className="tag-dot" /> 3D DIGITAL EARTH</span>
             <SceneSubtitle timeline={timeline} dayNight={layers.dayNight} />
             {farView && <span className="far-view-note" role="status">{t("远景模式 · 已暂停地表细节")}</span>}
-          </div>
+          </div>}
           {!tourOpen && !fireworks.running && <HighlightsCard highlights={highlights.highlights} ready={highlights.ready} onSelect={showHighlight} />}
           {tourOpen && viewer && <Suspense fallback={null}><TerminatorTour viewer={viewer} timeline={timeline} timebarOpen={timebarOpen} onClose={closeTour} /></Suspense>}
           <CityViewBar playing={fireworks.running} onLeave={leaveCity} />
