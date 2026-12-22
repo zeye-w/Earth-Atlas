@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { Color } from "cesium";
-import { boundaryPlanes } from "../src/fireworks/cityContext.ts";
+import { Cartesian3, Color } from "cesium";
+import { boundaryPlanes, CAMERA_MAX_HEIGHT_M, clampToCity } from "../src/fireworks/cityContext.ts";
 import { cityStyle } from "../src/fireworks/cityFacade.ts";
 import { setFarView } from "../src/farView.ts";
 import { layersPaused, onLayersPaused, setCityFocus } from "../src/layerPause.ts";
@@ -43,6 +43,7 @@ test("Cesium still has the styling uniforms the facade shader reads", () => {
   const source = read("Shaders/Model/SelectedFeatureIdStageCommon.glsl") + read("Scene/Model/SelectedFeatureIdPipelineStage.js") + read("Scene/Model/BatchTexturePipelineStage.js");
   for (const name of ["model_batchTexture", "model_featuresLength", "HAS_SELECTED_FEATURE_ID", "SELECTED_FEATURE_ID"]) assert.ok(source.includes(name), name);
   assert.ok(read("Scene/Cesium3DTileset.js").includes("clippingPlanesOriginMatrix: {"));
+  assert.ok(read("Scene/Camera.js").includes("this._currentFlight = "));
 });
 
 test("the city view shows whole buildings inside its radius only", () => {
@@ -69,4 +70,16 @@ test("layers rest in the city view and in the far view, and wake when both are o
   assert.equal(seen[0], true); assert.equal(seen.at(-1), false);
   off(); setCityFocus(true); setCityFocus(false);
   assert.equal(seen.at(-1), false);
+});
+
+test("the camera stays around the city, with some of it ahead", () => {
+  const north = new Cartesian3(0, 1, 0), down = new Cartesian3(0, 0, -1);
+  assert.equal(clampToCity(new Cartesian3(0, -2500, 800), north, 3800), null);
+  const out = clampToCity(new Cartesian3(6000, -8000, 900), north, 3800);
+  assert.ok(Math.abs(Math.hypot(out.x, out.y) - 3800) < 1e-6 && Math.abs(out.x / out.y + 0.75) < 1e-9 && out.z === 900);
+  assert.equal(clampToCity(new Cartesian3(0, 0, 9000), down, 3800).z, CAMERA_MAX_HEIGHT_M);
+  // Past the centre: stopped when looking on, free when looking back or down.
+  assert.ok(Math.abs(clampToCity(new Cartesian3(0, 3000, 800), north, 3800).y - 1520) < 1e-6);
+  assert.equal(clampToCity(new Cartesian3(0, 3000, 800), new Cartesian3(0, -1, 0), 3800), null);
+  assert.equal(clampToCity(new Cartesian3(0, 3000, 800), down, 3800), null);
 });

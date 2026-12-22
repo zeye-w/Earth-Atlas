@@ -20,6 +20,9 @@ export const CITY_RADIUS_M = 3_000;
 export const CITY_RADIUS_ECO_M = 2_000;
 /** Buildings straddle the limit: the style hides whole ones by their centre, the planes stand this much farther out. */
 const CITY_RADIUS_MARGIN_M = 300;
+/** How far the camera may go past the buildings' limit, and how high (metres). */
+const CAMERA_MARGIN_M = 800;
+export const CAMERA_MAX_HEIGHT_M = 2_500;
 /** Shadows reach this far from the camera (metres). */
 const SHADOW_DISTANCE_M = 5_000;
 
@@ -65,6 +68,26 @@ export function boundaryPlanes(radius: number): ClippingPlane[] {
     const angle = i * Math.PI / 4;
     return new ClippingPlane(new Cartesian3(-Math.cos(angle), -Math.sin(angle), 0), radius);
   });
+}
+
+/**
+ * The nearest allowed camera position, or null when it is already allowed:
+ * within `reach` of the site, below the ceiling, and not so far along its own
+ * view that the city lies behind it (one drag from high up spans kilometres).
+ * `position` and the unit vector `direction` are east, north, up from the site.
+ */
+export function clampToCity(position: Cartesian3, direction: Cartesian3, reach: number): Cartesian3 | null {
+  let { x, y } = position;
+  // Looking level, the camera stops 40% of the way past the centre; looking straight down, anywhere goes.
+  const level = Math.hypot(direction.x, direction.y);
+  if (level > 0.01) {
+    const forward = [direction.x / level, direction.y / level];
+    const beyond = x * forward[0] + y * forward[1] - reach * (1 - 0.6 * level);
+    if (beyond > 0) { x -= beyond * forward[0]; y -= beyond * forward[1]; }
+  }
+  const scale = Math.min(1, reach / Math.max(1, Math.hypot(x, y)));
+  const held = new Cartesian3(x * scale, y * scale, Math.min(position.z, CAMERA_MAX_HEIGHT_M));
+  return Cartesian3.equalsEpsilon(held, position, 0, 0.01) ? null : held;
 }
 
 export function canLoadCity(token: string | undefined): boolean {
@@ -153,10 +176,10 @@ export class CityContext {
       tileset.customShader = this.shader;
       const radius = view ? (this.screenError() < ECO_SCREEN_ERROR ? CITY_RADIUS_M : CITY_RADIUS_ECO_M) : 0;
       tileset.style = cityStyle(site, clearRadius, radius);
+      const siteFrame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(site.longitude, site.latitude));
       if (view) {
         // Clipping planes live in the tileset's own frame (not in Cesium's types;
         // tests/cityFacade.test.mjs checks it is there): bring them to the site.
-        const siteFrame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(site.longitude, site.latitude));
         const toTileset = Matrix4.inverse((tileset as unknown as { clippingPlanesOriginMatrix: Matrix4 }).clippingPlanesOriginMatrix, new Matrix4());
         tileset.clippingPlanes = new ClippingPlaneCollection({
           planes: boundaryPlanes(radius + CITY_RADIUS_MARGIN_M), unionClippingRegions: true,
@@ -198,7 +221,10 @@ export class CityContext {
         // Only near the ground: from higher up the globe shows the real day and night.
         const day = dayLight !== null && light === "day" && retainCity(this.viewer.camera.positionCartographic.height, false);
         this.useLight(day ? dayLight : null);
-        if (view) this.useShadows(this.screenError() < ECO_SCREEN_ERROR);
+        if (view) {
+          this.useShadows(this.screenError() < ECO_SCREEN_ERROR);
+          this.holdCamera(siteFrame, radius + CAMERA_MARGIN_M);
+        }
         if (day) { this.shader?.setUniform("u_night", 0); return; }
         const time = this.viewer.clock.currentTime;
         const sun = Simon1994PlanetaryPositions.computeSunPositionInEarthInertialFrame(time);
@@ -216,6 +242,19 @@ export class CityContext {
       setViewing(view);
       publish("failed");
     }
+  }
+
+  /** Keeps the camera around the city while the user moves it; flights (leaving, or to elsewhere) pass. */
+  private holdCamera(siteFrame: Matrix4, reach: number): void {
+    const { camera } = this.viewer;
+    // `_currentFlight` is not in Cesium's types; tests/cityFacade.test.mjs checks it is there.
+    if ((camera as unknown as { _currentFlight?: unknown })._currentFlight || this.viewer.trackedEntity) return;
+    // A flight that has just ended far away: the city is about to be hidden.
+    if (!retainCity(camera.positionCartographic.height, false)) return;
+    const toSite = Matrix4.inverseTransformation(siteFrame, new Matrix4());
+    const held = clampToCity(Matrix4.multiplyByPoint(toSite, camera.positionWC, new Cartesian3()),
+      Matrix4.multiplyByPointAsVector(toSite, camera.directionWC, new Cartesian3()), reach);
+    if (held) Matrix4.multiplyByPoint(siteFrame, held, camera.position);
   }
 
   /** Replaces the scene's sunlight, for the sky and ground too; null puts it back. */

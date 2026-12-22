@@ -534,6 +534,7 @@ export const ENGLISH: Readonly<Record<string, string>> = {
   "正在加载三维建筑…": "Loading 3D buildings…",
   "三维建筑加载失败，请稍后再试": "3D buildings failed to load. Please try again later",
   "城市光照": "City light",
+  "离开城市": "Leave city",
   "白天光照": "Daylight",
   "实时光照": "Live light",
   "白天光照为示意，不代表当地此刻的昼夜": "Daylight is illustrative, not the local time of day",
