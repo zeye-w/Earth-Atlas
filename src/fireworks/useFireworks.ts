@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Viewer } from "cesium";
+import { Cinema, type CinemaProgram } from "./cinema";
 import { FireworksOverlay, type FireworkSite } from "./FireworksOverlay";
 import type { CitySite } from "./cityContext";
 import type { FireworkStyle } from "./physics";
@@ -11,12 +12,15 @@ import { track } from "../analytics";
 export function useFireworks(viewer: Viewer | null) {
   const overlay = useRef<FireworksOverlay | null>(null);
   const space = useRef<SpaceShow | null>(null);
+  const cinema = useRef<Cinema | null>(null);
   const [running, setRunning] = useState(false);
 
   useEffect(() => {
     if (!viewer) return;
     const instance = new FireworksOverlay(viewer, setRunning);
     overlay.current = instance;
+    const film = new Cinema(viewer, instance);
+    cinema.current = film;
     const spaceInstance = new SpaceShow(viewer, setRunning);
     space.current = spaceInstance;
     // Compile the shows' shaders while the user is still reading the panel.
@@ -31,6 +35,8 @@ export function useFireworks(viewer: Viewer | null) {
       removeWarmup();
       if (idleApi.cancelIdleCallback) idleApi.cancelIdleCallback(idle); else window.clearTimeout(idle);
       warmup.dispose();
+      cinema.current = null;
+      film.dispose();
       overlay.current = null;
       instance.dispose();
       space.current = null;
@@ -53,5 +59,13 @@ export function useFireworks(viewer: Viewer | null) {
     return overlay.current?.viewCity(site) ?? false;
   }, []);
   const stop = useCallback(() => { overlay.current?.stop(); space.current?.stop(); }, []);
-  return { running, launch, viewCity, stop };
+  const startCinema = useCallback((program: CinemaProgram, place: string) => {
+    track("show", "cinema-" + program);
+    space.current?.stop();
+    overlay.current?.stop();
+    cinema.current?.start(program, place);
+  }, []);
+  const stopCinema = useCallback(() => cinema.current?.stop(), []);
+  const nextInCinema = useCallback(() => cinema.current?.skip(), []);
+  return { running, launch, viewCity, stop, startCinema, stopCinema, nextInCinema };
 }

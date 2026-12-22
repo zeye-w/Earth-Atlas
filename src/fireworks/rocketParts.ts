@@ -1,7 +1,7 @@
 import {
   BoundingSphere, BoxGeometry, Cartesian3, Color, ColorGeometryInstanceAttribute, ComponentDatatype, CylinderGeometry, Geometry, GeometryAttribute,
   GeometryAttributes, GeometryInstance, GeometryPipeline, Material, MaterialAppearance, Matrix4, PerInstanceColorAppearance,
-  Primitive, PrimitiveType,
+  Primitive, PrimitiveType, ShadowMode,
 } from "cesium";
 
 /** Rocket geometry and appearances, shared by RocketOverlay and shaderWarmup.ts:
@@ -44,7 +44,7 @@ export function solidPrimitive(parts: readonly SolidPart[], frame: Matrix4) {
       attributes: { color: ColorGeometryInstanceAttribute.fromColor(part.color) },
     })),
     appearance: new PerInstanceColorAppearance({ closed: true, translucent: false }),
-    asynchronous: false, allowPicking: false,
+    asynchronous: false, allowPicking: false, shadows: ShadowMode.ENABLED,
   });
 }
 

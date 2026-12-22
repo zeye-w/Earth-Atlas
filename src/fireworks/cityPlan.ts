@@ -24,6 +24,8 @@ export interface CityPlan {
    * 5 stands in for the landmark: it casts the shadow and is not drawn.
    */
   buildings: [number, number, number, number, number, number[][]][];
+  /** Colour of bare ground: a launch site in open country, with its concrete pad drawn at the centre. */
+  ground?: string;
   /** A building with a model of its own (eiffelTower.ts), at metres east and north. */
   landmark?: { name: string; at: [number, number] };
 }
@@ -107,13 +109,35 @@ function strokeRoads(context: Canvas2D, plan: CityPlan, kinds: readonly number[]
   context.setLineDash([]);
 }
 
+/** No trees this near a launch pad (metres). */
+const PAD_OPEN_M = 480;
+
 export const GROUND_COLOR = "#cbc7bd";
+
+/** Open country for a launch pad without mapped surroundings. */
+export const emptyPlan = (): CityPlan => ({ source: "", half: 3_300, unit: 0.5, ground: "#a3ad7f", water: [], wooded: [], grass: [], roads: [], rails: [], buildings: [] } as unknown as CityPlan);
+
+/** Concrete, the flame trench and the way in, under src/fireworks/launchComplex.ts. */
+function drawPad(context: Canvas2D) {
+  const rect = (style: string, x: number, y: number, wide: number, deep: number) => { context.fillStyle = style; context.fillRect(x, y, wide, deep); };
+  rect("#8d9196", -9, -620, 18, 500);
+  rect("#b4b1a6", -150, -150, 300, 300);
+  rect("#9ba0a5", -125, -125, 250, 250);
+  // Slabs, a darker ring road, and what the flames have blackened.
+  context.strokeStyle = "rgba(70,74,80,.35)"; context.lineWidth = 0.4;
+  for (let at = -125; at <= 125; at += 12.5) { context.beginPath(); context.moveTo(at, -125); context.lineTo(at, 125); context.moveTo(-125, at); context.lineTo(125, at); context.stroke(); }
+  context.strokeStyle = "#7c8187"; context.lineWidth = 9; context.strokeRect(-108, -108, 216, 216);
+  const soot = context.createRadialGradient(0, -20, 8, 0, -35, 95);
+  soot.addColorStop(0, "rgba(38,38,40,.85)"); soot.addColorStop(0.5, "rgba(60,60,62,.45)"); soot.addColorStop(1, "rgba(90,90,92,0)");
+  context.fillStyle = soot; context.fillRect(-125, -125, 250, 250);
+  context.strokeStyle = "#d9b54a"; context.lineWidth = 0.8; context.beginPath(); context.arc(0, 0, 36, 0, 2 * Math.PI); context.stroke();
+}
 
 const wholePlan = (plan: CityPlan): PlanWindow => ({ x: 0, y: 0, half: plan.half });
 
 /** Streets, water and green in plain colours; of a small window, with finer road markings. */
 export function drawPlan(plan: CityPlan, size: number, window = wholePlan(plan)): OffscreenCanvas {
-  const [canvas, context] = planCanvas(window, size, GROUND_COLOR), fine = 2 * window.half / size < 1;
+  const [canvas, context] = planCanvas(window, size, plan.ground ?? GROUND_COLOR), fine = 2 * window.half / size < 1;
   fillAreas(context, plan.grass, plan.unit, "#a5b586", window);
   fillAreas(context, plan.wooded, plan.unit, "#8ea473", window);
   fillAreas(context, plan.water, plan.unit, "#5f8aa3", window);
@@ -130,6 +154,7 @@ export function drawPlan(plan: CityPlan, size: number, window = wholePlan(plan))
   strokeRoads(context, plan, [4, 3, 2, 1, 0], "#dedad1", window, (kind, lanes) => roadWidth(kind, lanes) + 5);
   for (const kind of [4, 3, 2, 1, 0]) strokeRoads(context, plan, [kind], ["#74787d", "#7a7e82", "#7f8387", "#868a8d", "#8e9194"][kind], window, roadWidth);
   strokeRoads(context, plan, [0, 1, 2], fine ? "rgba(255,255,255,.8)" : "rgba(255,255,255,.55)", window, () => fine ? 0.35 : 0.7, [6, 9]);
+  if (plan.ground) drawPad(context);
   return canvas;
 }
 
@@ -228,11 +253,12 @@ export function plantTrees(plan: CityPlan, limit: number, reach: number): Tree[]
     return column >= 0 && row >= 0 && column < size && row < size ? mask[(row * size + column) * 4 + channel] : channel === 0 ? 255 : 0;
   };
   const random = randomFrom(plan.buildings.length + plan.roads.length * 7919);
-  const inside = (x: number, y: number) => Math.hypot(x, y) < reach;
+  // Launch pads stand clear, and roads in open country are not avenues.
+  const inside = (x: number, y: number) => { const away = Math.hypot(x, y); return away < reach && (!plan.ground || away > PAD_OPEN_M); };
   const street: Tree[] = [], park: Tree[] = [];
   const mapped = unpackLine(plan.trees ?? [], plan.unit);
   for (let i = 0; i < mapped.length; i += 2) if (inside(mapped[i], mapped[i + 1])) street.push({ x: mapped[i], y: mapped[i + 1], height: 7 + random() * 6, tone: random() });
-  for (const [kind, lanes, line] of street.length > 1500 ? [] : plan.roads) {
+  for (const [kind, lanes, line] of street.length > 1500 || plan.ground ? [] : plan.roads) {
     if (kind < 1 || kind > 4) continue;
     const points = unpackLine(line, plan.unit), aside = roadWidth(kind, lanes) / 2 + 2.6;
     let next = 6;

@@ -91,6 +91,8 @@ import { SearchPanel, SharePanel } from "./panels/SceneTools";
 import { GlobeDock, SceneSubtitle, TimeIndicator } from "./panels/TimeBar";
 import { TrackCard } from "./panels/TrackCard";
 import { CityViewBar } from "./panels/CityViewBar";
+import { CinemaView } from "./panels/CinemaView";
+import { getCinema, subscribeCinema, type CinemaProgram } from "./fireworks/cinema";
 import { isCityViewing, subscribeCityStatus } from "./fireworks/cityContext";
 import { RECORDING, installRecordingApi, type RecordUi } from "./recording";
 import type { LayerOptions, LayerToggles } from "./hooks/useLayerSettings";
@@ -382,6 +384,21 @@ function App() {
     setInternetSelection(null);
     if (!fireworks.launch(site, fireworksStyle)) { setToast("三维地球尚未就绪，无法开始烟花表演"); return; }
     if (isNarrow()) setControlsOpen(false);
+  };
+  // Cinema mode: full screen where the browser allows it (from a click), else the whole window.
+  const inCinema = useSyncExternalStore(subscribeCinema, getCinema).on;
+  const enterCinema = (program: CinemaProgram, place: string) => {
+    if (!viewer) return;
+    closeTour();
+    setTrackedSatelliteId(null);
+    setDetailsOpen(false);
+    setInternetSelection(null);
+    void shellRef.current?.requestFullscreen?.().catch(() => undefined);
+    fireworks.startCinema(program, place);
+  };
+  const leaveCinema = () => {
+    fireworks.stopCinema();
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
   };
   // The Experiences panel plays fireworks and the space show; rockets start from LAUNCHES.
   const launchFireworks = () => {
@@ -718,6 +735,8 @@ function App() {
     const { latitude, longitude, height } = viewer.camera.positionCartographic;
     const region = cityAtCamera({ lat: CesiumMath.toDegrees(latitude), lon: CesiumMath.toDegrees(longitude), height });
     if (region) flyTo(region, "overview");
+    // A launch site: up above its region.
+    else viewer.camera.flyTo({ destination: Cartesian3.fromRadians(longitude, latitude, 1_500_000), duration: 1.8 });
   };
   // Switching the view while at a listed city shows that city the other way.
   const changeCityView = (view: CityView) => {
@@ -740,7 +759,7 @@ function App() {
   const groupProps = { layers, setLayer: setPanelLayer, options, setOption };
 
   return (
-    <div ref={shellRef} className={"app-shell quality-" + render.quality + (RECORDING ? " recording record-ui-" + recordUi : "")}>
+    <div ref={shellRef} className={"app-shell quality-" + render.quality + (inCinema ? " in-cinema" : "") + (RECORDING ? " recording record-ui-" + recordUi : "")}>
       {searchOpen && <SearchPanel onClose={() => setSearchOpen(false)} onSelect={(place) => {
         if (!viewer || viewer.isDestroyed()) { setToast("地球尚未就绪"); return; }
         track("search");
@@ -779,7 +798,7 @@ function App() {
       />
 
       <main className="workspace">
-        <LayerPanel open={controlsOpen} onClose={() => setControlsOpen(false)} onFlyTo={(region) => flyTo(region)} cityView={cityView} onCityView={changeCityView} tab={panelTab} onTab={choosePanelTab} layers={layers} setLayer={setPanelLayer}>
+        <LayerPanel open={controlsOpen} onClose={() => setControlsOpen(false)} onFlyTo={(region) => flyTo(region)} cityView={cityView} onCityView={changeCityView} ready={Boolean(viewer)} onCityCinema={() => enterCinema("city", "")} tab={panelTab} onTab={choosePanelTab} layers={layers} setLayer={setPanelLayer}>
           <TabPane tab="earth" current={panelTab}>
           <EarthViewGroup {...groupProps} clouds={clouds} aurora={aurora.status} geomagnetic={aurora.geomagnetic} live={live} trueColor={trueColor} solarWind={solarWind} onViewMagnetosphere={viewMagnetosphere} />
           <WeatherGroup layers={layers} setLayer={setPanelLayer} weather={weather} />
@@ -814,10 +833,10 @@ function App() {
           <TabPane tab="play" current={panelTab}>
           <FireworksGroup site={fireworksSite} style={fireworksStyle} running={fireworks.running} ready={Boolean(viewer)}
             onChooseSite={setFireworksSite} onChooseStyle={setFireworksStyle}
-            onLaunch={launchFireworks} onStop={fireworks.stop} />
+            onLaunch={launchFireworks} onStop={fireworks.stop} onCinema={() => enterCinema("fireworks", fireworksSite.label)} />
           <LaunchesGroup layers={layers} setLayer={setPanelLayer} launches={launches} selectedId={selectedLaunch?.id ?? null} reveal={launchReveal} ready={Boolean(viewer)} showRunning={fireworks.running}
             onStopShow={fireworks.stop} onSelect={selectLaunch} onFlyTo={(launch) => { flyToLaunch(launch, true); if (isNarrow()) setControlsOpen(false); }} onWatch={watchLaunch}
-            onWatchSite={watchSite} showSite={rocketSite?.label ?? ""} onReplay={() => { if (rocketSite) launchRocket(rocketSite); }} />
+            onWatchSite={watchSite} showSite={rocketSite?.label ?? ""} onReplay={() => { if (rocketSite) launchRocket(rocketSite); }} onCinema={() => enterCinema("launch", rocketSite?.label ?? "")} />
           </TabPane>
         </LayerPanel>
 
@@ -831,6 +850,7 @@ function App() {
           {!tourOpen && !fireworks.running && <HighlightsCard highlights={highlights.highlights} ready={highlights.ready} onSelect={showHighlight} />}
           {tourOpen && viewer && <Suspense fallback={null}><TerminatorTour viewer={viewer} timeline={timeline} timebarOpen={timebarOpen} onClose={closeTour} /></Suspense>}
           <CityViewBar playing={fireworks.running} onLeave={leaveCity} />
+          <CinemaView onNext={fireworks.nextInCinema} onExit={leaveCinema} />
           {toast && <div className="toast" role="status">{t(toast)}<button type="button" onClick={() => setToast(null)} aria-label={t("关闭提示")}><X size={13} aria-hidden="true" /></button></div>}
           {viewer && trackedSatellite && satellites.status === "ready" && (
             <TrackCard viewer={viewer} title={t(trackedSatellite.title)} satelliteId={trackedSatellite.id} modelStatus={satellites.modelStatus} onViewModel={satellites.viewModel} live={live} tracking={satellites.tracking}

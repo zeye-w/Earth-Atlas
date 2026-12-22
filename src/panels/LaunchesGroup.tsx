@@ -1,6 +1,6 @@
 import { t, localeTag, useLocale } from "../i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { MapPin, Rocket, RotateCcw, Square } from "lucide-react";
+import { Clapperboard, MapPin, Rocket, RotateCcw, Square } from "lucide-react";
 import type { LayerToggles } from "../hooks/useLayerSettings";
 import type { LaunchState } from "../layers/useLaunches";
 import { countdown, type Launch, type LaunchStatus } from "../launchData";
@@ -9,6 +9,7 @@ import { relativeTime } from "../timeline";
 import { now } from "../clock";
 import { ICON, LayerGroup, Segmented, ToggleRow } from "../ui/controls";
 import { LAUNCH_SITES, type LaunchSite } from "../launchSites";
+import { getCityLight, setCityLight, subscribeCityStatus } from "../fireworks/cityContext";
 import { getExperience, subscribeExperience, updateExperience, type RocketPhase } from "../fireworks/experience";
 import { requestShowWarmup } from "../fireworks/shaderWarmup";
 import "./launches.css";
@@ -58,9 +59,10 @@ interface Props {
   /** Where the current or last virtual launch plays. */
   showSite: string;
   onReplay: () => void;
+  onCinema: () => void;
 }
 
-export function LaunchesGroup({ layers, setLayer, launches, selectedId, reveal, ready, showRunning, onStopShow, onSelect, onFlyTo, onWatch, onWatchSite, showSite, onReplay }: Props) {
+export function LaunchesGroup({ layers, setLayer, launches, selectedId, reveal, ready, showRunning, onStopShow, onSelect, onFlyTo, onWatch, onWatchSite, showSite, onReplay, onCinema }: Props) {
   const [tab, setTab] = useState<Tab>("upcoming");
   // A pad picked on the globe opens the upcoming launches.
   useEffect(() => { if (reveal != null) setTab("upcoming"); }, [reveal]);
@@ -68,6 +70,7 @@ export function LaunchesGroup({ layers, setLayer, launches, selectedId, reveal, 
     <LayerGroup title="LAUNCHES" subtitle={t("火箭发射 · 日历与虚拟发射")} reveal={reveal}>
       <div onPointerEnter={requestShowWarmup} onFocus={requestShowWarmup}>
         <ShowStatus running={showRunning} site={showSite} onStop={onStopShow} onReplay={onReplay} ready={ready} />
+        <button type="button" className="cinema-open" disabled={!ready} onClick={onCinema}><Clapperboard size={14} aria-hidden="true" />{t("电影模式 · 全屏观看发射")}</button>
         <ToggleRow icon={<Rocket {...ICON} />} title={t("火箭发射日历")} caption={t("全球即将进行的真实发射 · Launch Library 2 · 每 2 小时更新")}
           checked={layers.launches} onChange={(v) => setLayer("launches", v)} />
         <div className="layer-extra launch-tabs">
@@ -86,12 +89,14 @@ export function LaunchesGroup({ layers, setLayer, launches, selectedId, reveal, 
 /** The virtual launch in progress: phase, simulated readings, camera and stop. */
 function ShowStatus({ running, site, onStop, onReplay, ready }: { running: boolean; site: string; onStop: () => void; onReplay: () => void; ready: boolean }) {
   const experience = useSyncExternalStore(subscribeExperience, getExperience, getExperience);
+  const light = useSyncExternalStore(subscribeCityStatus, getCityLight);
   if (experience.mode !== "rocket" || (!running && experience.phase !== "complete")) return null;
   return (
     <div className="launch-show" role="group" aria-label={t("虚拟发射")}>
       <div className="launch-show-head"><Rocket size={14} aria-hidden="true" /><strong>{t("虚拟发射")}</strong><span>{t(site)}</span></div>
       <p className="launch-show-phase" role="status" aria-live="polite">{t(PHASES[running ? experience.phase : "complete"], experience.countdown)}</p>
       <div className="rocket-telemetry" aria-label={t("模拟飞行数据")} aria-live="off"><span>{t("模拟高度")}<strong>{t((experience.altitude / 1000).toFixed(1))} km</strong></span><span>{t("模拟速度")}<strong>{Math.round(experience.speed)} m/s</strong></span></div>
+      <Segmented label={t("发射时间")} options={["day", "night"] as const} value={light === "night" ? "night" : "day"} onChange={setCityLight} format={(value) => value === "night" ? t("夜间发射") : t("白天发射")} />
       <label className="rocket-follow"><input type="checkbox" checked={experience.follow} onChange={event => updateExperience({ follow: event.target.checked })} />{t("跟随火箭镜头（关闭后可自由浏览）")}</label>
       <div className="launch-actions">
         <button type="button" disabled={!ready} onClick={onReplay}><RotateCcw size={12} aria-hidden="true" />{t("重新播放")}</button>

@@ -22,6 +22,8 @@ interface Props {
   onFlyTo: (region: Region) => void;
   cityView: CityView;
   onCityView: (view: CityView) => void;
+  ready: boolean;
+  onCityCinema: () => void;
   tab: LayerTab;
   onTab: (tab: LayerTab) => void;
   layers: LayerToggles;
@@ -36,7 +38,7 @@ export function TabPane({ tab, current, children }: { tab: LayerTab; current: La
 }
 
 /** The left glass card: intro, the category tabs, the layers turned on, the layer groups (children), cities and sources. */
-export function LayerPanel({ open, onClose, onFlyTo, cityView, onCityView, tab, onTab, layers, setLayer, children }: Props) {
+export function LayerPanel({ open, onClose, onFlyTo, cityView, onCityView, ready, onCityCinema, tab, onTab, layers, setLayer, children }: Props) {
   const [fullIntro] = useState(firstVisit);
   const counts = openedCounts(layers);
   const opened = openedLayers(layers);
@@ -75,7 +77,7 @@ export function LayerPanel({ open, onClose, onFlyTo, cityView, onCityView, tab, 
 
         {children}
 
-        {tab === "human" && <CitiesGroup view={cityView} onView={onCityView} onFlyTo={onFlyTo} />}
+        {tab === "human" && <CitiesGroup view={cityView} onView={onCityView} onFlyTo={onFlyTo} ready={ready} onCinema={onCityCinema} />}
 
         <div className="sidebar-note">
           <Info size={14} className="note-icon" aria-hidden="true" />

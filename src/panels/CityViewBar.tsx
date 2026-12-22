@@ -1,7 +1,7 @@
 import { t } from "../i18n";
 import { useSyncExternalStore } from "react";
 import { LoaderCircle, LogOut } from "lucide-react";
-import { CITY_LIGHTS, getCityLight, getCityStatus, isCityViewing, setCityLight, subscribeCityStatus, type CityLight } from "../fireworks/cityContext";
+import { CITY_LIGHTS, getCityLight, getCityStatus, isCityViewing, setCityLight, subscribeCityStatus, viewedKind, type CityLight } from "../fireworks/cityContext";
 import { Segmented } from "../ui/controls";
 
 const LIGHT_LABELS: Record<CityLight, string> = { day: "白天光照", night: "夜晚光照", live: "实时光照" };
@@ -18,7 +18,7 @@ export function CityViewBar({ playing, onLeave }: { playing: boolean; onLeave: (
       {status === "loading" ? <p role="status"><LoaderCircle size={14} aria-hidden="true" />{t("正在加载三维建筑…")}</p>
         : status === "failed" ? <p role="alert">{t("三维建筑加载失败，请稍后再试")}</p>
         : <Segmented label="城市光照" options={CITY_LIGHTS} value={light} onChange={setCityLight} format={(value) => LIGHT_LABELS[value]} />}
-      <button type="button" className="city-leave" onClick={onLeave}><LogOut size={13} aria-hidden="true" />{t("离开城市")}</button>
+      <button type="button" className="city-leave" onClick={onLeave}><LogOut size={13} aria-hidden="true" />{t(viewedKind() === "launch" ? "离开发射场" : "离开城市")}</button>
     </div>
   );
 }

@@ -33,9 +33,8 @@ export function launchComplex() {
   const cylinder = (list: SolidPart[], length: number, top: number, bottom: number, east: number, north: number, up: number, color: string) =>
     part(list, cylinderGeometry(length, top, bottom), east, north, up, color);
 
-  // Ground: apron, the trench the exhaust is deflected into, and the mount.
-  box(pad, 240, 240, 0.5, 0, 0, 0.25, "#7c838b");
-  box(pad, 18, 96, 0.12, 0, -66, 0.56, "#262c32");
+  // Ground (the concrete is drawn with the country around, cityPlan.ts): the trench the exhaust is deflected into, and the mount.
+  box(pad, 18, 96, 0.16, 0, -66, 0.08, "#262c32");
   box(pad, 22, 4, 1.4, 0, -17, 0.7, "#5d666f");
   cylinder(pad, 1, 29, 29, 0, 0, 0.5, "#71808b");
   cylinder(pad, 1.2, 26, 26, 0, 0, 1.1, "#25343e");

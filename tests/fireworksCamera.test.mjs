@@ -7,6 +7,8 @@ globalThis.cancelAnimationFrame ??= () => {};
 globalThis.window ??= { matchMedia: () => ({ matches: true }) };
 const { FireworksOverlay } = await import("../src/fireworks/FireworksOverlay.ts");
 const { RocketOverlay } = await import("../src/fireworks/RocketOverlay.ts");
+const { CityContext } = await import("../src/fireworks/cityContext.ts");
+CityContext.prototype.view = () => {};
 RocketOverlay.prototype.prepare = () => {}; // Its models need a real page.
 
 function fakeViewer() {

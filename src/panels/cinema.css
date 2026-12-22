@@ -1,0 +1,32 @@
+/* Cinema mode (src/fireworks/cinema.ts): the picture alone, between two black bars. */
+.app-shell.in-cinema :is(.topbar, .sidebar, .details-panel, .globe-dock, .globe-guide, .globe-attribution, .globe-top-left, .city-bar, .toast, .track-card, .scene-tool-panel, .cesium-viewer-bottom) { display:none!important; }
+.cinema { position:absolute; inset:0; z-index:60; pointer-events:none; color:#fff; font-size:12px; text-shadow:0 1px 8px rgba(0,0,0,.65); }
+.cinema.asleep { cursor:none; }
+.app-shell.in-cinema:has(.cinema.asleep) .globe-mount canvas { cursor:none!important; }
+.cinema-bar { position:absolute; left:0; right:0; height:clamp(20px, 7.5vh, 90px); background:#000; animation:cinema-bar 1s cubic-bezier(.2,.7,.2,1) both; }
+.cinema-bar.top { top:0; transform-origin:top; }
+.cinema-bar.bottom { bottom:0; transform-origin:bottom; }
+@keyframes cinema-bar { from { transform:scaleY(0); } }
+.cinema-caption { position:absolute; left:clamp(18px,4vw,64px); bottom:calc(clamp(20px, 7.5vh, 90px) + 26px); display:flex; flex-direction:column; gap:7px; animation:cinema-in 1.4s .9s cubic-bezier(.2,.7,.2,1) both; }
+.cinema-caption small { font-size:11px; letter-spacing:.14em; color:rgba(255,255,255,.72); }
+.cinema-caption strong { font-size:clamp(24px,3vw,44px); font-weight:600; letter-spacing:.06em; }
+@keyframes cinema-in { from { opacity:0; transform:translateY(12px); } }
+.cinema-telemetry { position:absolute; right:clamp(18px,4vw,64px); bottom:calc(clamp(20px, 7.5vh, 90px) + 26px); display:flex; align-items:baseline; gap:20px; font-variant-numeric:tabular-nums; }
+.cinema-telemetry span { font-size:clamp(18px,2vw,30px); font-weight:500; }
+.cinema-telemetry i { margin-left:5px; font-size:11px; font-style:normal; color:rgba(255,255,255,.7); }
+.cinema-telemetry small { font-size:11px; letter-spacing:.1em; color:rgba(255,255,255,.72); }
+.cinema-telemetry .cinema-count { font-size:clamp(24px,3vw,44px); font-weight:600; letter-spacing:.04em; }
+.cinema-controls { position:absolute; top:calc(clamp(20px, 7.5vh, 90px) + 18px); right:clamp(18px,4vw,64px); display:flex; gap:8px; pointer-events:auto; transition:opacity .35s; }
+.cinema-controls button { display:flex; align-items:center; gap:7px; padding:9px 14px; border:1px solid rgba(255,255,255,.22); border-radius:999px; background:rgba(12,14,18,.55); color:#fff; font-size:11px; }
+.cinema-controls button:hover { background:rgba(40,44,52,.75); }
+.cinema-controls button:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+.cinema-credit { position:absolute; left:0; right:0; bottom:5px; margin:0; text-align:center; font-size:9px; color:rgba(255,255,255,.42); pointer-events:auto; }
+.cinema-credit a { color:inherit; }
+.cinema.asleep .cinema-controls { opacity:0; }
+.cinema-cut { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; opacity:0; }
+.cinema-curtain { position:absolute; inset:0; pointer-events:none; background:#000; opacity:0; }
+.cinema-open { display:flex; justify-content:center; align-items:center; gap:7px; width:100%; padding:9px 8px; border:1px solid var(--line); border-radius:9px; background:var(--fill); color:var(--text); font-size:11px; }
+.cinema-open:hover:not(:disabled) { background:var(--fill-hover); }
+.cinema-open:disabled { opacity:.42; cursor:not-allowed; }
+@media(max-width:600px) { .cinema-telemetry { flex-direction:column; align-items:flex-end; gap:3px; } .cinema-controls button { padding:8px 11px; } }
+@media(prefers-reduced-motion:reduce) { .cinema-bar, .cinema-caption { animation:none; } }

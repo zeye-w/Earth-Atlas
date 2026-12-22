@@ -51,7 +51,7 @@ export function trailPuff(index: number, count: number, elapsed: number): Puff |
     north: Math.sin(angle) * spread,
     up: Math.max(up, size * 0.42), // rest on the ground rather than cut into it
     size,
-    alpha: 0.4 * Math.min(1, age / 0.04) * Math.pow(1 - age / TRAIL_SECONDS, 1.3),
+    alpha: 0.56 * Math.min(1, age / 0.04) * Math.pow(1 - age / TRAIL_SECONDS, 1.3),
     heat: Math.max(0, 1 - age / 0.3),
     rotation: hash(index, 3) * 6.283 + age * 0.15 * (hash(index, 4) - 0.5),
   };
@@ -66,10 +66,10 @@ export function groundPuff(index: number, count: number, elapsed: number): Puff 
   const age = elapsed - emitted;
   if (age < 0 || age >= GROUND_SECONDS) return null;
   const angle = hash(index, 6) * 2 * Math.PI;
-  const drag = 0.32, speed = 30 + 34 * hash(index, 7);
+  const drag = 0.32, speed = 15 + 36 * hash(index, 7);
   const reach = speed / drag * (1 - Math.exp(-drag * age));
   const wide = 0.8 + 0.4 * hash(index, 8);
-  const size = Math.min(170, (24 + 40 * Math.sqrt(age)) * wide);
+  const size = Math.min(180, (30 + 46 * Math.sqrt(age)) * wide);
   const billow = 34 * (1 - Math.exp(-age / 6)) * (0.6 + 0.8 * hash(index, 9));
   return {
     east: Math.cos(angle) * reach + WIND * age,
@@ -77,7 +77,7 @@ export function groundPuff(index: number, count: number, elapsed: number): Puff 
     // Centres sit at least 0.42 sizes up, so the soft edge rests on the ground.
     up: size * 0.42 + billow,
     size,
-    alpha: 0.34 * Math.min(1, age / 0.35) * Math.pow(1 - age / GROUND_SECONDS, 1.5),
+    alpha: 0.52 * Math.min(1, age / 0.35) * Math.pow(1 - age / GROUND_SECONDS, 1.5),
     heat: Math.max(0, 1 - age / 1.4),
     rotation: hash(index, 10) * 6.283 + age * 0.04,
   };

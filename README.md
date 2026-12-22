@@ -24,7 +24,7 @@ English · [简体中文](README.zh-CN.md)
 - **Live geophysics** — USGS earthquakes, NOAA aurora forecast and Kp index, Smithsonian volcano catalogue, PB2002 plate boundaries.
 - **Flights** — thousands of aircraft from volunteer ADS-B receivers (OpenSky Network), drawn at their altitude and heading, refreshed about every 15 minutes and dead-reckoned in between.
 - **Today's highlights** — a card in the top bar picks what is worth a look right now from the live feeds (a red-alert typhoon, an imminent launch, a large earthquake, a geomagnetic storm, an erupting volcano, or the day–night line and the ISS on a quiet day); one click turns on the layer and shows it.
-- **Interactive experiences** — launch artistic fireworks in the night sky of seven 3D cities, with spherical, ring and golden-willow effects. A virtual rocket show can be watched from a real launch site. Optional local OSM 3D buildings and Bing aerial imagery add a city backdrop, which "Jump to a city" can also show on its own (switch it to "3D city"); facades, roofs and window lights are generated and labelled as illustrative. The 3D city loads buildings within about 3 km only, on a ground drawn from OpenStreetMap streets, water and green areas (via Overture Maps, no aerial photograph), has its own camera handling, and rests the layers that are out of sight.
+- **Interactive experiences** — launch artistic fireworks in the night sky of seven 3D cities, with spherical, ring and golden-willow effects. A virtual rocket show can be watched from a real launch site. "Jump to a city" can also show the 3D cities on their own (switch it to "3D city"), and cinema mode plays launches, fireworks or a city tour in full screen; facades, roofs and window lights are generated and labelled as illustrative. The 3D city loads buildings within about 3 km only, on a ground drawn from OpenStreetMap streets, water and green areas (via Overture Maps, no aerial photograph), has its own camera handling, and rests the layers that are out of sight.
 - **Bilingual interface and intro** — English and Simplified Chinese UI; first-time visitors start in English, and the chosen language is remembered. A short 1080p globe-ascent intro leads into the live scene.
 - **Layer navigation** — four tabs organise Earth, Space, Human activity and Interactive layers. The panel shows active-layer chips with one-click controls, and remembers the last tab.
 - **Usage analytics** — anonymous usage statistics can be switched off in Settings. The dashboard reports aggregate visits, sessions, retention and feature use without collecting names, coordinates, search terms or full URLs.
@@ -40,7 +40,7 @@ English · [简体中文](README.zh-CN.md)
 - **Geology on demand** — Macrostrat global geologic map; click anywhere for rock units, ages and lithology.
 - **Travel in time** — a timeline replays the past 24 hours, 7 or 30 days (and looks a day ahead): sunlight, earthquakes, satellite positions and daily satellite imagery all follow it.
 - **Honest by design** — no fabricated data. When a feed is down the layer says so and draws nothing; illustrative elements are labelled.
-- **Fast and light** — render-on-demand, device-aware starting quality, automatic quality reduction when frame rates fall, finer imagery after the globe settles, and larger tile caches. Core globe layers need no API key; optional 3D city buildings and aerial imagery for interactive shows require a Cesium ion token.
+- **Fast and light** — render-on-demand, device-aware starting quality, automatic quality reduction when frame rates fall, finer imagery after the globe settles, and larger tile caches. No API key is needed.
 
 ## Feature tour
 
@@ -81,9 +81,9 @@ English · [简体中文](README.zh-CN.md)
 ## Interactive experiences
 
 - **Fireworks.** Choose Beijing, Shanghai, Washington, London, Paris, Tokyo or New York for a show inside the city model at night (the bursts light its walls and water, the camera turns freely, no token needed). Three artistic styles — sphere, ring and golden willow — play as a short multi-burst show with a coordinated finale. This is a visual simulation, not a real event or a physically modelled ballistic trajectory.
-- **Virtual rocket launch.** Choose one of the 14 bundled real launch sites or open an upcoming mission from the launch calendar. The show builds a launch complex with a service tower and swing arms, runs a T−10 sequence with venting and engine ignition, then follows the rocket during simulated ascent. Altitude, speed, smoke and trajectory are visualised effects, not telemetry from a real launch.
+- **Virtual rocket launch.** Choose one of the 14 bundled real launch sites or open an upcoming mission from the launch calendar. The show builds a launch complex with a service tower and swing arms, runs a T−10 sequence with venting and engine ignition, then follows the rocket through booster separation and the clouds, by day or by night. Coast, roads and greenery within about 12 km come from OpenStreetMap via Overture Maps. Altitude, speed, smoke and trajectory are visualised effects, not telemetry from a real launch.
+- **Cinema mode.** Launches, city fireworks or a tour of the cities in full screen: no interface, camera angles that change by themselves with dissolves, and the next place after each one. Esc leaves it.
 - **City models.** The CITIES group can open seven cities as a separate 3D scene. Buildings, streets, water, parks and trees within about 3 km all come from one bundled plan per city (OpenStreetMap, via Overture Maps): no token, no aerial imagery. Facades and night lights are generated and illustrative.
-- **Local 3D city backdrop.** During a rocket launch, TerraScope can load Cesium ion OSM Buildings and nearby Bing aerial imagery on demand. Warm window lights are an artistic day/night effect. This optional backdrop requires `VITE_CESIUM_ION_TOKEN`; the rocket show remains usable without it.
 - **Opening and language.** The 1080p intro can be skipped or replayed; English and Simplified Chinese are available, with the first-visit default set to English and the user's choice remembered.
 
 **Internet infrastructure** (screenshots to follow with the layer panel). Five layers, each labelled with what it is:
@@ -111,7 +111,6 @@ English · [简体中文](README.zh-CN.md)
 | Tropical cyclones | GDACS (alerts, forecast tracks, cones, wind swaths) merged with EONET's JTWC/NHC tracks, via `/api/hazards` | every 30 minutes |
 | Launch calendar | The Space Devs — Launch Library 2, fetched by the [Update launch calendar](.github/workflows/launch-data.yml) workflow and served at `/api/launches` | every 2 hours |
 | Launch sites | 14 bundled real launch pads in `src/launchSites.ts` | bundled |
-| Optional city backdrop | Cesium ion — OSM Buildings and Bing Aerial imagery, loaded only for interactive shows | on demand; requires `VITE_CESIUM_ION_TOKEN` |
 | Near-Earth space geometry | IGRF-14 dipole approximation for the radiation belts; circular restricted three-body model for Earth–Moon Lagrange points | computed in the browser |
 | Earthquakes | USGS — GeoJSON summary feeds | every 5 min |
 | Volcanoes | Smithsonian GVP — *Volcanoes of the World* | bundled, refreshed by workflow |
@@ -129,7 +128,7 @@ English · [简体中文](README.zh-CN.md)
 | Geology | Macrostrat (CC BY 4.0) | live tiles & queries |
 | Submarine cables | OpenStreetMap contributors, via Overpass (ODbL 1.0) | bundled, refreshed weekly by workflow |
 | Data centres | OpenStreetMap contributors, via Overpass (ODbL 1.0) | bundled, refreshed weekly by workflow |
-| 3D city buildings and ground plans | OpenStreetMap contributors, via Overture Maps (ODbL 1.0) | bundled, rebuilt by hand (`city-ground` workflow) |
+| 3D cities and launch site surroundings | OpenStreetMap contributors, via Overture Maps (ODbL 1.0) | bundled, rebuilt by hand (`city-ground` workflow) |
 | Internet exchanges | Wikidata, via SPARQL (CC0 1.0) | bundled, refreshed weekly by workflow |
 | DNS queries | RIPE Atlas built-in root-server measurements (RIPE NCC; Service Terms and Conditions, article 4 — commercial use needs prior permission), via the site's Worker | every 5 min (live only) |
 | DNS root instances | root-servers.org — used on the server only to identify the answering site; not republished | on demand |
@@ -156,7 +155,7 @@ npm run build        # production build
 npm run test:e2e     # Playwright end-to-end tests against the build (all services mocked)
 ```
 
-The core globe and open-data layers need no API keys. The optional 3D backdrop for virtual launches requires a Cesium ion token named `VITE_CESIUM_ION_TOKEN`. A network connection is required for live imagery and data feeds.
+The core globe and open-data layers need no API keys. A network connection is required for live imagery and data feeds.
 
 ### Experimental iPhone Live Photo capture
 

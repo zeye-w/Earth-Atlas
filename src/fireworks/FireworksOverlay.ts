@@ -3,17 +3,26 @@ import {
   PointPrimitiveCollection, PolylineCollection, Transforms, type Billboard, type PointPrimitive, type Polyline, type Viewer,
 } from "cesium";
 import { createFireworkShow, particleAt, type FireworkShow, type FireworkStyle } from "./physics.ts";
-import { CityContext, getCityStatus, isCityViewing, retainCity, subscribeCityStatus, type CitySite } from "./cityContext.ts";
+import { CityContext, getCityStatus, isCityViewing, retainCity, subscribeCityStatus, type CitySite, type LaunchPlace } from "./cityContext.ts";
 import { CITY_START, orbitPose, type CityOrbit } from "./cityCamera.ts";
 import { CITY_STAGES, onStage, type CityStage } from "./cityStages.ts";
+import { LAUNCH_SITES } from "../launchSites.ts";
 import { RocketOverlay } from "./RocketOverlay.ts";
 import type { ExperienceMode } from "./experience.ts";
 import { EFFECT_BLEND, effectTexture } from "./visualTextures.ts";
 import { fadeSparks, RibbonCollection, sparkMaterials } from "./visualMaterials.ts";
 import { sparkWake } from "./showVisuals.ts";
 
-/** City buildings this close to a launch pad are hidden: the launch complex stands there. */
-const PAD_CLEARING_M = 320;
+/** A launch pad this near a listed site is seen in that site's surroundings (degrees, about 25 km). */
+const SAME_SITE_DEGREES = 0.23;
+export function launchPlace(site: { longitude: number; latitude: number }): LaunchPlace {
+  const away = (other: { longitude: number; latitude: number }) => Math.hypot(other.latitude - site.latitude, (other.longitude - site.longitude) * Math.cos(site.latitude * Math.PI / 180));
+  const near = LAUNCH_SITES.reduce((best, other) => away(other) < away(best) ? other : best);
+  return away(near) < SAME_SITE_DEGREES ? { launch: true, id: near.id, longitude: near.longitude, latitude: near.latitude } : { launch: true, id: null, longitude: site.longitude, latitude: site.latitude };
+}
+
+/** Played by cinema mode: no flight there, the camera is steered from outside; `cut` is called before a rocket's picture changes. */
+export interface Film { cut: (() => void) | null }
 
 /** `city` names a modelled city (src/cityViews.ts): the only places for fireworks. Rockets have a launch site instead. */
 export interface FireworkSite { longitude: number; latitude: number; label: string; city?: string }
@@ -73,17 +82,16 @@ export class FireworksOverlay {
     document.addEventListener("visibilitychange", this.onVisibilityChange);
   }
 
-  launch(site: FireworkSite, style: FireworkStyle, experience: ExperienceMode = "fireworks"): boolean {
+  launch(site: FireworkSite, style: FireworkStyle, experience: ExperienceMode = "fireworks", film?: Film): boolean {
     if (this.disposed || this.viewer.isDestroyed() ||
       !Number.isFinite(site.longitude) || Math.abs(site.longitude) > 180 ||
       !Number.isFinite(site.latitude) || Math.abs(site.latitude) > 90) return false;
     // Fireworks are given in the modelled cities only.
-    if (experience === "fireworks") return site.city && CITY_STAGES[site.city] ? this.launchInCity({ ...site, id: site.city }, style) : false;
+    if (experience === "fireworks") return site.city && CITY_STAGES[site.city] ? this.launchInCity({ ...site, id: site.city }, style, film) : false;
     this.stop();
+    this.clearBackdrop();
     this.stagedCity = null;
     this.experience = experience;
-    this.removeCityRestore?.();
-    this.removeCityRestore = null;
     // A restore still waiting from the last show keeps its original value.
     const previousMinimumZoom = this.restoreMinimumZoom();
     const token = ++this.generation;
@@ -94,23 +102,28 @@ export class FireworksOverlay {
     cameraController.minimumZoomDistance = 40;
     this.pendingFlight = true;
     this.onRunning(true);
-    // The rocket stands on its pad before the camera gets there.
-    this.rocketShow = new RocketOverlay(this.viewer, () => this.stop());
-    this.rocketShow.prepare(site);
-    const target = Cartesian3.fromDegrees(site.longitude, site.latitude, 44);
+    // The country around the pad loads during the flight there, and the rocket already stands on it.
+    const place = launchPlace(site);
+    this.cityContext.view(place, { east: 0, north: 0, distance: 650, heading: 0, pitch: 0.08 });
+    this.cityContext.guided = true;
+    this.rocketShow = new RocketOverlay(this.viewer, () => this.finish(), {
+      lightUp: (at, color) => this.cityContext.lightUp(at, color),
+      night: () => this.cityContext.night,
+      guide: (on) => { this.cityContext.guided = on; },
+      cut: film?.cut ?? null,
+    });
+    this.rocketShow.prepare(place);
+    const target = Cartesian3.fromDegrees(place.longitude, place.latitude, 44);
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.viewer.camera.flyToBoundingSphere(new BoundingSphere(target, 120), {
-      offset: new HeadingPitchRange(0, -0.025, 650),
-      duration: reducedMotion ? 0 : 1.6,
+      offset: new HeadingPitchRange(-1.05, -0.13, 470),
+      duration: reducedMotion || film ? 0 : 2.4,
       complete: () => {
         if (this.generation !== token || this.disposed) return;
         this.viewer.camera.lookAtTransform(Matrix4.IDENTITY);
         this.pendingFlight = false;
-        // Load the city (buildings, detailed imagery, terrain height) only on
-        // arrival: during the descent the globe is already streaming every
-        // zoom level, and both together made the flight stutter.
-        void this.cityContext.show(site, PAD_CLEARING_M);
-        this.start(site, style);
+        this.cityContext.arrive();
+        this.whenCityReady(() => this.rocketShow?.start(place));
       },
       cancel: () => { if (this.generation === token) this.stop(); },
     });
@@ -118,16 +131,16 @@ export class FireworksOverlay {
   }
 
   /** The city by itself, without a show: loads during the flight down to it. */
-  viewCity(site: CitySite): boolean {
+  viewCity(site: CitySite, film = false): boolean {
     if (this.disposed || this.viewer.isDestroyed()) return false;
     this.stop();
     this.stagedCity = null;
-    this.enterCity(site, CITY_START, () => undefined);
+    this.enterCity(site, CITY_START, () => undefined, film);
     return true;
   }
 
   /** A show in a modelled city, at night, over its stage. The city stays open afterwards. */
-  private launchInCity(site: CitySite, style: FireworkStyle): boolean {
+  private launchInCity(site: CitySite, style: FireworkStyle, film?: Film): boolean {
     const { view } = CITY_STAGES[site.id], here = this.cityContext.open === site.id, again = here && this.stagedCity === site.id;
     this.stop();
     this.experience = "fireworks";
@@ -135,9 +148,9 @@ export class FireworksOverlay {
     const begin = () => { this.whenCityReady(() => this.start(site, style)); };
     if (here) {
       // Another show from where the visitor has turned to; the first one from its best side.
-      if (!again) this.cityContext.look(view);
+      if (!again && !film) this.cityContext.look(view);
       begin();
-    } else this.enterCity(site, view, begin);
+    } else this.enterCity(site, view, begin, Boolean(film));
     this.cityContext.darken();
     this.onRunning(true);
     return true;
@@ -156,7 +169,7 @@ export class FireworksOverlay {
     check();
   }
 
-  private enterCity(site: CitySite, start: CityOrbit, arrived: () => void): void {
+  private enterCity(site: CitySite, start: CityOrbit, arrived: () => void, film: boolean): void {
     this.clearBackdrop();
     const token = ++this.generation;
     this.pendingFlight = true;
@@ -167,7 +180,7 @@ export class FireworksOverlay {
     this.viewer.camera.flyTo({
       destination: Matrix4.multiplyByPoint(frame, position, new Cartesian3()),
       orientation: { direction: Matrix4.multiplyByPointAsVector(frame, direction, new Cartesian3()), up: Matrix4.multiplyByPointAsVector(frame, up, new Cartesian3()) },
-      duration: reducedMotion ? 0 : 2.4,
+      duration: reducedMotion || film ? 0 : 2.4,
       complete: () => {
         if (this.generation !== token || this.disposed) return;
         this.pendingFlight = false;
@@ -187,11 +200,6 @@ export class FireworksOverlay {
 
   private start(site: { longitude: number; latitude: number }, style: FireworkStyle) {
     if (this.viewer.isDestroyed()) return;
-    if (this.experience === "rocket") {
-      this.rocketShow ??= new RocketOverlay(this.viewer, () => this.stop());
-      this.rocketShow.start(site);
-      return;
-    }
     this.show = createFireworkShow(style, ++this.seed);
     this.trailSpan = style === "willow" ? 2.2 : 1.5;
     this.materials = sparkMaterials(this.show, style);
@@ -223,6 +231,20 @@ export class FireworksOverlay {
     this.lastFrame = 0;
     this.scheduleFrame();
   }
+
+  /** Seconds into the fireworks; 0 while they are not running yet. */
+  get showTime(): number { return this.show ? this.elapsed : 0; }
+
+  /** Cinema mode moves the camera over an open city; null gives it back. */
+  steer(orbit: CityOrbit | null): void {
+    this.cityContext.guided = orbit !== null || Boolean(this.rocketShow);
+    if (orbit) this.cityContext.place(orbit);
+  }
+
+  private readonly finished = new Set<() => void>();
+  /** A show has played to its end (not been stopped). */
+  onFinished(listener: () => void): () => void { this.finished.add(listener); return () => { this.finished.delete(listener); }; }
+  private finish(): void { this.stop(); this.finished.forEach((listener) => listener()); }
 
   private toWorld(east: number, north: number, height: number): Cartesian3 {
     // Never mutate point.position in place: Cesium's setter must detect a change
@@ -304,7 +326,7 @@ export class FireworksOverlay {
     }
     if (this.stagedCity) this.glow(CITY_STAGES[this.stagedCity], t);
     this.viewer.scene.requestRender();
-    if (t >= this.show.duration) this.stop();
+    if (t >= this.show.duration) this.finish();
     else this.scheduleFrame();
   };
 
