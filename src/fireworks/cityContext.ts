@@ -1,5 +1,5 @@
 import {
-  Cartesian3, Cartographic, Cesium3DTileset, CesiumTerrainProvider, ClippingPlane, ClippingPlaneCollection, DirectionalLight,
+  Cartesian3, Cartographic, Cesium3DTileset, CesiumTerrainProvider, DirectionalLight,
   Ellipsoid, ImageryLayer, IonImageryProvider, IonResource, Matrix3, Matrix4,
   Rectangle, Simon1994PlanetaryPositions, Transforms,
   sampleTerrainMostDetailed, type CustomShader, type Light, type Viewer,
@@ -11,18 +11,9 @@ import { cityShader, cityStyle } from "./cityFacade.ts";
 import { roofLookup } from "./cityPlan.ts";
 import { CityScenery } from "./cityScenery.ts";
 
-/** Slow connections: stop saying "loading" after this, whatever is still streaming. */
-const SETTLE_MS = 45_000;
-
 const ECO_SCREEN_ERROR = 24;
-/**
- * The city view draws buildings only this far from its centre (metres; less in
- * the power-saving quality). Tiles wholly outside are never requested.
- */
-export const CITY_RADIUS_M = 3_000;
-export const CITY_RADIUS_ECO_M = 2_400;
-/** Buildings straddle the limit: the style hides whole ones by their centre, the planes stand this much farther out. */
-const CITY_RADIUS_MARGIN_M = 300;
+/** The city view draws buildings only this far from its centre (metres). */
+const CITY_RADIUS_M = 3_000;
 /** The point looked at stays within this part of the buildings' radius. */
 const CAMERA_REACH = 0.8;
 /** Below this height the city's own ground and sky stand in for the globe. */
@@ -68,14 +59,6 @@ export function dayLightDirection(site: Site): Cartesian3 {
   return Matrix4.multiplyByPointAsVector(frame, local, new Cartesian3());
 }
 
-/** Vertical planes in an octagon around the site (east-north-up frame), keeping what is inside. */
-export function boundaryPlanes(radius: number): ClippingPlane[] {
-  return Array.from({ length: 8 }, (_, i) => {
-    const angle = i * Math.PI / 4;
-    return new ClippingPlane(new Cartesian3(-Math.cos(angle), -Math.sin(angle), 0), radius);
-  });
-}
-
 /** How long an ion asset's address is reused; its access token lasts an hour. */
 const ION_REUSE_MS = 30 * 60_000;
 const ionAssets = new Map<number, { time: number; resource: Promise<IonResource> }>();
@@ -109,12 +92,13 @@ async function siteHeight(site: Site, accessToken: string): Promise<number> {
 
 const cityToken = () => import.meta.env?.VITE_CESIUM_ION_TOKEN?.trim() as string | undefined;
 
-/** Looks up where the buildings are before a city is picked, so that its flight starts with them streaming. */
-export function prepareCities(): void {
-  const token = cityToken();
-  if (!canLoadCity(token)) return;
-  void ionAsset(96188, token!).catch(() => {});
-  void ionAsset(1, token!).catch(() => {});
+const planUrl = (id: string) => `/data/cities/${id}.json`;
+const prepared = new Set<string>();
+/** Fetches a city's plan into the browser's cache when its button is pointed at: a head start on the click. */
+export function prepareCity(id: string): void {
+  if (prepared.has(id)) return;
+  prepared.add(id);
+  fetch(planUrl(id)).then((response) => response.arrayBuffer()).catch(() => prepared.delete(id));
 }
 
 /** 0 by day, 1 by night, in between at dusk; `rise` is the sine of the Sun's height. */
@@ -182,7 +166,7 @@ export class CityContext {
       return;
     }
     try {
-      const { up, shader } = this.dress(tileset, site, clearRadius, 0);
+      const { up, shader } = this.dress(tileset, site, clearRadius);
       // Keep the provider's actual ion/Bing attribution, but display it in
       // Cesium's on-screen credit row rather than only the credits popup.
       const provider = imagery.value;
@@ -206,31 +190,37 @@ export class CityContext {
         if (status === "loading" && tileset.tilesLoaded) publish("ready");
       });
     } catch {
-      this.fail(tileset, false);
+      this.fail(tileset);
     }
   }
 
   /**
-   * The city by itself: buildings within a boundary, on a drawn ground under a
-   * drawn sky, with its own camera handling. Starts loading at once, during the
+   * The city by itself, all from one plan (cityScenery.ts): buildings, a drawn
+   * ground and a drawn sky, with its own camera handling. Loads during the
    * flight there; `arrive` hands the camera over.
    */
-  async view(site: CitySite): Promise<void> {
+  view(site: CitySite): void {
     this.hide();
-    const accessToken = cityToken();
-    if (this.disposed || this.viewer.isDestroyed() || !canLoadCity(accessToken)) return;
+    if (this.disposed || this.viewer.isDestroyed()) return;
     const active = this.begin(true);
-    const eco = currentRenderQuality() === "eco", radius = eco ? CITY_RADIUS_ECO_M : CITY_RADIUS_M;
+    const small = window.innerWidth < 760;
     const frame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(site.longitude, site.latitude));
-    const camera = this.camera = new CityCamera(this.viewer, frame, radius * CAMERA_REACH);
-    let tileset: Cesium3DTileset | null = null;
-    const started = performance.now();
-    let loads = 0, failures = 0, frames = 0, grounded = false;
-    this.removers.push(subscribeCityStatus(() => { if (active()) this.viewer.scene.requestRender(); }));
+    const camera = this.camera = new CityCamera(this.viewer, frame, CITY_RADIUS_M * CAMERA_REACH);
     const toSite = Matrix4.inverseTransformation(frame, new Matrix4());
-    const origin = Matrix4.getTranslation(frame, new Cartesian3()), eyeOrigin = new Cartesian3();
     const dayLight = new DirectionalLight({ direction: dayLightDirection(site), intensity: 2 });
     const daySun = Cartesian3.negate(dayLight.direction, new Cartesian3());
+    let grounded = false;
+    const scenery = this.scenery = new CityScenery(this.viewer, frame, {
+      url: planUrl(site.id), trees: small ? 5_000 : 14_000, textureSize: small ? 2048 : 4096, reach: CITY_RADIUS_M,
+      onGround: (roofs) => {
+        if (!active()) return;
+        grounded = true;
+        if (roofs) camera.setRoofs(roofLookup(roofs.levels, roofs.half));
+        else publish("failed");
+        this.viewer.scene.requestRender();
+      },
+    });
+    this.removers.push(subscribeCityStatus(() => { if (active()) this.viewer.scene.requestRender(); }));
     this.eachFrame(active, () => {
       const { scene } = this.viewer;
       // `_currentFlight` is not in Cesium's types; tests/cityFacade.test.mjs checks it is there.
@@ -239,54 +229,20 @@ export class CityContext {
       const holding = this.arrived && !flying && near;
       camera.setActive(holding);
       if (holding) scene.screenSpaceCameraController.enableInputs = false;
-      this.useScenery(near && this.scenery !== null);
+      this.useScenery(near);
       const day = light === "day";
       this.useLight(day && near ? dayLight : null);
-      const sun = day ? daySun : this.sunDirection(), local = Matrix4.multiplyByPointAsVector(toSite, sun, new Cartesian3());
-      const night = day ? 0 : nightAt(local.z);
-      // Real shadows, on each other too, only where the graphics card has room; painted ones on the ground otherwise.
-      const cast = near && currentRenderQuality() === "high";
-      this.useShadows(cast && night < 1);
-      if (near) { this.scenery?.setNight(night); this.scenery?.setShadow(cast ? null : shadowReach(local)); }
-      if (!tileset || !this.shader) return;
-      tileset.maximumScreenSpaceError = this.screenError();
-      this.shader.setUniform("u_sun", sun);
-      this.shader.setUniform("u_night", night);
-      this.shader.setUniform("u_haze", near ? 1 : 0);
-      this.shader.setUniform("u_siteEye", Matrix4.multiplyByPoint(this.viewer.camera.viewMatrix, origin, eyeOrigin));
-      // Ready once the buildings in view are there; on a slow line, say so after a while whatever still streams.
-      if (status !== "loading" || !holding) return;
-      frames = tileset.tilesLoaded && grounded ? frames + 1 : 0;
-      if (frames > 2 || performance.now() - started > SETTLE_MS) publish(loads === 0 && failures > 0 ? "failed" : "ready");
-      else scene.requestRender();
+      if (near) {
+        const sun = day ? daySun : this.sunDirection(), local = Matrix4.multiplyByPointAsVector(toSite, sun, new Cartesian3());
+        const night = day ? 0 : nightAt(local.z);
+        // Real shadows, on each other too, only where the graphics card has room; painted ones on the ground otherwise.
+        const cast = currentRenderQuality() === "high";
+        this.useShadows(cast && night < 1);
+        scenery.setSun(sun, night);
+        scenery.setShadow(cast ? null : shadowReach(local));
+      } else this.useShadows(false);
+      if (status === "loading" && holding && grounded && scenery.complete) publish("ready");
     });
-    this.scenery = new CityScenery(this.viewer, frame, {
-      url: `/data/cities/${site.id}.json`, trees: eco ? 6_000 : 14_000, textureSize: window.innerWidth < 760 ? 2048 : 4096, reach: radius,
-      onGround: (roofs) => {
-        if (!active()) return;
-        grounded = true;
-        if (roofs) camera.setRoofs(roofLookup(roofs.levels, roofs.half));
-        this.viewer.scene.requestRender();
-      },
-    });
-    try {
-      const loaded = await this.loadBuildings(site, accessToken!, active);
-      if (!active() || !loaded) { if (loaded && !loaded.isDestroyed()) loaded.destroy(); return; }
-      loaded.tileLoad.addEventListener(() => { loads++; });
-      loaded.tileFailed.addEventListener(() => { failures++; });
-      this.dress(loaded, site, 0, radius);
-      // Clipping planes live in the tileset's own frame (not in Cesium's types;
-      // tests/cityFacade.test.mjs checks it is there): bring them to the site.
-      const toTileset = Matrix4.inverse((loaded as unknown as { clippingPlanesOriginMatrix: Matrix4 }).clippingPlanesOriginMatrix, new Matrix4());
-      loaded.clippingPlanes = new ClippingPlaneCollection({
-        planes: boundaryPlanes(radius + CITY_RADIUS_MARGIN_M), unionClippingRegions: true,
-        modelMatrix: Matrix4.multiply(toTileset, frame, new Matrix4()),
-      });
-      tileset = loaded;
-      this.viewer.scene.requestRender();
-    } catch {
-      if (active()) publish("failed");
-    }
   }
 
   /** The flight to the city has ended: its own camera handling takes over. */
@@ -303,10 +259,9 @@ export class CityContext {
     return () => !this.disposed && !this.viewer.isDestroyed() && generation === this.generation;
   }
 
-  private fail(tileset: Cesium3DTileset, view: boolean): void {
+  private fail(tileset: Cesium3DTileset): void {
     this.hide();
     if (!tileset.isDestroyed()) tileset.destroy();
-    setViewing(view);
     publish("failed");
   }
 
@@ -321,19 +276,17 @@ export class CityContext {
     return Cesium3DTileset.fromUrl(resource, {
       modelMatrix: terrainShift(site, height),
       maximumScreenSpaceError: this.screenError(), cacheBytes: 256 * 1024 * 1024,
-      maximumCacheOverflowBytes: 64 * 1024 * 1024, preloadFlightDestinations: true,
-      // The whole city is in view most of the time: no waiting for its edges.
-      foveatedScreenSpaceError: false,
+      maximumCacheOverflowBytes: 64 * 1024 * 1024, preloadFlightDestinations: false,
       preloadWhenHidden: false, showCreditsOnScreen: true, enableShowOutline: false,
     });
   }
 
-  /** Facades, tints and limits on a loaded tileset, which joins the scene. */
-  private dress(tileset: Cesium3DTileset, site: Site, clearRadius: number, radius: number): { up: Cartesian3; shader: CustomShader } {
+  /** Facades and tints on a loaded tileset, which joins the scene. */
+  private dress(tileset: Cesium3DTileset, site: Site, clearRadius: number): { up: Cartesian3; shader: CustomShader } {
     const up = Ellipsoid.WGS84.geodeticSurfaceNormalCartographic(Cartographic.fromDegrees(site.longitude, site.latitude), new Cartesian3());
     const shader = this.shader = cityShader(up);
     tileset.customShader = shader;
-    tileset.style = cityStyle(site, clearRadius, radius);
+    tileset.style = cityStyle(site, clearRadius);
     this.tileset = this.viewer.scene.primitives.add(tileset);
     return { up, shader };
   }
@@ -380,6 +333,10 @@ export class CityContext {
     this.shadowsOn = on;
     const map = this.viewer.scene.shadowMap;
     map.enabled = on;
+    // Shadow texels are about a metre here, so surfaces are sampled that far off
+    // themselves, or they stripe. Not in Cesium's types; tests/cityFacade.test.mjs checks it.
+    const bias = (map as unknown as { _primitiveBias?: { normalOffsetScale: number } })._primitiveBias;
+    if (bias) bias.normalOffsetScale = on ? 1.5 : 0.1;
     if (!on) return;
     map.size = 2048;
     map.softShadows = true;
@@ -413,7 +370,7 @@ export class CityContext {
     if (this.shader && !this.shader.isDestroyed()) this.shader.destroy();
     this.shader = null;
     setViewing(false);
-    if (status !== "disabled") publish("idle");
+    publish(canLoadCity(cityToken()) ? "idle" : "disabled");
   }
 
   dispose(): void {

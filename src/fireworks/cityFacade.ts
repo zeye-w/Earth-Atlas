@@ -1,39 +1,36 @@
 import { Cartesian3, Cesium3DTileStyle, CustomShader, LightingModel, Math as CesiumMath, UniformType, VaryingType } from "cesium";
-import { HAZE_GLSL } from "./cityScenery.ts";
+import { TINTS } from "./cityMesh.ts";
 
 interface Site { longitude: number; latitude: number }
 
-/** Which buildings show, by the distance of each one's own centre from the site: beyond `clearRadius`, within `radius` (metres; 0: no limit). */
-function showCondition(site: Site, clearRadius: number, radius: number): string {
+/** Condition that hides OSM buildings within `radius` metres of the site, by each building's own centre. */
+function clearingCondition(site: Site, radius: number): string {
   // Degrees of latitude and (scaled) longitude are about 111.32 km anywhere.
   const scale = Math.cos(CesiumMath.toRadians(site.latitude));
-  const degrees = (metres: number) => (metres / 111_320).toFixed(7);
-  const distance = `distance(vec2(Number(\${feature['cesium#longitude']}) * ${scale.toFixed(6)}, Number(\${feature['cesium#latitude']})), vec2(${(site.longitude * scale).toFixed(6)}, ${site.latitude.toFixed(6)}))`;
-  const conditions = [];
-  if (clearRadius > 0) conditions.push(`${distance} > ${degrees(clearRadius)}`);
-  // Negated, so that a building without a recorded centre stays.
-  if (radius > 0) conditions.push(`!(${distance} > ${degrees(radius)})`);
-  return conditions.join(" && ");
+  const degrees = radius / 111_320;
+  return `distance(vec2(Number(\${feature['cesium#longitude']}) * ${scale.toFixed(6)}, Number(\${feature['cesium#latitude']})), vec2(${(site.longitude * scale).toFixed(6)}, ${site.latitude.toFixed(6)})) > ${degrees.toFixed(7)}`;
 }
 
+/** The colour everything fades to towards the horizon, by day and by night (display values). */
+export const HAZE_GLSL = `
+  vec3 cityHaze(float night) { return mix(vec3(0.76, 0.83, 0.89), vec3(0.075, 0.085, 0.125), night); }
+  float cityHazeAmount(float metres) { return 1.0 - exp(-pow(metres / 9000.0, 1.6)); }
+`;
+
 // Wall tints. The shader draws a curtain wall where the tint is bluer than it
-// is red, and masonry with separate windows otherwise.
-const GLASS = ["#b4c8d8", "#a3bccb", "#c2ced6", "#9fb4c6"];
-const MASONRY = ["#ead9c0", "#d3a48d", "#f2ebdf", "#ddd5c8", "#dfc4a4", "#f7f3ea"];
+// is red, masonry with separate windows otherwise, and towers and monuments
+// without windows, which it knows by their very tint.
+const GLASS: readonly string[] = TINTS.glass, MASONRY: readonly string[] = TINTS.masonry, PLAIN = TINTS.plain;
 
-/** Towers and monuments: plain, without windows. The shader knows them by this very tint. */
-const PLAIN = "#8f8173";
-
-const pick = (tints: string[], when: string): [string, string][] =>
+const pick = (tints: readonly string[], when: string): [string, string][] =>
   tints.map((tint, i) => [i < tints.length - 1 ? `${when} && \${pick} % ${tints.length} === ${i}` : when, `color('${tint}')`]);
 
 /**
  * Each building's wall tint, from its OSM colour where tagged, else from its
- * use and height; also hides buildings nearer than `clearRadius` or, unless 0,
- * farther than `radius` (metres).
+ * use and height; `clearRadius` (metres) also hides buildings near the site.
  * The choice of material is illustrative: OSM rarely records it.
  */
-export function cityStyle(site: Site, clearRadius = 0, radius = 0): Cesium3DTileStyle {
+export function cityStyle(site: Site, clearRadius = 0): Cesium3DTileStyle {
   const kind = (names: string[]) => "(" + names.map((name) => `\${feature['building']} === '${name}'`).join(" || ") + ")";
   return new Cesium3DTileStyle({
     defines: {
@@ -49,49 +46,22 @@ export function cityStyle(site: Site, clearRadius = 0, radius = 0): Cesium3DTile
         ...pick(MASONRY, "true"),
       ],
     },
-    ...(clearRadius > 0 || radius > 0 ? { show: showCondition(site, clearRadius, radius) } : {}),
+    ...(clearRadius > 0 ? { show: clearingCondition(site, clearRadius) } : {}),
   });
 }
 
 /**
- * Procedural facades for the OSM building blocks: curtain walls and masonry
- * with windows, shop fronts at street level, flat and pitched roofs, and lit
- * windows at night (`u_night`). It does its own simple lighting (sun, sky and
- * a glance of the sky in the glass), which costs a fraction of Cesium's.
+ * Procedural facades: curtain walls and masonry with windows, shop fronts at
+ * street level, flat and pitched roofs, and lit windows at night. It does its
+ * own simple lighting (sun, sky and a glance of the sky in the glass).
  *
- * The per-building tint and number come from the model's own styling uniforms
- * (guarded by HAS_SELECTED_FEATURE_ID; tests/cityFacade.test.mjs checks that
- * Cesium still has them). Cesium multiplies the finished colour by the tint,
- * so what must not be tinted is divided by it here.
+ * `p` and `n`: position and normal in metres with z up; `eye`, `facing`,
+ * `upEye`, `sunEye`: position, normal, up and Sun in eye coordinates;
+ * `height`: above the street; `hazy`: 1 fades far buildings into the horizon.
+ * Returns a linear colour, to be multiplied by the tint once converted for
+ * display; what must not be tinted is divided by it here.
  */
-export function cityShader(up: Cartesian3): CustomShader {
-  return new CustomShader({
-    lightingModel: LightingModel.UNLIT,
-    uniforms: {
-      // Copies: setting a uniform writes into the object given here.
-      u_siteUp: { type: UniformType.VEC3, value: Cartesian3.clone(up) },
-      /** The site in eye coordinates, for heights above the street. */
-      u_siteEye: { type: UniformType.VEC3, value: new Cartesian3() },
-      /** Towards the Sun, Earth-fixed. */
-      u_sun: { type: UniformType.VEC3, value: Cartesian3.clone(up) },
-      u_night: { type: UniformType.FLOAT, value: 0 },
-      /** 1 fades far buildings into the city scenery's horizon. */
-      u_haze: { type: UniformType.FLOAT, value: 0 },
-    },
-    varyings: { v_local: VaryingType.VEC3, v_facing: VaryingType.VEC3 },
-    // Tile model axes are not guaranteed to be Z-up. Project model positions
-    // into a basis whose up vector is the site's geodetic normal in model space.
-    vertexShaderText: `void vertexMain(VertexInput vsInput, inout czm_modelVertexOutput vsOutput) {
-      vec3 upMC = normalize((czm_inverseModel * vec4(u_siteUp, 0.0)).xyz);
-      vec3 reference = abs(upMC.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
-      vec3 eastMC = normalize(cross(reference, upMC));
-      vec3 northMC = cross(upMC, eastMC);
-      vec3 p = vsInput.attributes.positionMC;
-      vec3 n = vsInput.attributes.normalMC;
-      v_local = vec3(dot(p, eastMC), dot(p, northMC), dot(p, upMC));
-      v_facing = vec3(dot(n, eastMC), dot(n, northMC), dot(n, upMC));
-    }`,
-    fragmentShaderText: `${HAZE_GLSL}
+export const FACADE_GLSL = `${HAZE_GLSL}
     float cityHash(vec2 p) {
       vec3 q = fract(vec3(p.xyx) * 0.1031);
       q += dot(q, q.yzx + 33.33);
@@ -104,31 +74,15 @@ export function cityShader(up: Cartesian3): CustomShader {
       vec2 area = floor(e) * (b - a) + clamp(fract(e) - a, 0.0, b - a);
       return mix(clamp((area.y - area.x) / w, 0.0, 1.0), b - a, smoothstep(0.45, 0.95, w));
     }
-    void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
-      vec3 tint = vec3(1.0);
-      float number = 0.0;
-      #ifdef HAS_SELECTED_FEATURE_ID
-      int featureId = fsInput.featureIds.SELECTED_FEATURE_ID;
-      number = float(featureId);
-      if (featureId < model_featuresLength) {
-        ivec2 size = textureSize(model_batchTexture, 0);
-        tint = texelFetch(model_batchTexture, ivec2(featureId % size.x, featureId / size.x), 0).rgb;
-      }
-      #endif
+    vec3 cityFacade(vec3 p, vec3 n, vec3 eye, vec3 facing, vec3 tint, float number, float height, vec3 upEye, vec3 sunEye, float night, float hazy) {
       // The tint multiplies display values, this shader works in linear ones.
-      vec3 untint = pow(1.0 / max(czm_gammaCorrect(tint), vec3(0.2)), vec3(2.2));
+      vec3 untint = pow(1.0 / max(tint, vec3(0.2)), vec3(2.2));
       float seed = cityHash(vec2(number, 7.0));
-      vec3 p = v_local;
-      vec3 n = normalize(v_facing);
-      vec3 eye = fsInput.attributes.positionEC;
       vec3 view = normalize(eye);
-      vec3 facing = normalize(fsInput.attributes.normalEC);
-      vec3 upEye = normalize(czm_viewRotation * u_siteUp);
-      float height = dot(eye - u_siteEye, upEye);
 
-      float sun = max(0.0, dot(facing, normalize(czm_viewRotation * u_sun)));
+      float sun = max(0.0, dot(facing, sunEye));
       vec3 daylight = vec3(1.10, 1.01, 0.87) * sun + mix(vec3(0.22, 0.22, 0.22), vec3(0.37, 0.43, 0.51), 0.5 + 0.5 * n.z);
-      vec3 light = mix(daylight, vec3(0.026, 0.032, 0.052), u_night);
+      vec3 light = mix(daylight, vec3(0.026, 0.032, 0.052), night);
       // Streets are darker than rooftops: less sky reaches the foot of a wall.
       light *= mix(0.55, 1.0, smoothstep(-2.0, 22.0, height));
       vec3 surface;
@@ -196,10 +150,10 @@ export function cityShader(up: Cartesian3): CustomShader {
         float rise = dot(mirrored, upEye) + (random - 0.5) * 0.10 * near;
         vec3 sky = mix(vec3(0.55, 0.65, 0.74), vec3(0.10, 0.24, 0.50), smoothstep(0.0, 0.7, rise));
         sky = mix(vec3(0.13, 0.135, 0.13), sky, smoothstep(-0.16, 0.06, rise));
-        float glint = pow(max(0.0, dot(mirrored, normalize(czm_viewRotation * u_sun))), 220.0) * step(0.001, sun);
+        float glint = pow(max(0.0, dot(mirrored, sunEye)), 220.0) * step(0.001, sun);
         float fresnel = (curtain ? 0.30 : 0.10) + 0.65 * pow(1.0 - clamp(-dot(view, facing), 0.0, 1.0), 4.0);
         vec3 metal = !curtain || kind < 0.85 ? vec3(1.0) : vec3(1.0, 0.80, 0.58);
-        glow += (sky * metal * fresnel + vec3(1.0, 0.9, 0.72) * glint * (curtain ? 1.6 : 0.5)) * untint * window * (1.0 - u_night);
+        glow += (sky * metal * fresnel + vec3(1.0, 0.9, 0.72) * glint * (curtain ? 1.6 : 0.5)) * untint * window * (1.0 - night);
 
         // Night: offices light whole stretches of a floor, homes single windows.
         float share = 0.14 + 0.24 * cityHash(vec2(number, 11.0));
@@ -209,11 +163,58 @@ export function cityShader(up: Cartesian3): CustomShader {
         float lit = mix(0.35 * share, step(1.0 - share, lot) * mix(0.8, 0.6 + 0.4 * random, near), apart);
         lit = mix(lit, step(0.45, random), shop);
         vec3 lamp = curtain ? vec3(1.0, 0.86, 0.66) : mix(vec3(1.0, 0.66, 0.34), vec3(1.0, 0.82, 0.58), random);
-        glow += lamp * untint * window * lit * mix(1.15, 0.40 + 0.55 * fract(q.y), near) * u_night;
+        glow += lamp * untint * window * lit * mix(1.15, 0.40 + 0.55 * fract(q.y), near) * night;
       }
 
       vec3 color = surface * light + glow;
-      material.diffuse = mix(color, pow(cityHaze(u_night), vec3(2.2)) * untint, cityHazeAmount(length(eye)) * u_haze);
+      return mix(color, pow(cityHaze(night), vec3(2.2)) * untint, cityHazeAmount(length(eye)) * hazy);
+    }
+`;
+
+/**
+ * The same facades on Cesium's OSM Buildings, the backdrop of the shows. The
+ * per-building tint and number come from the model's own styling uniforms
+ * (guarded by HAS_SELECTED_FEATURE_ID; tests/cityFacade.test.mjs checks that
+ * Cesium still has them); Cesium multiplies the finished colour by the tint.
+ */
+export function cityShader(up: Cartesian3): CustomShader {
+  return new CustomShader({
+    lightingModel: LightingModel.UNLIT,
+    uniforms: {
+      // Copies: setting a uniform writes into the object given here.
+      u_siteUp: { type: UniformType.VEC3, value: Cartesian3.clone(up) },
+      /** Towards the Sun, Earth-fixed. */
+      u_sun: { type: UniformType.VEC3, value: Cartesian3.clone(up) },
+      u_night: { type: UniformType.FLOAT, value: 0 },
+    },
+    varyings: { v_local: VaryingType.VEC3, v_facing: VaryingType.VEC3 },
+    // Tile model axes are not guaranteed to be Z-up. Project model positions
+    // into a basis whose up vector is the site's geodetic normal in model space.
+    vertexShaderText: `void vertexMain(VertexInput vsInput, inout czm_modelVertexOutput vsOutput) {
+      vec3 upMC = normalize((czm_inverseModel * vec4(u_siteUp, 0.0)).xyz);
+      vec3 reference = abs(upMC.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+      vec3 eastMC = normalize(cross(reference, upMC));
+      vec3 northMC = cross(upMC, eastMC);
+      vec3 p = vsInput.attributes.positionMC;
+      vec3 n = vsInput.attributes.normalMC;
+      v_local = vec3(dot(p, eastMC), dot(p, northMC), dot(p, upMC));
+      v_facing = vec3(dot(n, eastMC), dot(n, northMC), dot(n, upMC));
+    }`,
+    fragmentShaderText: `${FACADE_GLSL}
+    void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
+      vec3 tint = vec3(1.0);
+      float number = 0.0;
+      #ifdef HAS_SELECTED_FEATURE_ID
+      int featureId = fsInput.featureIds.SELECTED_FEATURE_ID;
+      number = float(featureId);
+      if (featureId < model_featuresLength) {
+        ivec2 size = textureSize(model_batchTexture, 0);
+        tint = texelFetch(model_batchTexture, ivec2(featureId % size.x, featureId / size.x), 0).rgb;
+      }
+      #endif
+      // Heights above the street are unknown here: no shop fronts, no dimmer ground floors.
+      material.diffuse = cityFacade(v_local, normalize(v_facing), fsInput.attributes.positionEC, normalize(fsInput.attributes.normalEC), tint, number, 60.0,
+        normalize(czm_viewRotation * u_siteUp), normalize(czm_viewRotation * u_sun), u_night, 0.0);
     }`,
   });
 }

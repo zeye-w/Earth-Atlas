@@ -1,0 +1,38 @@
+import { expect, test } from "@playwright/test";
+import { mockNetwork, waitForGlobe } from "./mocks";
+
+// The 3D cities come from public/data/cities alone, so they work here as they do live.
+test("a city model opens from its button, changes its light and closes again", async ({ page }) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await mockNetwork(page);
+  await page.goto("/");
+  await waitForGlobe(page);
+  await page.locator("#layer-tab-button-human").click();
+  const group = page.locator("details.layer-group", { has: page.locator("summary", { hasText: "CITIES" }) });
+  await group.locator(":scope > summary").click();
+  await group.getByRole("radio", { name: "城市模型" }).click();
+  await group.getByRole("button", { name: /纽约/ }).click();
+  const bar = page.locator(".city-bar");
+  await expect(bar.getByRole("radio", { name: "白天光照" })).toBeChecked({ timeout: 150_000 });
+  await bar.getByRole("radio", { name: "实时光照" }).click();
+  await expect(bar.getByRole("radio", { name: "实时光照" })).toBeChecked();
+  await bar.getByRole("button", { name: /离开城市/ }).click();
+  await expect(bar).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("a city whose data cannot be loaded says so", async ({ page }) => {
+  test.setTimeout(120_000);
+  await mockNetwork(page);
+  await page.route("**/data/cities/london.json", (route) => route.fulfill({ status: 503, body: "" }));
+  await page.goto("/");
+  await waitForGlobe(page);
+  await page.locator("#layer-tab-button-human").click();
+  const group = page.locator("details.layer-group", { has: page.locator("summary", { hasText: "CITIES" }) });
+  await group.locator(":scope > summary").click();
+  await group.getByRole("radio", { name: "城市模型" }).click();
+  await group.getByRole("button", { name: /伦敦/ }).click();
+  await expect(page.locator(".city-bar").getByRole("alert")).toBeVisible({ timeout: 60_000 });
+});

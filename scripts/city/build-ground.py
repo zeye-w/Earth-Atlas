@@ -21,6 +21,8 @@ SITES = {
 }
 HALF = 3300
 UNIT = 0.5
+# Buildings with a model of their own (src/fireworks/eiffelTower.ts): metres east and north, radius, lowest top to replace.
+LANDMARKS = {"paris": ("eiffel-tower", 0, -15, 75, 50)}
 OUT = Path(__file__).resolve().parents[2] / "public" / "data" / "cities"
 FRAME = box(-HALF, -HALF, HALF, HALF)
 
@@ -35,6 +37,34 @@ KINDS = {"residential": 1, "apartments": 1, "house": 1, "terrace": 1, "dormitory
          "tower": 3, "monument": 3, "obelisk": 3, "bridge_structure": 3,
          "religious": 4, "church": 4, "cathedral": 4, "temple": 4, "chapel": 4, "education": 4, "civic": 4, "government": 4, "public": 4}
 ROOFS = {"pyramidal": 1, "gabled": 2, "hipped": 3, "dome": 4, "onion": 4, "round": 2, "gambrel": 2, "mansard": 5, "half_hipped": 3}
+
+
+def place_landmark(name, data):
+    """Swaps a landmark's mapped blocks for stand-ins (use 5) that only cast its shadow."""
+    if name not in LANDMARKS:
+        return
+    model, east, north, radius, lowest = LANDMARKS[name]
+
+    def mapped(building):
+        x = y = east_sum = north_sum = 0
+        ring = building[5][0]
+        for i in range(0, len(ring), 2):
+            x, y = x + ring[i], y + ring[i + 1]
+            east_sum, north_sum = east_sum + x, north_sum + y
+        count = len(ring) / 2 / UNIT
+        return building[0] * UNIT >= lowest and math.hypot(east_sum / count - east, north_sum / count - north) < radius
+
+    buildings = [b for b in data["buildings"] if not mapped(b)]
+    print(name, "landmark replaces", len(data["buildings"]) - len(buildings), "buildings", flush=True)
+    # Top, base, half width, distance of the four legs from the middle (0: one shaft).
+    for top, base, half, leg in ((30, 0, 9, 59), (57, 30, 8, 44), (61, 55, 30, 0), (115, 61, 7, 26), (119, 113, 17, 0),
+                                 (170, 115, 8, 0), (230, 170, 5, 0), (300, 230, 4, 0), (330, 300, 1, 0)):
+        for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1)) if leg else ((0, 0),):
+            size = round(half * 2 / UNIT)
+            corner = [round((east + sx * leg - half) / UNIT), round((north + sy * leg - half) / UNIT)]
+            buildings.append([round(top / UNIT), round(base / UNIT), 5, 0, 0, [corner + [size, 0, 0, size, -size, 0]]])
+    data["buildings"] = buildings
+    data["landmark"] = {"name": model, "at": [east, north]}
 
 
 def download(kind, bounds):
@@ -180,6 +210,7 @@ def build(name, lat0, lon0):
     }
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / f"{name}.json"
+    place_landmark(name, data)
     path.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
     share = (water.area if water is not None else 0) / FRAME.area
     print(name, {k: len(v) for k, v in data.items() if isinstance(v, list)}, "tall", sum(b[0] * UNIT >= 60 for b in buildings), f"water {share:.0%}", f"{path.stat().st_size // 1024} KB", flush=True)

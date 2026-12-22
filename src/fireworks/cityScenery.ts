@@ -4,18 +4,14 @@ import {
 } from "cesium";
 // @ts-expect-error -- exported by Cesium, not in its type definitions (see src/stars/cesiumRenderer.ts)
 import { Sampler as CesiumSampler, Texture as CesiumTexture } from "cesium";
+import { CityBuildings } from "./cityBuildings.ts";
+import { HAZE_GLSL } from "./cityFacade.ts";
 import { GROUND_COLOR, type Tree } from "./cityPlan.ts";
 import type { PlanReply, PlanRequest } from "./cityPlanWorker.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const Texture = CesiumTexture as new (options: Record<string, unknown>) => { generateMipmap(): void; destroy(): void; isDestroyed(): boolean };
 const Sampler = CesiumSampler as new (options: Record<string, unknown>) => unknown;
-
-/** The colour everything fades to towards the horizon, by day and by night (display values). */
-export const HAZE_GLSL = `
-  vec3 cityHaze(float night) { return mix(vec3(0.76, 0.83, 0.89), vec3(0.075, 0.085, 0.125), night); }
-  float cityHazeAmount(float metres) { return 1.0 - exp(-pow(metres / 9000.0, 1.6)); }
-`;
 
 /** Half the ground sheet's side and the sky's radius: the sheet has faded into the haze well before it ends. */
 const SHEET_M = 40_000;
@@ -89,12 +85,13 @@ export interface SceneryOptions {
   onGround: (roofs: { levels: Uint8Array; half: number } | null) => void;
 }
 
-/** The city's own ground, trees and sky; the globe is hidden while they show. */
+/** The city's own ground, buildings, trees and sky; the globe is hidden while they show. */
 export class CityScenery {
   private readonly viewer: Viewer;
   private readonly frame: Matrix4;
   private readonly options: SceneryOptions;
   private worker: Worker | null = null;
+  private buildings: CityBuildings | null = null;
   private drawn = false;
   private visible = false;
   private readonly primitives: Primitive[] = [];
@@ -204,7 +201,10 @@ export class CityScenery {
       const reply = event.data;
       if (this.viewer.isDestroyed()) return;
       if (reply.type === "error") failed(reply.message);
-      else if (reply.type === "light") {
+      else if (reply.type === "buildings") {
+        this.buildings = this.viewer.scene.primitives.add(new CityBuildings(reply.chunks, this.frame)) as CityBuildings;
+        this.buildings.show = this.visible;
+      } else if (reply.type === "light") {
         this.ground.uniforms.light = this.texture(reply.light);
       } else {
         this.ground.uniforms.plan = this.texture(reply.ground);
@@ -237,12 +237,18 @@ export class CityScenery {
     if (this.drawn) this.send({ type: "light", shadow });
   }
 
-  setNight(night: number): void {
+  /** All buildings are drawn. */
+  get complete(): boolean { return this.buildings?.complete ?? false; }
+
+  /** `sun`: towards it, Earth-fixed. */
+  setSun(sun: Cartesian3, night: number): void {
+    if (this.buildings) { Cartesian3.clone(sun, this.buildings.sun); this.buildings.night = night; }
     for (const material of this.materials) material.uniforms.night = night;
   }
 
   setVisible(visible: boolean): void {
     this.visible = visible;
+    if (this.buildings) this.buildings.show = visible;
     for (const primitive of this.primitives) primitive.show = visible;
   }
 
@@ -250,6 +256,8 @@ export class CityScenery {
     this.worker?.terminate();
     this.worker = null;
     if (this.viewer.isDestroyed()) return;
+    if (this.buildings) this.viewer.scene.primitives.remove(this.buildings);
+    this.buildings = null;
     for (const primitive of this.primitives.splice(0)) this.viewer.scene.primitives.remove(primitive);
     // A primitive leaves its material, and so the plan's textures, to its owner.
     for (const material of this.materials.splice(0)) if (!material.isDestroyed()) material.destroy();
