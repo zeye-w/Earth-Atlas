@@ -1,9 +1,11 @@
 import { buildMesh, type MeshChunk } from "./cityMesh.ts";
-import { checkPlan, drawLight, drawPlan, plantTrees, roofLevels, type CityPlan, type Tree } from "./cityPlan.ts";
+import { checkPlan, drawLight, drawPlan, plantTrees, roofLevels, type CityPlan, type PlanWindow, type Tree } from "./cityPlan.ts";
 
-/** Loads a city's plan, builds its buildings, then draws its ground, and its light again whenever the Sun has moved. */
-export type PlanRequest = { type: "plan"; url: string; size: number; trees: number; reach: number } | { type: "light"; shadow: readonly [number, number] | null };
-export type PlanReply = { type: "buildings"; chunks: MeshChunk[] } | { type: "plan"; half: number; ground: ImageBitmap; trees: Tree[]; roofs: Uint8Array } | { type: "light"; light: ImageBitmap } | { type: "error"; message: string };
+/** Loads a city's plan, builds its buildings, then draws its ground, its light again whenever the Sun has moved, and a finer piece of both around the point looked at. */
+export type PlanRequest = { type: "plan"; url: string; size: number; trees: number; reach: number } | { type: "light"; shadow: readonly [number, number] | null }
+  | { type: "detail"; window: PlanWindow; size: number; shadow: readonly [number, number] | null };
+export type PlanReply = { type: "buildings"; chunks: MeshChunk[] } | { type: "plan"; half: number; ground: ImageBitmap; trees: Tree[]; roofs: Uint8Array } | { type: "light"; light: ImageBitmap }
+  | { type: "detail"; window: PlanWindow; ground: ImageBitmap; light: ImageBitmap } | { type: "error"; message: string };
 
 const post = (reply: PlanReply, transfer: Transferable[] = []) => (self as unknown as { postMessage(message: PlanReply, transfer: Transferable[]): void }).postMessage(reply, transfer);
 let plan: CityPlan | null = null, size = 4096;
@@ -20,7 +22,10 @@ self.onmessage = async (event: MessageEvent<PlanRequest>) => {
       post({ type: "buildings", chunks }, chunks.flatMap((chunk) => [chunk.vertices, chunk.indices.buffer as ArrayBuffer]));
       const ground = drawPlan(plan, size).transferToImageBitmap(), roofs = roofLevels(plan);
       post({ type: "plan", half: plan.half, ground, trees: plantTrees(plan, request.trees, request.reach), roofs }, [ground, roofs.buffer as ArrayBuffer]);
-    } else if (plan) {
+    } else if (plan && request.type === "detail") {
+      const ground = drawPlan(plan, request.size, request.window).transferToImageBitmap(), light = drawLight(plan, request.size / 2, request.shadow, request.window).transferToImageBitmap();
+      post({ type: "detail", window: request.window, ground, light }, [ground, light]);
+    } else if (plan && request.type === "light") {
       const light = drawLight(plan, size / 2, request.shadow).transferToImageBitmap();
       post({ type: "light", light }, [light]);
     }

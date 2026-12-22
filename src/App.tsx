@@ -146,7 +146,6 @@ function App() {
   const [internetSelection, setInternetSelection] = useState<InternetSelection | null>(null);
   const [fireworksSite, setFireworksSite] = useState<FireworkSite>(SHOW_CITIES[0]);
   const [fireworksStyle, setFireworksStyle] = useState<FireworkStyle>("bloom");
-  const [fireworksPicking, setFireworksPicking] = useState(false);
   const [cityView, setCityView] = useState<CityView>("overview");
   const [selectedLaunch, setSelectedLaunch] = useState<Launch | null>(null);
   const [rocketSite, setRocketSite] = useState<FireworkSite | null>(null);
@@ -193,15 +192,6 @@ function App() {
 
   // Clicks pick, in order: launch pads, volcanoes, earthquakes, satellites, aircraft, then the ground.
   const handleClick = (viewer: Viewer, position: Cartesian2) => {
-    if (fireworksPicking) {
-      const ground = viewer.camera.pickEllipsoid(position, Ellipsoid.WGS84);
-      if (!ground) { setToast("请点击地球表面选择烟花地点"); return; }
-      const coordinates = Cartographic.fromCartesian(ground);
-      setFireworksSite({ label: "自定义地点", latitude: CesiumMath.toDegrees(coordinates.latitude), longitude: CesiumMath.toDegrees(coordinates.longitude) });
-      setFireworksPicking(false);
-      setControlsOpen(true);
-      return;
-    }
     if (tourOpen || isCityViewing()) return;
     const picked = viewer.scene.pick(position);
     const pickedId: unknown = picked && typeof picked === "object" && "id" in picked ? (picked as { id?: unknown }).id : undefined;
@@ -378,13 +368,6 @@ function App() {
     return () => document.removeEventListener("keydown", close);
   }, [searchOpen, shareUrl]);
 
-  useEffect(() => {
-    if (!fireworksPicking) return;
-    const cancel = (event: KeyboardEvent) => { if (event.key === "Escape") setFireworksPicking(false); };
-    document.addEventListener("keydown", cancel);
-    return () => document.removeEventListener("keydown", cancel);
-  }, [fireworksPicking]);
-
   // Moving the camera on purpose ends a show, whose follow camera would pull it back.
   const takeCamera = () => {
     closeTour();
@@ -397,7 +380,6 @@ function App() {
     setTrackedSatelliteId(null);
     setDetailsOpen(false);
     setInternetSelection(null);
-    setFireworksPicking(false);
     if (!fireworks.launch(site, fireworksStyle)) { setToast("三维地球尚未就绪，无法开始烟花表演"); return; }
     if (isNarrow()) setControlsOpen(false);
   };
@@ -758,7 +740,7 @@ function App() {
   const groupProps = { layers, setLayer: setPanelLayer, options, setOption };
 
   return (
-    <div ref={shellRef} className={"app-shell quality-" + render.quality + (fireworksPicking ? " fireworks-picking" : "") + (RECORDING ? " recording record-ui-" + recordUi : "")}>
+    <div ref={shellRef} className={"app-shell quality-" + render.quality + (RECORDING ? " recording record-ui-" + recordUi : "")}>
       {searchOpen && <SearchPanel onClose={() => setSearchOpen(false)} onSelect={(place) => {
         if (!viewer || viewer.isDestroyed()) { setToast("地球尚未就绪"); return; }
         track("search");
@@ -830,9 +812,8 @@ function App() {
           <InternetGroup layers={layers} setLayer={setPanelLayer} internet={internet.state} live={live} onCableYear={internet.setCableYear} />
           </TabPane>
           <TabPane tab="play" current={panelTab}>
-          <FireworksGroup site={fireworksSite} style={fireworksStyle} picking={fireworksPicking} running={fireworks.running} ready={Boolean(viewer)}
-            onChooseSite={(site) => { setFireworksSite(site); setFireworksPicking(false); }} onChooseStyle={setFireworksStyle}
-            onTogglePick={() => { if (!fireworksPicking && inCity) leaveCity(); setFireworksPicking((active) => !active); if (!fireworksPicking && isNarrow()) setControlsOpen(false); }}
+          <FireworksGroup site={fireworksSite} style={fireworksStyle} running={fireworks.running} ready={Boolean(viewer)}
+            onChooseSite={setFireworksSite} onChooseStyle={setFireworksStyle}
             onLaunch={launchFireworks} onStop={fireworks.stop} />
           <LaunchesGroup layers={layers} setLayer={setPanelLayer} launches={launches} selectedId={selectedLaunch?.id ?? null} reveal={launchReveal} ready={Boolean(viewer)} showRunning={fireworks.running}
             onStopShow={fireworks.stop} onSelect={selectLaunch} onFlyTo={(launch) => { flyToLaunch(launch, true); if (isNarrow()) setControlsOpen(false); }} onWatch={watchLaunch}

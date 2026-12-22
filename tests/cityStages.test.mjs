@@ -4,7 +4,9 @@ import { test } from "node:test";
 import { REGIONS } from "../src/cityViews.ts";
 import { limitOrbit, orbitPose } from "../src/fireworks/cityCamera.ts";
 import { CITY_STAGES, onStage, SHOW_CITIES } from "../src/fireworks/cityStages.ts";
-import { unpackLine } from "../src/fireworks/cityPlan.ts";
+import { inWindow, unpackLine } from "../src/fireworks/cityPlan.ts";
+import { detailWindow } from "../src/fireworks/cityScenery.ts";
+import { getSpaceState } from "../src/fireworks/spaceState.ts";
 import { createFireworkShow } from "../src/fireworks/physics.ts";
 
 test("every modelled city has a stage and its data", () => {
@@ -32,3 +34,15 @@ for (const [id, stage] of Object.entries(CITY_STAGES)) {
     }
   });
 }
+
+test("the space show's fireworks start from listed cities too", () => {
+  for (const site of getSpaceState().sites.filter(({ kind }) => kind === "fireworks")) assert.ok(SHOW_CITIES.some(({ label, longitude, latitude }) => label === site.label && longitude === site.longitude && latitude === site.latitude));
+});
+
+test("finer ground follows the view in steps, and only what shows there is drawn", () => {
+  assert.deepEqual([400, 1_000, 2_300].map((distance) => detailWindow(10, 20, distance).half), [350, 700, 1_400]);
+  const window = { x: 100, y: 0, half: 50 };
+  assert.equal(inWindow([60, 0, 300, 0], window, 0), true);
+  assert.equal(inWindow([0, 0, 40, 10], window, 5), false);
+  assert.equal(inWindow([0, 0, 40, 10], window, 15), true);
+});

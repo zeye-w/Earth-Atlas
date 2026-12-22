@@ -6,7 +6,7 @@
 .fireworks-note { margin:0; font-size:10px; line-height:1.6; color:var(--text-3); }
 .fireworks-cities { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; }
 .fireworks-cities button, .fireworks-pick, .fireworks-stop { border:1px solid var(--line); border-radius:8px; background:var(--fill); color:var(--text-2); padding:7px 4px; font-size:10px; }
-.fireworks-cities button.selected, .fireworks-pick.active { background:rgba(207,143,129,.16); color:var(--text); border-color:rgba(207,143,129,.55); }
+.fireworks-cities button.selected { background:rgba(207,143,129,.16); color:var(--text); border-color:rgba(207,143,129,.55); }
 .fireworks-pick { display:flex; justify-content:center; align-items:center; gap:5px; width:100%; line-height:1.5; }
 .fireworks-site { margin:0; color:var(--text-2); font-size:10px; font-variant-numeric:tabular-nums; }
 .fireworks-actions { display:flex; gap:6px; }
@@ -15,7 +15,6 @@
 .fireworks-controls button:hover:not(:disabled) { filter:brightness(1.15); }
 .fireworks-controls button:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
 .fireworks-controls button:disabled { opacity:.42; cursor:not-allowed; }
-.app-shell.fireworks-picking .globe-mount, .app-shell.fireworks-picking .globe-mount canvas { cursor:crosshair!important; }
 .rocket-follow { display:flex; align-items:flex-start; gap:7px; font-size:10px; line-height:1.6; color:var(--text-2); }
 .rocket-follow input { margin:2px 0 0; accent-color:#cf8f81; }
 .rocket-telemetry { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:9px; border:1px solid var(--line); border-radius:9px; }

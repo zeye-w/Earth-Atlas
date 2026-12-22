@@ -138,6 +138,9 @@ export class CityCamera {
     this.aim(this.goal);
   }
 
+  /** Where it looks now. */
+  get view(): Readonly<CityOrbit> { return this.now; }
+
   /** Moves to another view, turning the short way round. */
   glide(orbit: CityOrbit): void {
     const turn = 2 * Math.PI;

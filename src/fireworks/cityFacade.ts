@@ -14,7 +14,7 @@ function clearingCondition(site: Site, radius: number): string {
 /** The colour everything fades to towards the horizon, by day and by night (display values). */
 export const HAZE_GLSL = `
   vec3 cityHaze(float night) { return mix(vec3(0.76, 0.83, 0.89), vec3(0.075, 0.085, 0.125), night); }
-  float cityHazeAmount(float metres) { return 1.0 - exp(-pow(metres / 9000.0, 1.6)); }
+  float cityHazeAmount(float metres) { return 1.0 - exp(-pow(metres / 11000.0, 1.6)); }
 `;
 
 // Wall tints. The shader draws a curtain wall where the tint is bluer than it

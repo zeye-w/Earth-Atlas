@@ -1,5 +1,5 @@
 import {
-  BillboardCollection, BoundingSphere, Cartesian3, Color, HeadingPitchRange, Math as CesiumMath, Matrix4,
+  BillboardCollection, BoundingSphere, Cartesian3, Color, HeadingPitchRange, Matrix4,
   PointPrimitiveCollection, PolylineCollection, Transforms, type Billboard, type PointPrimitive, type Polyline, type Viewer,
 } from "cesium";
 import { createFireworkShow, particleAt, type FireworkShow, type FireworkStyle } from "./physics.ts";
@@ -15,7 +15,7 @@ import { sparkWake } from "./showVisuals.ts";
 /** City buildings this close to a launch pad are hidden: the launch complex stands there. */
 const PAD_CLEARING_M = 320;
 
-/** `city` names a modelled city (src/cityViews.ts), whose own scenery then surrounds the show. */
+/** `city` names a modelled city (src/cityViews.ts): the only places for fireworks. Rockets have a launch site instead. */
 export interface FireworkSite { longitude: number; latitude: number; label: string; city?: string }
 
 const ROCKET_SPARKS = 4;
@@ -30,7 +30,7 @@ interface Star { head: PointPrimitive; wake: Polyline; glow: Billboard; rgb: rea
 interface Rocket { head: PointPrimitive; sparks: PointPrimitive[]; flash: Billboard }
 
 
-/** Transient fireworks with an optional, show-scoped ion city backdrop. */
+/** Fireworks in the modelled cities, those cities by themselves, and virtual rocket launches (with an optional ion backdrop). */
 export class FireworksOverlay {
   private collection: PointPrimitiveCollection | null = null;
   private glows: BillboardCollection | null = null;
@@ -77,7 +77,8 @@ export class FireworksOverlay {
     if (this.disposed || this.viewer.isDestroyed() ||
       !Number.isFinite(site.longitude) || Math.abs(site.longitude) > 180 ||
       !Number.isFinite(site.latitude) || Math.abs(site.latitude) > 90) return false;
-    if (experience === "fireworks" && site.city && CITY_STAGES[site.city]) return this.launchInCity({ ...site, id: site.city }, style);
+    // Fireworks are given in the modelled cities only.
+    if (experience === "fireworks") return site.city && CITY_STAGES[site.city] ? this.launchInCity({ ...site, id: site.city }, style) : false;
     this.stop();
     this.stagedCity = null;
     this.experience = experience;
@@ -90,18 +91,16 @@ export class FireworksOverlay {
     this.previousMinimumZoom = previousMinimumZoom;
     // Low, slightly upward views put the show against the sky. Keep the camera
     // above the ellipsoid without pushing it back to the normal globe minimum.
-    cameraController.minimumZoomDistance = experience === "rocket" ? 40 : 100;
+    cameraController.minimumZoomDistance = 40;
     this.pendingFlight = true;
     this.onRunning(true);
     // The rocket stands on its pad before the camera gets there.
-    if (experience === "rocket") {
-      this.rocketShow = new RocketOverlay(this.viewer, () => this.stop());
-      this.rocketShow.prepare(site);
-    }
-    const target = Cartesian3.fromDegrees(site.longitude, site.latitude, experience === "rocket" ? 44 : 300);
+    this.rocketShow = new RocketOverlay(this.viewer, () => this.stop());
+    this.rocketShow.prepare(site);
+    const target = Cartesian3.fromDegrees(site.longitude, site.latitude, 44);
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    this.viewer.camera.flyToBoundingSphere(new BoundingSphere(target, experience === "rocket" ? 120 : 500), {
-      offset: new HeadingPitchRange(0, experience === "rocket" ? -0.025 : CesiumMath.toRadians(5.7), experience === "rocket" ? 650 : 1300),
+    this.viewer.camera.flyToBoundingSphere(new BoundingSphere(target, 120), {
+      offset: new HeadingPitchRange(0, -0.025, 650),
       duration: reducedMotion ? 0 : 1.6,
       complete: () => {
         if (this.generation !== token || this.disposed) return;
@@ -110,7 +109,7 @@ export class FireworksOverlay {
         // Load the city (buildings, detailed imagery, terrain height) only on
         // arrival: during the descent the globe is already streaming every
         // zoom level, and both together made the flight stutter.
-        void this.cityContext.show(site, this.experience === "rocket" ? PAD_CLEARING_M : 0);
+        void this.cityContext.show(site, PAD_CLEARING_M);
         this.start(site, style);
       },
       cancel: () => { if (this.generation === token) this.stop(); },

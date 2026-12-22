@@ -67,12 +67,20 @@ export function setCurrentRenderQuality(quality: RenderQuality): void { current 
  * movement (src/fireworks/framePacer.ts sets the share).
  */
 let cityMotionScale = 1;
+let cityStill = false;
+/** Standing still, one picture may take its time: finer than the screen itself, up to this many pixels. */
+const CITY_STILL_FINER = 1.25;
+const CITY_STILL_PIXELS: Readonly<Record<RenderQuality, number>> = { eco: 5e6, balanced: 6.5e6, high: 1e7 };
 /** Above 60: Cesium skips a frame that comes a hair early, so a limit of 60 on a 60 Hz screen often gives 30. */
 const CITY_FRAME_RATE = 75;
-export function setCityMotionScale(scale: number): void { cityMotionScale = scale; }
-export function cityRenderSettings(quality: RenderQuality, devicePixelRatio: number): RenderSettings {
+/** `scale`: share of the resolution in movement; null when the city stands still. */
+export function setCityMotionScale(scale: number | null): void { cityStill = scale === null; cityMotionScale = scale ?? 1; }
+export function cityRenderSettings(quality: RenderQuality, devicePixelRatio: number, cssPixels = typeof window === "undefined" ? 2e6 : window.innerWidth * window.innerHeight): RenderSettings {
   const settings = renderSettings(quality, devicePixelRatio);
-  return { ...settings, resolutionScale: settings.resolutionScale * cityMotionScale, targetFrameRate: CITY_FRAME_RATE, fxaa: true };
+  const resolutionScale = cityStill
+    ? Math.max(settings.resolutionScale, Math.min((devicePixelRatio || 1) * CITY_STILL_FINER, Math.sqrt(CITY_STILL_PIXELS[quality] / Math.max(1, cssPixels))))
+    : settings.resolutionScale * cityMotionScale;
+  return { ...settings, resolutionScale, targetFrameRate: CITY_FRAME_RATE, fxaa: true };
 }
 export const RENDER_QUALITY_LABELS: Readonly<Record<RenderQuality, string>> = {
   eco: "省电",
