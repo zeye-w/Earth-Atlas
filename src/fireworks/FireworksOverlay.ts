@@ -12,6 +12,8 @@ import { sparkWake } from "./showVisuals.ts";
 
 /** City buildings this close to a launch pad are hidden: the launch complex stands there. */
 const PAD_CLEARING_M = 320;
+/** The city view looks out from higher up than a show, so its detailed imagery reaches farther (degrees). */
+const CITY_IMAGERY_SPAN = 0.12;
 
 export interface FireworkSite { longitude: number; latitude: number; label: string }
 
@@ -100,6 +102,38 @@ export class FireworksOverlay {
         this.start(site, style);
       },
       cancel: () => { if (this.generation === token) this.stop(); },
+    });
+    return true;
+  }
+
+  /** The city backdrop on its own: fly down to a site's 3D buildings, without a show. */
+  viewCity(site: FireworkSite): boolean {
+    if (this.disposed || this.viewer.isDestroyed()) return false;
+    this.stop();
+    // Another city's buildings must not stream on during the flight.
+    this.clearBackdrop();
+    const token = ++this.generation;
+    this.previousMinimumZoom = this.restoreMinimumZoom();
+    this.viewer.scene.screenSpaceCameraController.minimumZoomDistance = 100;
+    this.pendingFlight = true;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.viewer.camera.flyToBoundingSphere(new BoundingSphere(Cartesian3.fromDegrees(site.longitude, site.latitude, 80), 500), {
+      offset: new HeadingPitchRange(0, CesiumMath.toRadians(-16), 2600),
+      duration: reducedMotion ? 0 : 2.4,
+      complete: () => {
+        if (this.generation !== token || this.disposed) return;
+        this.viewer.camera.lookAtTransform(Matrix4.IDENTITY);
+        this.pendingFlight = false;
+        void this.cityContext.show(site, 0, CITY_IMAGERY_SPAN);
+        // As after a show: both are undone once the camera climbs away.
+        this.deferMinimumZoomRestore();
+        this.deferCityHide();
+      },
+      cancel: () => {
+        if (this.generation !== token) return;
+        this.pendingFlight = false; // Already being cancelled: stop() must not cancel it again.
+        this.stop();
+      },
     });
     return true;
   }

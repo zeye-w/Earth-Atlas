@@ -1,0 +1,41 @@
+/** The layer panel's quick city list, with where each city's 3D buildings are looked at. */
+export interface Region {
+  label: string;
+  subtitle: string;
+  lat: number;
+  lon: number;
+  /** The "city model" view: a district with buildings worth seeing, which the city centre point often is not. */
+  model: { label: string; lat: number; lon: number };
+}
+
+/** "overview": the region from 3,500 km up; "model": its 3D buildings up close. */
+export type CityView = "overview" | "model";
+export const CITY_VIEWS: readonly CityView[] = ["overview", "model"];
+
+export const OVERVIEW_HEIGHT_M = 3_500_000;
+
+export const REGIONS: readonly Region[] = [
+  { label: "北京", subtitle: "Beijing · 中国", lat: 39.9042, lon: 116.4074, model: { label: "国贸 CBD", lat: 39.9087, lon: 116.4605 } },
+  { label: "华盛顿", subtitle: "Washington, D.C. · 美国", lat: 38.9072, lon: -77.0369, model: { label: "国家广场", lat: 38.8895, lon: -77.0353 } },
+  { label: "伦敦", subtitle: "London · 英国", lat: 51.5074, lon: -0.1278, model: { label: "伦敦金融城", lat: 51.5138, lon: -0.0837 } },
+  { label: "巴黎", subtitle: "Paris · 法国", lat: 48.8566, lon: 2.3522, model: { label: "埃菲尔铁塔", lat: 48.8584, lon: 2.2945 } },
+  { label: "东京", subtitle: "Tokyo · 日本", lat: 35.6762, lon: 139.6503, model: { label: "东京站 · 丸之内", lat: 35.6812, lon: 139.7671 } },
+  { label: "纽约", subtitle: "New York · 美国", lat: 40.7128, lon: -74.0060, model: { label: "曼哈顿下城", lat: 40.7075, lon: -74.0113 } },
+];
+
+/** Great-circle distance in km. */
+function distanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const rad = Math.PI / 180;
+  const a = Math.sin(((lat2 - lat1) * rad) / 2) ** 2 +
+    Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lon2 - lon1) * rad) / 2) ** 2;
+  return 12_742 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+/**
+ * The listed city the camera is at (within 150 km, no higher than the
+ * overview), so that changing the view moves the camera only then.
+ */
+export function cityAtCamera(camera: { lat: number; lon: number; height: number }): Region | null {
+  if (!(camera.height <= OVERVIEW_HEIGHT_M * 1.3)) return null;
+  return REGIONS.find((r) => distanceKm(camera.lat, camera.lon, r.lat, r.lon) <= 150) ?? null;
+}

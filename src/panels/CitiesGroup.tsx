@@ -1,0 +1,39 @@
+import { t } from "../i18n";
+import { useSyncExternalStore } from "react";
+import { ArrowUpRight, Building2, LocateFixed } from "lucide-react";
+import { CITY_VIEWS, REGIONS, type CityView, type Region } from "../cityViews";
+import { canLoadCity, getCityStatus, subscribeCityStatus } from "../fireworks/cityContext";
+import { LayerGroup, Segmented } from "../ui/controls";
+
+const VIEW_LABELS: Record<CityView, string> = { overview: "区域俯瞰", model: "城市模型" };
+
+interface Props {
+  view: CityView;
+  onView: (view: CityView) => void;
+  onFlyTo: (region: Region) => void;
+}
+
+/** Quick city list: fly over the region, or down to its 3D buildings (the fireworks' city backdrop). */
+export function CitiesGroup({ view, onView, onFlyTo }: Props) {
+  const status = useSyncExternalStore(subscribeCityStatus, getCityStatus, getCityStatus);
+  const available = canLoadCity(import.meta.env.VITE_CESIUM_ION_TOKEN);
+  const model = available && view === "model";
+  const Mark = model ? Building2 : LocateFixed;
+  return (
+    <LayerGroup title="CITIES" subtitle={t("城市快速定位")}>
+      {available && <div className="city-view"><Segmented label={t("城市视图")} options={CITY_VIEWS} value={view} onChange={onView} format={(v) => VIEW_LABELS[v]} /></div>}
+      <div className="regions">
+        {REGIONS.map((region) => (
+          <button key={region.label} type="button" className="region-btn" onClick={() => onFlyTo(region)}>
+            <Mark size={16} strokeWidth={1.7} className="region-mark" aria-hidden="true" />
+            <span><strong>{t(region.label)}</strong><small>{t(model ? region.model.label : region.subtitle)}</small></span>
+            <ArrowUpRight size={14} className="region-arrow" aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+      {model && <p className="city-view-note" role="status">
+        {t(status === "loading" ? "正在加载城市模型…" : status === "failed" ? "城市模型加载失败，可再次点击城市重试" : "建筑来自 OpenStreetMap；夜间窗灯为艺术示意，不代表真实亮灯情况")}
+      </p>}
+    </LayerGroup>
+  );
+}

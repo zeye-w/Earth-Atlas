@@ -1,7 +1,8 @@
 import { t } from "../i18n";
 import { useState, type ReactNode } from "react";
-import { ArrowUpRight, Info, LocateFixed, X } from "lucide-react";
-import { LayerGroup } from "../ui/controls";
+import { Info, X } from "lucide-react";
+import type { CityView, Region } from "../cityViews";
+import { CitiesGroup } from "./CitiesGroup";
 import type { LayerToggles } from "../hooks/useLayerSettings";
 import { LAYER_INFO, LAYER_TABS, TAB_LABELS, openedCounts, openedLayers, type LayerTab } from "./layerTabs";
 
@@ -15,21 +16,12 @@ function firstVisit(): boolean {
   } catch { return true; }
 }
 
-export type Region = { label: string; subtitle: string; lat: number; lon: number };
-
-const REGIONS: Region[] = [
-  { label: "北京", subtitle: "Beijing · 中国", lat: 39.9042, lon: 116.4074 },
-  { label: "华盛顿", subtitle: "Washington, D.C. · 美国", lat: 38.9072, lon: -77.0369 },
-  { label: "伦敦", subtitle: "London · 英国", lat: 51.5074, lon: -0.1278 },
-  { label: "巴黎", subtitle: "Paris · 法国", lat: 48.8566, lon: 2.3522 },
-  { label: "东京", subtitle: "Tokyo · 日本", lat: 35.6762, lon: 139.6503 },
-  { label: "纽约", subtitle: "New York · 美国", lat: 40.7128, lon: -74.0060 },
-];
-
 interface Props {
   open: boolean;
   onClose: () => void;
   onFlyTo: (region: Region) => void;
+  cityView: CityView;
+  onCityView: (view: CityView) => void;
   tab: LayerTab;
   onTab: (tab: LayerTab) => void;
   layers: LayerToggles;
@@ -44,7 +36,7 @@ export function TabPane({ tab, current, children }: { tab: LayerTab; current: La
 }
 
 /** The left glass card: intro, the category tabs, the layers turned on, the layer groups (children), cities and sources. */
-export function LayerPanel({ open, onClose, onFlyTo, tab, onTab, layers, setLayer, children }: Props) {
+export function LayerPanel({ open, onClose, onFlyTo, cityView, onCityView, tab, onTab, layers, setLayer, children }: Props) {
   const [fullIntro] = useState(firstVisit);
   const counts = openedCounts(layers);
   const opened = openedLayers(layers);
@@ -83,17 +75,7 @@ export function LayerPanel({ open, onClose, onFlyTo, tab, onTab, layers, setLaye
 
         {children}
 
-        {tab === "human" && <LayerGroup title="CITIES" subtitle={t("城市快速定位")}>
-          <div className="regions">
-            {REGIONS.map((region) => (
-              <button key={region.label} className="region-btn" onClick={() => onFlyTo(region)}>
-                <LocateFixed size={16} strokeWidth={1.7} className="region-mark" aria-hidden="true" />
-                <span><strong>{t(region.label)}</strong><small>{t(region.subtitle)}</small></span>
-                <ArrowUpRight size={14} className="region-arrow" aria-hidden="true" />
-              </button>
-            ))}
-          </div>
-        </LayerGroup>}
+        {tab === "human" && <CitiesGroup view={cityView} onView={onCityView} onFlyTo={onFlyTo} />}
 
         <div className="sidebar-note">
           <Info size={14} className="note-icon" aria-hidden="true" />

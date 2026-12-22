@@ -94,8 +94,11 @@ export class CityContext {
     publish(canLoadCity(import.meta.env?.VITE_CESIUM_ION_TOKEN) ? "idle" : "disabled");
   }
 
-  /** `clearRadius` (metres) hides buildings around the site, e.g. where a launch complex stands. */
-  async show(site: Site, clearRadius = 0): Promise<void> {
+  /**
+   * `clearRadius` (metres) hides buildings around the site, e.g. where a launch complex stands;
+   * `imagerySpan` (degrees) is how far the detailed imagery reaches from it.
+   */
+  async show(site: Site, clearRadius = 0, imagerySpan = 0.04): Promise<void> {
     this.hide();
     const accessToken = import.meta.env?.VITE_CESIUM_ION_TOKEN?.trim();
     if (this.disposed || this.viewer.isDestroyed() || !canLoadCity(accessToken)) return;
@@ -155,7 +158,7 @@ export class CityContext {
       };
       // Limit high-resolution imagery to the neighbourhood; leave global layers alone.
       this.imagery = new ImageryLayer(provider, {
-        rectangle: Rectangle.fromDegrees(site.longitude - 0.04, Math.max(-90, site.latitude - 0.04), site.longitude + 0.04, Math.min(90, site.latitude + 0.04)),
+        rectangle: Rectangle.fromDegrees(site.longitude - imagerySpan, Math.max(-90, site.latitude - imagerySpan), site.longitude + imagerySpan, Math.min(90, site.latitude + imagerySpan)),
       });
       this.viewer.imageryLayers.add(this.imagery);
       const failed = () => { if (active()) publish("failed"); };
