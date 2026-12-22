@@ -62,13 +62,17 @@ export const currentRenderQuality = (): RenderQuality => current;
 export function setCurrentRenderQuality(quality: RenderQuality): void { current = quality; }
 
 /**
- * The 3D city: one steady resolution, since changing it at the start and end
- * of every move is itself a visible hitch, and up to 60 frames a second in any
- * quality, since the city is far cheaper to draw than the globe.
+ * The 3D city: up to 60 frames a second in any quality, and the full
+ * resolution except where the graphics card cannot keep up with it in
+ * movement (src/fireworks/framePacer.ts sets the share).
  */
+let cityMotionScale = 1;
+/** Above 60: Cesium skips a frame that comes a hair early, so a limit of 60 on a 60 Hz screen often gives 30. */
+const CITY_FRAME_RATE = 75;
+export function setCityMotionScale(scale: number): void { cityMotionScale = scale; }
 export function cityRenderSettings(quality: RenderQuality, devicePixelRatio: number): RenderSettings {
   const settings = renderSettings(quality, devicePixelRatio);
-  return { ...settings, targetFrameRate: 60, fxaa: true };
+  return { ...settings, resolutionScale: settings.resolutionScale * cityMotionScale, targetFrameRate: CITY_FRAME_RATE, fxaa: true };
 }
 export const RENDER_QUALITY_LABELS: Readonly<Record<RenderQuality, string>> = {
   eco: "省电",
