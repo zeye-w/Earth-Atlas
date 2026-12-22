@@ -173,7 +173,8 @@ export class RocketOverlay {
     if (this.previousTime && timestamp - this.previousTime < 30) { this.schedule(); return; }
     // The trajectory is analytic: no integration step to cap. Keep countdown
     // and duration in real seconds even on slow GPUs; hidden tabs reset below.
-    if (this.previousTime) this.elapsed += Math.max(0, (timestamp - this.previousTime) / 1000);
+    // Only the first second waits for slow first pictures, or the count would begin at 8.
+    if (this.previousTime) this.elapsed += Math.min(this.elapsed < 1 ? 0.15 : Infinity, Math.max(0, (timestamp - this.previousTime) / 1000));
     this.previousTime = timestamp;
     const state = this.draw();
     if (this.stage.cut) this.film(state);
