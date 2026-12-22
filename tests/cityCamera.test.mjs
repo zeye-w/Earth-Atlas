@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Cartesian3 } from "cesium";
+import { CITY_START, followOrbit, liftOrbit, limitOrbit, orbitPose, orbitSettled, panOrbit } from "../src/fireworks/cityCamera.ts";
+import { checkPlan, plantTrees, roadWidth, unpackLine } from "../src/fireworks/cityPlan.ts";
+
+const near = (a, b, epsilon = 1e-6) => assert.ok(Math.abs(a - b) < epsilon, `${a} ~ ${b}`);
+
+test("the view stays inside the city, above ground and not too far", () => {
+  const far = limitOrbit({ east: 9000, north: -12000, distance: 90_000, heading: 40, pitch: -1 }, 2400);
+  near(Math.hypot(far.east, far.north), 2400); near(far.east / far.north, -0.75);
+  assert.ok(far.distance < 5000 && far.pitch > 0 && far.heading === 40, "turning is free");
+  assert.ok(limitOrbit({ ...CITY_START, distance: 1, pitch: 3 }, 2400).pitch < Math.PI / 2);
+  assert.deepEqual(limitOrbit(CITY_START, 2400), CITY_START);
+  for (const pitch of [0, 0.5, 2]) assert.ok(orbitPose(limitOrbit({ ...CITY_START, distance: 0, pitch }, 2400)).position.z > 50);
+});
+
+test("the pose looks at the point, with an upright view", () => {
+  for (const orbit of [CITY_START, { east: 300, north: -200, distance: 800, heading: 2.1, pitch: 0.9 }]) {
+    const { position, direction, up } = orbitPose(orbit);
+    near(position.x + direction.x * orbit.distance, orbit.east); near(position.y + direction.y * orbit.distance, orbit.north);
+    near(Cartesian3.dot(direction, up), 0); near(Cartesian3.magnitude(up), 1); assert.ok(up.z > 0);
+  }
+});
+
+test("dragging holds the ground, whichever way the view faces", () => {
+  const north = panOrbit(CITY_START, 100, 0, 2);
+  near(north.east, -200); near(north.north, 0);
+  const east = panOrbit({ ...CITY_START, heading: Math.PI / 2 }, 0, 50, 2);
+  assert.ok(east.east > 0); near(east.north, 0);
+});
+
+test("the view catches up smoothly, at the same pace at any frame rate", () => {
+  const goal = { east: 500, north: 100, distance: 600, heading: 1, pitch: 0.8 };
+  const run = (step) => { let now = { ...CITY_START }; for (let t = 0; t < 0.3 - 1e-9; t += step) now = followOrbit(now, goal, step); return now; };
+  near(run(1 / 60).east, run(1 / 30).east, 1e-6); near(run(1 / 60).distance, run(1 / 20).distance, 1e-6);
+  let now = { ...CITY_START }, frames = 0;
+  while (!orbitSettled(now, goal) && frames < 400) { now = followOrbit(now, goal, 1 / 60); frames++; }
+  assert.ok(frames < 90, "settles within a second and a half: " + frames);
+});
+
+test("city plans unpack to metres and reject anything else", () => {
+  assert.deepEqual(unpackLine([10, -4, 2, 2, -12, 0], 0.5), [5, -2, 6, -1, 0, -1]);
+  assert.throws(() => checkPlan({ half: 3300, unit: 0.5, roads: [] }));
+  assert.ok(roadWidth(1, 6) > roadWidth(1, 0) && roadWidth(5, 8) === roadWidth(5, 0));
+  assert.equal(typeof plantTrees, "function");
+});
+
+test("rising over a roof keeps looking at the same point", () => {
+  const before = orbitPose(CITY_START).position, orbit = liftOrbit(CITY_START, 200), after = orbitPose(orbit);
+  near(after.position.x, before.x, 1e-3); near(after.position.y, before.y, 1e-3); near(after.position.z, before.z + 200, 1e-3);
+  assert.equal(liftOrbit(CITY_START, 0), CITY_START);
+});

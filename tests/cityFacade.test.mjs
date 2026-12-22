@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Cartesian3, Color } from "cesium";
-import { boundaryPlanes, CAMERA_MAX_HEIGHT_M, clampToCity } from "../src/fireworks/cityContext.ts";
+import { boundaryPlanes, nightAt, shadowReach } from "../src/fireworks/cityContext.ts";
 import { cityStyle } from "../src/fireworks/cityFacade.ts";
 import { setFarView } from "../src/farView.ts";
 import { layersPaused, onLayersPaused, setCityFocus } from "../src/layerPause.ts";
@@ -72,14 +72,11 @@ test("layers rest in the city view and in the far view, and wake when both are o
   assert.equal(seen.at(-1), false);
 });
 
-test("the camera stays around the city, with some of it ahead", () => {
-  const north = new Cartesian3(0, 1, 0), down = new Cartesian3(0, 0, -1);
-  assert.equal(clampToCity(new Cartesian3(0, -2500, 800), north, 3800), null);
-  const out = clampToCity(new Cartesian3(6000, -8000, 900), north, 3800);
-  assert.ok(Math.abs(Math.hypot(out.x, out.y) - 3800) < 1e-6 && Math.abs(out.x / out.y + 0.75) < 1e-9 && out.z === 900);
-  assert.equal(clampToCity(new Cartesian3(0, 0, 9000), down, 3800).z, CAMERA_MAX_HEIGHT_M);
-  // Past the centre: stopped when looking on, free when looking back or down.
-  assert.ok(Math.abs(clampToCity(new Cartesian3(0, 3000, 800), north, 3800).y - 1520) < 1e-6);
-  assert.equal(clampToCity(new Cartesian3(0, 3000, 800), new Cartesian3(0, -1, 0), 3800), null);
-  assert.equal(clampToCity(new Cartesian3(0, 3000, 800), down, 3800), null);
+test("night falls gradually, and shadows point away from the Sun", () => {
+  assert.equal(nightAt(0.5), 0); assert.equal(nightAt(-0.3), 1);
+  assert.ok(nightAt(-0.04) > 0 && nightAt(-0.04) < 1);
+  const [east, north] = shadowReach(Cartesian3.normalize(new Cartesian3(-0.6, -0.8, 1), new Cartesian3()));
+  assert.ok(east > 0 && north > 0 && Math.abs(Math.hypot(east, north) - 1) < 0.2);
+  assert.equal(shadowReach(new Cartesian3(1, 0, 0)), null);
+  assert.ok(Math.hypot(...shadowReach(Cartesian3.normalize(new Cartesian3(1, 0, 0.06), new Cartesian3()))) <= 5.1, "a low Sun does not cover the city in shadow");
 });
