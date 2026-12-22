@@ -11,6 +11,7 @@ import { CityCamera } from "./cityCamera.ts";
 import { cityShader, cityStyle } from "./cityFacade.ts";
 import { roofLookup } from "./cityPlan.ts";
 import { skipBlending } from "./cityBlending.ts";
+import { FramePacer } from "./framePacer.ts";
 import { CityScenery } from "./cityScenery.ts";
 
 const ECO_SCREEN_ERROR = 24;
@@ -143,6 +144,7 @@ export class CityContext {
   private camera: CityCamera | null = null;
   private scenery: CityScenery | null = null;
   private sceneryOn = false;
+  private pacer: FramePacer | null = null;
   private readonly hiddenSkies: SkyBox[] = [];
   private airShown = true;
   private arrived = false;
@@ -212,6 +214,7 @@ export class CityContext {
     const toSite = Matrix4.inverseTransformation(frame, new Matrix4());
     const dayLight = new DirectionalLight({ direction: dayLightDirection(site), intensity: 2 });
     const daySun = Cartesian3.negate(dayLight.direction, new Cartesian3());
+    this.pacer = new FramePacer(this.viewer);
     let grounded = false;
     const scenery = this.scenery = new CityScenery(this.viewer, frame, {
       url: planUrl(site.id), trees: small ? 5_000 : 14_000, textureSize: small ? 2048 : 4096, reach: CITY_RADIUS_M,
@@ -233,6 +236,7 @@ export class CityContext {
       camera.setActive(holding);
       if (holding) scene.screenSpaceCameraController.enableInputs = false;
       this.useScenery(near);
+      if (this.pacer) this.pacer.measuring = holding && status === "ready";
       const day = light === "day";
       this.useLight(day && near ? dayLight : null);
       if (near) {
@@ -384,6 +388,8 @@ export class CityContext {
       if (this.imagery) this.viewer.imageryLayers.remove(this.imagery, true);
       this.viewer.scene.requestRender();
     }
+    this.pacer?.dispose();
+    this.pacer = null;
     this.camera = null;
     this.scenery = null;
     this.arrived = false;
