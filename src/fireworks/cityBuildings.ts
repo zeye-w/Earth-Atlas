@@ -3,7 +3,7 @@ import { Buffer, BufferUsage, DrawCommand, Pass, RenderState, ShaderProgram, Ver
 import { FACADE_GLSL } from "./cityFacade.ts";
 import { TINTS, VERTEX_BYTES, type MeshChunk } from "./cityMesh.ts";
 
-const tintList = [...TINTS.glass, ...TINTS.masonry, TINTS.plain].map((css) => {
+const tintList = [...TINTS.glass, ...TINTS.masonry, TINTS.plain, ...TINTS.pearl].map((css) => {
   const { red, green, blue } = Color.fromCssColorString(css);
   return `vec3(${red.toFixed(4)}, ${green.toFixed(4)}, ${blue.toFixed(4)})`;
 });

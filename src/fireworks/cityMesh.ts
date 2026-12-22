@@ -1,4 +1,5 @@
 import { eiffelTower } from "./eiffelTower.ts";
+import { orientalPearl } from "./orientalPearl.ts";
 import earcut from "earcut";
 import { unpackLine, type CityPlan } from "./cityPlan.ts";
 
@@ -9,11 +10,12 @@ const CHUNK_M = 1_320;
 
 export interface MeshChunk { vertices: ArrayBuffer; indices: Uint32Array; center: [number, number, number]; radius: number }
 
-/** Wall tints, by index: curtain walls, masonry, and plain towers without windows. */
+/** Wall tints, by index: curtain walls, masonry, plain towers without windows, and the Oriental Pearl Tower's spheres and concrete. */
 export const TINTS = {
   glass: ["#b4c8d8", "#a3bccb", "#c2ced6", "#9fb4c6"],
   masonry: ["#ead9c0", "#d3a48d", "#f2ebdf", "#ddd5c8", "#dfc4a4", "#f7f3ea"],
   plain: "#8f8173",
+  pearl: ["#a34b68", "#c4c3c0"],
 } as const;
 const GLASS = 0, MASONRY = TINTS.glass.length, PLAIN = MASONRY + TINTS.masonry.length;
 
@@ -125,10 +127,45 @@ function shapedRoof(roof: number, ring: readonly number[], eaves: number, top: n
 }
 
 /** All buildings within `reach` metres as meshes ready for the graphics card. */
+/**
+ * Number and tint of every building. A part that stands on another one (a
+ * skyscraper mapped in stages) looks like the part below it.
+ */
+export function looksOf(plan: CityPlan): Array<{ number: number; tint: number }> {
+  const CELL_M = 60, cells = new Map<string, number[]>();
+  const looks = plan.buildings.map(([top, , kind], number) => ({ number, tint: tintOf(kind, top * plan.unit, number) }));
+  const places = plan.buildings.map((building) => {
+    const outer = unpackLine(building[5][0], plan.unit);
+    let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+    for (let i = 0; i < outer.length; i += 2) { west = Math.min(west, outer[i]); east = Math.max(east, outer[i]); south = Math.min(south, outer[i + 1]); north = Math.max(north, outer[i + 1]); }
+    return { x: (west + east) / 2, y: (south + north) / 2, west, east, south, north };
+  });
+  const raised = plan.buildings.map((_, i) => i).filter((i) => plan.buildings[i][1] > 0 && plan.buildings[i][2] !== 5);
+  if (!raised.length) return looks;
+  places.forEach(({ x, y }, i) => {
+    const key = Math.floor(x / CELL_M) + "," + Math.floor(y / CELL_M), cell = cells.get(key);
+    if (cell) cell.push(i); else cells.set(key, [i]);
+  });
+  // From the lowest up, so that the look is handed on.
+  for (const i of raised.sort((a, b) => plan.buildings[a][1] - plan.buildings[b][1])) {
+    const { x, y } = places[i], base = plan.buildings[i][1], cx = Math.floor(x / CELL_M), cy = Math.floor(y / CELL_M);
+    let below = -1;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const j of cells.get((cx + dx) + "," + (cy + dy)) ?? []) {
+      const [top, low, kind] = plan.buildings[j], place = places[j];
+      if (kind === 5 || low >= base || top < base - 2 || x < place.west || x > place.east || y < place.south || y > place.north) continue;
+      if (below < 0 || top > plan.buildings[below][0]) below = j;
+    }
+    if (below >= 0) looks[i] = looks[below];
+  }
+  return looks;
+}
+
 export function buildMesh(plan: CityPlan, reach: number): MeshChunk[] {
   const chunks = new Map<string, ChunkBuilder>();
-  plan.buildings.forEach(([topUnits, baseUnits, kind, roof, riseUnits, packed], number) => {
+  const looks = looksOf(plan);
+  plan.buildings.forEach(([topUnits, baseUnits, kind, roof, riseUnits, packed], index) => {
     if (kind === 5) return;
+    const { number, tint } = looks[index];
     const rings = packed.map((ring, i) => {
       const points = unpackLine(ring, plan.unit), counterClockwise = signedArea(points) > 0;
       return counterClockwise === (i === 0) ? points : reversed(points);
@@ -138,7 +175,7 @@ export function buildMesh(plan: CityPlan, reach: number): MeshChunk[] {
     const key = Math.floor(x / CHUNK_M) + "," + Math.floor(y / CHUNK_M);
     let chunk = chunks.get(key);
     if (!chunk) chunks.set(key, chunk = new ChunkBuilder());
-    const top = topUnits * plan.unit, base = baseUnits * plan.unit, tint = tintOf(kind, top, number);
+    const top = topUnits * plan.unit, base = baseUnits * plan.unit;
     let shaped: Point3[][] | null = null, eaves = top;
     if (roof && rings.length === 1) {
       const size = Math.sqrt(Math.abs(signedArea(outer)));
@@ -169,6 +206,10 @@ export function buildMesh(plan: CityPlan, reach: number): MeshChunk[] {
   if (plan.landmark?.name === "eiffel-tower") {
     const [x, y] = plan.landmark.at, tower = new ChunkBuilder();
     for (const face of eiffelTower()) tower.face(face.map((point): Point3 => [point[0] + x, point[1] + y, point[2]]), 0, PLAIN);
+    chunks.set("landmark", tower);
+  } else if (plan.landmark?.name === "oriental-pearl") {
+    const [x, y] = plan.landmark.at, tower = new ChunkBuilder();
+    for (const { face, rose } of orientalPearl()) tower.face(face.map((point): Point3 => [point[0] + x, point[1] + y, point[2]]), 0, PLAIN + (rose ? 1 : 2));
     chunks.set("landmark", tower);
   }
   return [...chunks.values()].filter((chunk) => chunk.indices.length > 0).map((chunk) => chunk.finish());

@@ -88,7 +88,11 @@ export const FACADE_GLSL = `${HAZE_GLSL}
       vec3 surface;
       vec3 glow = vec3(0.0);
 
-      if (abs(n.z) > 0.35) {
+      // The Oriental Pearl Tower, known by its tints: one skin all round, its spheres lit at night.
+      bool sphere = distance(tint, vec3(0.639, 0.294, 0.408)) < 0.01;
+      bool pearl = sphere || distance(tint, vec3(0.769, 0.765, 0.753)) < 0.01;
+
+      if (abs(n.z) > 0.35 && !pearl) {
         // Roofs: grey felt or gravel with plant boxes when flat, tiles when pitched.
         vec2 cell = floor(p.xy / 5.0);
         vec2 inside = fract(p.xy / 5.0);
@@ -104,7 +108,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}
           surface = mix(felt, vec3(0.55, 0.56, 0.57), box * detail) * untint;
         } else {
           float course = cityBand(p.z / 0.35, 0.0, 0.8, max(fwidth(p.z / 0.35), 1e-4));
-          surface = mix(vec3(0.36, 0.17, 0.11), vec3(0.17, 0.19, 0.22), step(0.45, seed)) * (0.75 + 0.25 * course) * untint;
+          surface = mix(vec3(0.36, 0.17, 0.11), vec3(0.17, 0.19, 0.22), max(step(0.45, seed), step(tint.r + 0.015, tint.b))) * (0.75 + 0.25 * course) * untint;
         }
       } else {
         // Walls: metres along the wall and up it.
@@ -116,7 +120,8 @@ export const FACADE_GLSL = `${HAZE_GLSL}
         vec4 opening = curtain
           ? (seed < 0.35 ? vec4(0.0, 1.0, 0.24, 0.97) : seed < 0.55 ? vec4(0.24, 0.93, 0.0, 1.0) : vec4(0.07, 0.93, 0.10, 0.96))
           : (seed < 0.25 ? vec4(0.03, 0.97, 0.34, 0.82) : vec4(0.27, 0.73, 0.26, 0.80));
-        bool plain = distance(tint, vec3(0.561, 0.506, 0.451)) < 0.01;
+        bool plain = pearl || distance(tint, vec3(0.561, 0.506, 0.451)) < 0.01;
+        if (pearl) glow += vec3(sphere ? 0.75 : 0.18) * mix(0.18, 1.0, pow(max(0.0, dot(facing, -view)), 1.5)) * night;
         float window = plain ? 0.0 : cityBand(q.x, opening.x, opening.y, w.x) * cityBand(q.y, opening.z, opening.w, w.y);
         vec2 pane = floor(q);
         float near = 1.0 - smoothstep(0.35, 1.0, max(w.x, w.y));
