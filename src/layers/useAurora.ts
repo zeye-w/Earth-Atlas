@@ -7,8 +7,8 @@ import { usePolledData } from "../hooks/usePolledData";
 
 export type AuroraStatus = { state: "idle" | "loading" | "ready" | "quiet" | "error"; forecast?: string; max?: number; north?: number; south?: number };
 
-/** NOAA OVATION aurora curtains around both poles plus the Kp index; nothing is drawn without data. */
-export function useAurora(viewer: Viewer | null, visible: boolean) {
+/** NOAA OVATION aurora curtains around both poles plus the Kp index; nothing is drawn without data, or while `hidden` (still polled). */
+export function useAurora(viewer: Viewer | null, visible: boolean, hidden = false) {
   const overlayRef = useRef<AuroraOverlay | null>(null);
   const ovation = usePolledData(fetchOvation, { enabled: visible, intervalMs: OVATION_REFRESH_MS });
   const geomagnetic = usePolledData(fetchGeomagnetic, { enabled: visible, intervalMs: KP_REFRESH_MS });
@@ -25,8 +25,8 @@ export function useAurora(viewer: Viewer | null, visible: boolean) {
   }, [viewer]);
 
   useEffect(() => {
-    overlayRef.current?.setVisible(visible);
-  }, [viewer, visible]);
+    overlayRef.current?.setVisible(visible && !hidden);
+  }, [viewer, visible, hidden]);
 
   useEffect(() => {
     if (ovation.status === "error") console.warn("NOAA OVATION unavailable; no aurora drawn.", ovation.error);

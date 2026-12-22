@@ -1,4 +1,4 @@
-import { isFarView, onFarView } from "../farView";
+import { layersPaused, onLayersPaused } from "../layerPause";
 import { useEffect, useRef, useState } from "react";
 import type { Viewer } from "cesium";
 import { CONSTELLATION_ID_PREFIX, ConstellationOverlay } from "../constellationOverlay";
@@ -82,13 +82,13 @@ export function useConstellation(viewer: Viewer | null, visible: boolean, conste
       };
       worker.postMessage({ type: "init", records });
       // Low-orbit constellations are invisible from a far view: no propagation, nothing drawn.
-      const paused = () => pauseWhenFar && isFarView();
+      const paused = () => pauseWhenFar && layersPaused();
       liveTimer = window.setInterval(() => {
         if (timeline.getState().live && document.visibilityState === "visible" && !paused()) request(now());
       }, LIVE_UPDATE_MS);
       const offTime = timeline.subscribe((state) => { if (!paused()) request(state.live ? now() : state.time); });
       overlay.setVisible(!paused());
-      const offFar = onFarView(() => {
+      const offFar = onLayersPaused(() => {
         overlay?.setVisible(!paused());
         if (!paused()) { const state = timeline.getState(); request(state.live ? now() : state.time); }
       });

@@ -4,12 +4,17 @@ import {
 
 interface Site { longitude: number; latitude: number }
 
-/** Condition that hides OSM buildings within `radius` metres of the site, by each building's own centre. */
-function clearingCondition(site: Site, radius: number): string {
+/** Which buildings show, by the distance of each one's own centre from the site: beyond `clearRadius`, within `radius` (metres; 0: no limit). */
+function showCondition(site: Site, clearRadius: number, radius: number): string {
   // Degrees of latitude and (scaled) longitude are about 111.32 km anywhere.
   const scale = Math.cos(CesiumMath.toRadians(site.latitude));
-  const degrees = radius / 111_320;
-  return `distance(vec2(\${feature['cesium#longitude']} * ${scale.toFixed(6)}, \${feature['cesium#latitude']}), vec2(${(site.longitude * scale).toFixed(6)}, ${site.latitude.toFixed(6)})) > ${degrees.toFixed(7)}`;
+  const degrees = (metres: number) => (metres / 111_320).toFixed(7);
+  const distance = `distance(vec2(Number(\${feature['cesium#longitude']}) * ${scale.toFixed(6)}, Number(\${feature['cesium#latitude']})), vec2(${(site.longitude * scale).toFixed(6)}, ${site.latitude.toFixed(6)}))`;
+  const conditions = [];
+  if (clearRadius > 0) conditions.push(`${distance} > ${degrees(clearRadius)}`);
+  // Negated, so that a building without a recorded centre stays.
+  if (radius > 0) conditions.push(`!(${distance} > ${degrees(radius)})`);
+  return conditions.join(" && ");
 }
 
 // Wall tints. The shader draws a curtain wall where the tint is bluer than it
@@ -22,10 +27,11 @@ const pick = (tints: string[], when: string): [string, string][] =>
 
 /**
  * Each building's wall tint, from its OSM colour where tagged, else from its
- * use and height; `clearRadius` (metres) also hides buildings near the site.
+ * use and height; also hides buildings nearer than `clearRadius` or, unless 0,
+ * farther than `radius` (metres).
  * The choice of material is illustrative: OSM rarely records it.
  */
-export function cityStyle(site: Site, clearRadius = 0): Cesium3DTileStyle {
+export function cityStyle(site: Site, clearRadius = 0, radius = 0): Cesium3DTileStyle {
   const kind = (names: string[]) => "(" + names.map((name) => `\${feature['building']} === '${name}'`).join(" || ") + ")";
   return new Cesium3DTileStyle({
     defines: {
@@ -40,7 +46,7 @@ export function cityStyle(site: Site, clearRadius = 0): Cesium3DTileStyle {
         ...pick(MASONRY, "true"),
       ],
     },
-    ...(clearRadius > 0 ? { show: clearingCondition(site, clearRadius) } : {}),
+    ...(clearRadius > 0 || radius > 0 ? { show: showCondition(site, clearRadius, radius) } : {}),
   });
 }
 

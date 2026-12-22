@@ -1,16 +1,25 @@
 import {
-  Cartesian3, Cartographic, Cesium3DTileset, CesiumTerrainProvider, DirectionalLight,
+  Cartesian3, Cartographic, Cesium3DTileset, CesiumTerrainProvider, ClippingPlane, ClippingPlaneCollection, DirectionalLight,
   Ellipsoid, ImageryLayer, IonImageryProvider, IonResource, Matrix3, Matrix4,
   Rectangle, Simon1994PlanetaryPositions, Transforms,
   sampleTerrainMostDetailed, type CustomShader, type Light, type Viewer,
 } from "cesium";
 import { RENDER_PROFILES } from "../performance.ts";
+import { setCityFocus } from "../layerPause.ts";
 import { cityShader, cityStyle } from "./cityFacade.ts";
 
 /** Slow connections: stop saying "loading" after this, whatever is still streaming. */
 const SETTLE_MS = 45_000;
 
 const ECO_SCREEN_ERROR = 32;
+/**
+ * The city view draws buildings only this far from its centre (metres; less in
+ * the power-saving quality). Tiles wholly outside are never requested.
+ */
+export const CITY_RADIUS_M = 3_000;
+export const CITY_RADIUS_ECO_M = 2_000;
+/** Buildings straddle the limit: the style hides whole ones by their centre, the planes stand this much farther out. */
+const CITY_RADIUS_MARGIN_M = 300;
 /** Shadows reach this far from the camera (metres). */
 const SHADOW_DISTANCE_M = 5_000;
 
@@ -40,6 +49,7 @@ export function setCityLight(next: CityLight) {
 }
 // The city view (not a show) is on screen: the globe then shows its loading note and light switch.
 let viewing = false;
+function setViewing(next: boolean) { viewing = next; setCityFocus(next); }
 export const isCityViewing = () => viewing;
 
 /** Where the "day" light travels: from the south-west, 45 degrees up, so the walls facing the camera are lit. */
@@ -47,6 +57,14 @@ export function dayLightDirection(site: Site): Cartesian3 {
   const frame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(site.longitude, site.latitude));
   const local = Cartesian3.normalize(new Cartesian3(0.6, 0.8, -1), new Cartesian3());
   return Matrix4.multiplyByPointAsVector(frame, local, new Cartesian3());
+}
+
+/** Vertical planes in an octagon around the site (east-north-up frame), keeping what is inside. */
+export function boundaryPlanes(radius: number): ClippingPlane[] {
+  return Array.from({ length: 8 }, (_, i) => {
+    const angle = i * Math.PI / 4;
+    return new ClippingPlane(new Cartesian3(-Math.cos(angle), -Math.sin(angle), 0), radius);
+  });
 }
 
 export function canLoadCity(token: string | undefined): boolean {
@@ -92,7 +110,7 @@ export class CityContext {
     if (this.disposed || this.viewer.isDestroyed() || !canLoadCity(accessToken)) return;
     const generation = this.generation;
     const active = () => !this.disposed && !this.viewer.isDestroyed() && generation === this.generation;
-    viewing = view;
+    setViewing(view);
     publish("loading");
     // Keep soft terrain failure separate from imagery/building load failure.
     const sampleHeight = async () => {
@@ -133,7 +151,18 @@ export class CityContext {
       const up = Ellipsoid.WGS84.geodeticSurfaceNormalCartographic(Cartographic.fromDegrees(site.longitude, site.latitude), new Cartesian3());
       this.shader = cityShader(up);
       tileset.customShader = this.shader;
-      tileset.style = cityStyle(site, clearRadius);
+      const radius = view ? (this.screenError() < ECO_SCREEN_ERROR ? CITY_RADIUS_M : CITY_RADIUS_ECO_M) : 0;
+      tileset.style = cityStyle(site, clearRadius, radius);
+      if (view) {
+        // Clipping planes live in the tileset's own frame (not in Cesium's types;
+        // tests/cityFacade.test.mjs checks it is there): bring them to the site.
+        const siteFrame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(site.longitude, site.latitude));
+        const toTileset = Matrix4.inverse((tileset as unknown as { clippingPlanesOriginMatrix: Matrix4 }).clippingPlanesOriginMatrix, new Matrix4());
+        tileset.clippingPlanes = new ClippingPlaneCollection({
+          planes: boundaryPlanes(radius + CITY_RADIUS_MARGIN_M), unionClippingRegions: true,
+          modelMatrix: Matrix4.multiply(toTileset, siteFrame, new Matrix4()),
+        });
+      }
       this.tileset = this.viewer.scene.primitives.add(tileset);
       // Keep the provider's actual ion/Bing attribution, but display it in
       // Cesium's on-screen credit row rather than only the credits popup.
@@ -184,7 +213,7 @@ export class CityContext {
     } catch {
       this.hide();
       if (!tileset.isDestroyed()) tileset.destroy();
-      viewing = view;
+      setViewing(view);
       publish("failed");
     }
   }
@@ -237,7 +266,7 @@ export class CityContext {
     this.imagery = null;
     if (this.shader && !this.shader.isDestroyed()) this.shader.destroy();
     this.shader = null;
-    viewing = false;
+    setViewing(false);
     if (status !== "disabled") publish("idle");
   }
 

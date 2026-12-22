@@ -12,8 +12,8 @@ import { sparkWake } from "./showVisuals.ts";
 
 /** City buildings this close to a launch pad are hidden: the launch complex stands there. */
 const PAD_CLEARING_M = 320;
-/** The city view looks out from higher up than a show, so its detailed imagery reaches farther (degrees). */
-const CITY_IMAGERY_SPAN = 0.12;
+/** The city view looks out from higher up than a show, so its detailed imagery reaches farther (degrees; about 6.5 km), twice as far as its buildings. */
+const CITY_IMAGERY_SPAN = 0.06;
 
 export interface FireworkSite { longitude: number; latitude: number; label: string }
 
