@@ -1,10 +1,13 @@
 import {
-  Cartesian3, Cartographic, Cesium3DTileset, Cesium3DTileStyle, CesiumTerrainProvider, CustomShader,
+  Cartesian3, Cartographic, Cesium3DTileset, Cesium3DTileStyle, CesiumTerrainProvider, CustomShader, DirectionalLight,
   Ellipsoid, ImageryLayer, IonImageryProvider, IonResource, Math as CesiumMath, Matrix3, Matrix4,
   Rectangle, Simon1994PlanetaryPositions, Transforms, UniformType, VaryingType,
-  sampleTerrainMostDetailed, type Viewer,
+  sampleTerrainMostDetailed, type Light, type Viewer,
 } from "cesium";
 import { RENDER_PROFILES } from "../performance.ts";
+
+/** Slow connections: stop saying "loading" after this, whatever is still streaming. */
+const SETTLE_MS = 45_000;
 
 interface Site { longitude: number; latitude: number }
 export type CityStatus = "disabled" | "idle" | "loading" | "ready" | "failed";
@@ -19,6 +22,26 @@ export function subscribeCityStatus(listener: () => void) {
 function publish(next: CityStatus) {
   status = next;
   listeners.forEach(listener => listener());
+}
+
+/** The city view's light: "day" is an illustrative afternoon sun, "live" the real one at the scene's time. */
+export type CityLight = "day" | "live";
+export const CITY_LIGHTS: readonly CityLight[] = ["day", "live"];
+let light: CityLight = "day";
+export const getCityLight = () => light;
+export function setCityLight(next: CityLight) {
+  light = next;
+  listeners.forEach(listener => listener());
+}
+// The city view (not a show) is on screen: the globe then shows its loading note and light switch.
+let viewing = false;
+export const isCityViewing = () => viewing;
+
+/** Where the "day" light travels: from the south-west, 45 degrees up, so the walls facing the camera are lit. */
+export function dayLightDirection(site: Site): Cartesian3 {
+  const frame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(site.longitude, site.latitude));
+  const local = Cartesian3.normalize(new Cartesian3(0.6, 0.8, -1), new Cartesian3());
+  return Matrix4.multiplyByPointAsVector(frame, local, new Cartesian3());
 }
 
 export function canLoadCity(token: string | undefined): boolean {
@@ -88,6 +111,7 @@ export class CityContext {
   private imagery: ImageryLayer | null = null;
   private shader: CustomShader | null = null;
   private removers: Array<() => void> = [];
+  private realLight: Light | null = null;
 
   constructor(viewer: Viewer) {
     this.viewer = viewer;
@@ -96,14 +120,16 @@ export class CityContext {
 
   /**
    * `clearRadius` (metres) hides buildings around the site, e.g. where a launch complex stands;
-   * `imagerySpan` (degrees) is how far the detailed imagery reaches from it.
+   * `imagerySpan` (degrees) is how far the detailed imagery reaches from it;
+   * `view` marks the city view, which may use the "day" light (shows keep the real one).
    */
-  async show(site: Site, clearRadius = 0, imagerySpan = 0.04): Promise<void> {
+  async show(site: Site, clearRadius = 0, imagerySpan = 0.04, view = false): Promise<void> {
     this.hide();
     const accessToken = import.meta.env?.VITE_CESIUM_ION_TOKEN?.trim();
     if (this.disposed || this.viewer.isDestroyed() || !canLoadCity(accessToken)) return;
     const generation = this.generation;
     const active = () => !this.disposed && !this.viewer.isDestroyed() && generation === this.generation;
+    viewing = view;
     publish("loading");
     // Keep soft terrain failure separate from imagery/building load failure.
     const sampleHeight = async () => {
@@ -161,11 +187,26 @@ export class CityContext {
         rectangle: Rectangle.fromDegrees(site.longitude - imagerySpan, Math.max(-90, site.latitude - imagerySpan), site.longitude + imagerySpan, Math.min(90, site.latitude + imagerySpan)),
       });
       this.viewer.imageryLayers.add(this.imagery);
-      const failed = () => { if (active()) publish("failed"); };
-      this.removers.push(tileset.tileFailed.addEventListener(failed), imagery.value.errorEvent.addEventListener(failed));
+      // "Ready" once the buildings in view are there, not when the first request
+      // starts; a few failed tiles do not make the city a failure.
+      let loaded = 0, failures = 0;
+      const settle = () => { if (active() && status === "loading") publish(loaded === 0 && failures > 0 ? "failed" : "ready"); };
+      const timer = window.setTimeout(settle, SETTLE_MS);
+      this.removers.push(
+        tileset.tileLoad.addEventListener(() => { loaded++; }),
+        tileset.tileFailed.addEventListener(() => { failures++; }),
+        tileset.initialTilesLoaded.addEventListener(settle),
+        () => window.clearTimeout(timer),
+        subscribeCityStatus(() => { if (active()) this.viewer.scene.requestRender(); }),
+      );
+      const dayLight = view ? new DirectionalLight({ direction: dayLightDirection(site), intensity: 2 }) : null;
       const update = () => {
         if (!active()) return;
         tileset.maximumScreenSpaceError = this.screenError();
+        // Only near the ground: from higher up the globe shows the real day and night.
+        const day = dayLight !== null && light === "day" && retainCity(this.viewer.camera.positionCartographic.height, false);
+        this.useLight(day ? dayLight : null);
+        if (day) { this.shader?.setUniform("u_night", 0); return; }
         const time = this.viewer.clock.currentTime;
         const sun = Simon1994PlanetaryPositions.computeSunPositionInEarthInertialFrame(time);
         const rotation = Transforms.computeIcrfToFixedMatrix(time) ?? Transforms.computeTemeToPseudoFixedMatrix(time);
@@ -175,12 +216,27 @@ export class CityContext {
       };
       this.removers.push(this.viewer.scene.preRender.addEventListener(update));
       update();
-      publish("ready");
       this.viewer.scene.requestRender();
     } catch {
       this.hide();
       if (!tileset.isDestroyed()) tileset.destroy();
+      viewing = view;
       publish("failed");
+    }
+  }
+
+  /** Replaces the scene's sunlight, for the sky and ground too; null puts it back. */
+  private useLight(next: Light | null): void {
+    const { scene } = this.viewer;
+    if (next) {
+      if (scene.light === next) return;
+      this.realLight ??= scene.light;
+      scene.light = next;
+      scene.globe.dynamicAtmosphereLightingFromSun = false;
+    } else if (this.realLight) {
+      scene.light = this.realLight;
+      scene.globe.dynamicAtmosphereLightingFromSun = true;
+      this.realLight = null;
     }
   }
 
@@ -194,6 +250,7 @@ export class CityContext {
     this.generation++;
     this.removers.splice(0).forEach(remove => remove());
     if (!this.viewer.isDestroyed()) {
+      this.useLight(null);
       if (this.tileset) this.viewer.scene.primitives.remove(this.tileset);
       if (this.imagery) this.viewer.imageryLayers.remove(this.imagery, true);
       this.viewer.scene.requestRender();
@@ -202,6 +259,8 @@ export class CityContext {
     this.imagery = null;
     if (this.shader && !this.shader.isDestroyed()) this.shader.destroy();
     this.shader = null;
+    viewing = false;
+    if (status !== "disabled") publish("idle");
   }
 
   dispose(): void {

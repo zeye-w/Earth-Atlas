@@ -89,6 +89,7 @@ import { Inspector } from "./panels/Inspector";
 import { SearchPanel, SharePanel } from "./panels/SceneTools";
 import { GlobeDock, SceneSubtitle, TimeIndicator } from "./panels/TimeBar";
 import { TrackCard } from "./panels/TrackCard";
+import { CityViewBar } from "./panels/CityViewBar";
 import { RECORDING, installRecordingApi, type RecordUi } from "./recording";
 import type { LayerOptions, LayerToggles } from "./hooks/useLayerSettings";
 import "./styles.css";
@@ -835,6 +836,7 @@ function App() {
           </div>
           {!tourOpen && !fireworks.running && <HighlightsCard highlights={highlights.highlights} ready={highlights.ready} onSelect={showHighlight} />}
           {tourOpen && viewer && <Suspense fallback={null}><TerminatorTour viewer={viewer} timeline={timeline} timebarOpen={timebarOpen} onClose={closeTour} /></Suspense>}
+          {!fireworks.running && <CityViewBar />}
           {toast && <div className="toast" role="status">{t(toast)}<button type="button" onClick={() => setToast(null)} aria-label={t("关闭提示")}><X size={13} aria-hidden="true" /></button></div>}
           {viewer && trackedSatellite && satellites.status === "ready" && (
             <TrackCard viewer={viewer} title={t(trackedSatellite.title)} satelliteId={trackedSatellite.id} modelStatus={satellites.modelStatus} onViewModel={satellites.viewModel} live={live} tracking={satellites.tracking}

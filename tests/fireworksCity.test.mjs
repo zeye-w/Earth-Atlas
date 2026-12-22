@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Cartesian3, Matrix4 } from "cesium";
-import { canLoadCity, retainCity, terrainShift } from "../src/fireworks/cityContext.ts";
+import { Cartesian3, Ellipsoid, Matrix4 } from "cesium";
+import { canLoadCity, dayLightDirection, retainCity, terrainShift } from "../src/fireworks/cityContext.ts";
 
 test("city requests are gated by an explicitly configured token", () => {
   for (const token of [undefined, "", " \t\n"]) assert.equal(canLoadCity(token), false);
@@ -27,4 +27,13 @@ test("terrain alignment translates down the geodetic normal without rotation", (
     }
   }
   assert.ok(Matrix4.equals(terrainShift({ longitude: 0, latitude: 0 }, NaN), Matrix4.IDENTITY));
+});
+
+test("the day light comes down at 45 degrees from the south-west", () => {
+  for (const site of [{ longitude: 116.46, latitude: 39.91 }, { longitude: -74.01, latitude: 40.71 }]) {
+    const direction = dayLightDirection(site);
+    const up = Ellipsoid.WGS84.geodeticSurfaceNormal(Cartesian3.fromDegrees(site.longitude, site.latitude), new Cartesian3());
+    assert.ok(Math.abs(Cartesian3.magnitude(direction) - 1) < 1e-9);
+    assert.ok(Math.abs(Cartesian3.dot(direction, up) + Math.SQRT1_2) < 1e-6);
+  }
 });

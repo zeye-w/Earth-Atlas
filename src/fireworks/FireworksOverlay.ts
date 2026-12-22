@@ -124,7 +124,7 @@ export class FireworksOverlay {
         if (this.generation !== token || this.disposed) return;
         this.viewer.camera.lookAtTransform(Matrix4.IDENTITY);
         this.pendingFlight = false;
-        void this.cityContext.show(site, 0, CITY_IMAGERY_SPAN);
+        void this.cityContext.show(site, 0, CITY_IMAGERY_SPAN, true);
         // As after a show: both are undone once the camera climbs away.
         this.deferMinimumZoomRestore();
         this.deferCityHide();

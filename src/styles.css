@@ -280,6 +280,17 @@ h1.compact em { margin-left:.25em; }
 .settings-toggle strong { font-size:12px; font-weight:500; }
 .settings-toggle small { font-size:10px; color:var(--text-3); line-height:1.5; }
 .toast { position:absolute; left:50%; top:136px; transform:translateX(-50%); display:flex; align-items:center; gap:10px; max-width:min(520px, calc(100% - 32px)); padding:9px 10px 9px 16px; border-radius:999px; font-size:12px; color:var(--text); background:var(--glass-sheen), var(--glass-tint-solid); border:1px solid var(--line); box-shadow:var(--glass-shadow); }
+.city-bar { position:absolute; left:50%; top:122px; transform:translateX(-50%); display:flex; align-items:center; gap:9px; max-width:calc(100% - 32px); padding:4px; border-radius:999px; font-size:12px; color:var(--text); background:var(--glass-sheen), var(--glass-tint-solid); border:1px solid var(--line); box-shadow:var(--glass-shadow); white-space:nowrap; }
+.city-bar .segmented { width:210px; border-radius:999px; }
+.city-bar .segmented button { border-radius:999px; }
+.city-bar .segmented, .city-view .segmented { grid-template-columns:repeat(2,1fr); }
+.city-bar p { display:flex; align-items:center; gap:9px; margin:0; padding:7px 14px; }
+.city-bar p svg { animation:city-spin 1s linear infinite; }
+@keyframes city-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .city-bar p svg { animation:none; } }
+.recording .city-bar { display:none; }
+.city-bar ~ .toast { top:174px; }
+.globe-panel:has(.city-bar) .globe-top-left { display:none; }
 .toast button { display:grid; place-items:center; width:22px; height:22px; border-radius:50%; border:0; background:var(--fill); color:var(--text-2); }
 .layer-extra .layer-status { margin:0; }
 .layer-extra .segmented button { padding:5px 0; font-size:10px; }
