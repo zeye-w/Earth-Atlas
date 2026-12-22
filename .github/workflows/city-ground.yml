@@ -3,6 +3,9 @@ name: city-ground
 # commits them to the branch it was started on. Streets change slowly: run by hand.
 on:
   workflow_dispatch:
+  push:
+    branches: [claude/city-buildings]
+    paths: [scripts/city/build-ground.py]
 permissions:
   contents: write
 jobs:

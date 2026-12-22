@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Ground plans for the 3D city view, from Overture Maps (its OpenStreetMap part, ODbL).
+"""Plans for the 3D city view, from Overture Maps (mostly OpenStreetMap; ODbL).
 
     pip install overturemaps shapely && python scripts/city/build-ground.py [city ...]
 
 Writes public/data/cities/<id>.json: roads, railways, water, green areas,
-mapped trees and building footprints within HALF metres of each city's model
+mapped trees and buildings within HALF metres of each city's model
 view (the coordinates below mirror src/cityViews.ts). Coordinates are half
 metres east and north of the site, each point after a line's first as a
 difference.
 """
 import json, math, subprocess, sys, tempfile, time
 from pathlib import Path
-from shapely import make_valid
+from shapely import STRtree, make_valid
 from shapely.geometry import LineString, MultiPolygon, Polygon, box, shape as from_geojson
 from shapely.ops import transform, unary_union
 
@@ -30,6 +30,13 @@ WOODED = {"park", "garden", "forest", "wood", "cemetery", "scrub", "nature_reser
 GRASS = {"grass", "meadow", "recreation_ground", "village_green", "pitch", "golf_course", "grassland", "grave_yard", "playground"}
 
 
+KINDS = {"residential": 1, "apartments": 1, "house": 1, "terrace": 1, "dormitory": 1, "detached": 1, "semidetached_house": 1,
+         "commercial": 2, "office": 2, "hotel": 2, "retail": 2,
+         "tower": 3, "monument": 3, "obelisk": 3, "bridge_structure": 3,
+         "religious": 4, "church": 4, "cathedral": 4, "temple": 4, "chapel": 4, "education": 4, "civic": 4, "government": 4, "public": 4}
+ROOFS = {"pyramidal": 1, "gabled": 2, "hipped": 3, "dome": 4, "onion": 4, "round": 2, "gambrel": 2, "mansard": 5, "half_hipped": 3}
+
+
 def download(kind, bounds):
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "out.geojson"
@@ -40,10 +47,6 @@ def download(kind, bounds):
             print("  retry:", kind, done.stderr[-300:], flush=True)
             time.sleep(15 * (attempt + 1))
     raise SystemExit("Overture unavailable: " + kind)
-
-
-def from_osm(properties):
-    return any(source.get("dataset") == "OpenStreetMap" for source in properties.get("sources") or [])
 
 
 def build(name, lat0, lon0):
@@ -119,19 +122,47 @@ def build(name, lat0, lon0):
     if grass is not None and wooded is not None:
         grass = grass.difference(wooded)
 
-    buildings = []
-    # Parts too: a tower on a podium is often mapped as parts with their own heights.
-    for layer in ("building", "building_part"):
+    # Buildings, and the parts that some are mapped in: a tower on its podium,
+    # the four feet of the Eiffel Tower. A building with parts shows only those,
+    # unless they cover less than half of it.
+    def solids(layer):
+        out = []
         for tags, shape in features(layer):
-            # The 3D buildings are OpenStreetMap's: others would cast shadows from nowhere.
-            if tags.get("is_underground") or not areal(shape) or not from_osm(tags):
+            if tags.get("is_underground") or not areal(shape) or shape.is_empty or math.hypot(shape.centroid.x, shape.centroid.y) > HALF - 100:
                 continue
-            # Its parts cast the shadow of such a building: the Eiffel Tower is no block.
-            height = 3.0 if tags.get("has_parts") else tags.get("height") or (tags.get("num_floors") or 0) * 3.3 or 8.0
-            for p in polygons(shape, 20):
-                c = p.centroid
-                if math.hypot(c.x, c.y) <= HALF - 100 and height > 2.5 and (r := rings(Polygon(p.exterior), 0.8)) and len(r[0]) >= 6:
-                    buildings.append([round(min(height, 900)), r[0]])
+            out.append((tags, make_valid(shape)))
+        return out
+
+    whole, parts = solids("building"), solids("building_part")
+    tree = STRtree([shape for _, shape in parts]) if parts else None
+    chosen = []
+    for tags, shape in whole:
+        inside = [int(i) for i in tree.query(shape)] if tree is not None and tags.get("has_parts") else []
+        inside = [i for i in inside if shape.buffer(1).contains(parts[i][1].representative_point())]
+        for i in inside:
+            parts[i][0]["class"] = parts[i][0].get("class") or tags.get("class")
+            parts[i][0]["subtype"] = parts[i][0].get("subtype") or tags.get("subtype")
+        if sum(parts[i][1].area for i in inside) < shape.area / 2:
+            chosen.append((tags, shape))
+        chosen += [parts[i] for i in inside]
+
+    known = lambda tags: tags.get("height") or (tags["num_floors"] * 3.3 if tags.get("num_floors") else None)
+    measured = [(shape.centroid, known(tags)) for tags, shape in whole if known(tags) and shape.area > 60]
+    near = STRtree([point for point, _ in measured]) if measured else None
+    buildings = []
+    for tags, shape in chosen:
+        height, low = known(tags), tags.get("min_height") or (tags.get("min_floor") or 0) * 3.3
+        if not height:
+            # Not recorded: like its neighbours (their median), low when small.
+            around = sorted(measured[int(i)][1] for i in near.query(shape.centroid.buffer(180))) if near is not None else []
+            height = low + (4.0 if shape.area < 45 else min(30.0, around[len(around) // 2]) if len(around) > 4 else 8.0)
+        kind = KINDS.get(tags.get("class")) or KINDS.get(tags.get("subtype")) or 0
+        roof = ROOFS.get(tags.get("roof_shape"), 0)
+        rise = tags.get("roof_height") or 0
+        for p in polygons(shape, 12):
+            r = rings(p, 0.5)
+            if height - low >= 1 and r and len(r[0]) >= 6:
+                buildings.append([round(min(height, 900) / UNIT), round(low / UNIT), kind, roof, round(min(rise, height - low) / UNIT), [q for q in r if len(q) >= 6]])
 
     trees.sort()
     flat, last = [], (0, 0)
@@ -151,7 +182,7 @@ def build(name, lat0, lon0):
     path = OUT / f"{name}.json"
     path.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
     share = (water.area if water is not None else 0) / FRAME.area
-    print(name, {k: len(v) for k, v in data.items() if isinstance(v, list)}, "tall", sum(b[0] >= 60 for b in buildings), f"water {share:.0%}", f"{path.stat().st_size // 1024} KB", flush=True)
+    print(name, {k: len(v) for k, v in data.items() if isinstance(v, list)}, "tall", sum(b[0] * UNIT >= 60 for b in buildings), f"water {share:.0%}", f"{path.stat().st_size // 1024} KB", flush=True)
     if len(roads) < 200 or len(buildings) < 500 or not 0 <= share < 0.8:
         raise SystemExit(f"{name}: implausible result")
 
