@@ -45,7 +45,7 @@ void main() {
   out_FragColor = vec4(czm_linearToSrgb(color) * tint, 1.0);
 }`;
 
-interface FrameState { context: unknown; passes: { render: boolean }; commandList: CesiumCommand[]; afterRender: Array<() => boolean> }
+interface FrameState { context: unknown; camera: { positionWC: Cartesian3 }; passes: { render: boolean }; commandList: CesiumCommand[]; afterRender: Array<() => boolean> }
 
 /** Squares sent to the graphics card per frame: the city fills in without a hitch. */
 const UPLOADS_PER_FRAME = 3;
@@ -77,7 +77,10 @@ export class CityBuildings {
     for (const chunk of this.waiting.splice(0, UPLOADS_PER_FRAME)) this.upload(chunk, frameState.context);
     // More to come: ask for another frame.
     if (this.waiting.length) frameState.afterRender.push(() => true);
-    for (const command of this.commands) frameState.commandList.push(command);
+    // Nearest first, so what stands behind is mostly skipped before its facade is worked out.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const eye = frameState.camera.positionWC, away = ({ boundingVolume }: Record<string, any>) => Cartesian3.distance(eye, boundingVolume.center) - boundingVolume.radius;
+    for (const command of this.commands.sort((a, b) => away(a) - away(b))) frameState.commandList.push(command);
   }
 
   private upload(chunk: MeshChunk, context: unknown): void {

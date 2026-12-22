@@ -3,12 +3,14 @@ import {
   Ellipsoid, ImageryLayer, IonImageryProvider, IonResource, Matrix3, Matrix4,
   Rectangle, Simon1994PlanetaryPositions, Transforms,
   sampleTerrainMostDetailed, type CustomShader, type Light, type Viewer,
+  type SkyBox,
 } from "cesium";
 import { currentRenderQuality } from "../performance.ts";
 import { setCityFocus } from "../layerPause.ts";
 import { CityCamera } from "./cityCamera.ts";
 import { cityShader, cityStyle } from "./cityFacade.ts";
 import { roofLookup } from "./cityPlan.ts";
+import { skipBlending } from "./cityBlending.ts";
 import { CityScenery } from "./cityScenery.ts";
 
 const ECO_SCREEN_ERROR = 24;
@@ -141,6 +143,7 @@ export class CityContext {
   private camera: CityCamera | null = null;
   private scenery: CityScenery | null = null;
   private sceneryOn = false;
+  private readonly hiddenSkies: SkyBox[] = [];
   private airShown = true;
   private arrived = false;
 
@@ -300,8 +303,27 @@ export class CityContext {
     return Cartesian3.normalize(sun, sun);
   }
 
+  /**
+   * Leaves out what cannot be seen in the city but costs full-screen passes:
+   * the starry sky behind the drawn one, and Cesium's blending of translucent
+   * surfaces (cityBlending.ts). On a small graphics card these took over a
+   * third of each frame.
+   */
+  private useLeanFrame(on: boolean): void {
+    const { scene } = this.viewer;
+    skipBlending(scene, on);
+    if (!on) {
+      for (const sky of this.hiddenSkies.splice(0)) if (!sky.isDestroyed()) sky.show = true;
+    } else if (scene.skyBox?.show) {
+      // The sky may be replaced meanwhile (useSky.ts), so each one met is put back.
+      scene.skyBox.show = false;
+      this.hiddenSkies.push(scene.skyBox);
+    }
+  }
+
   /** The city's ground and sky instead of the globe and its air. */
   private useScenery(on: boolean): void {
+    this.useLeanFrame(on);
     if (on === this.sceneryOn) return;
     this.sceneryOn = on;
     const { scene } = this.viewer;
