@@ -51,6 +51,21 @@ export function cityStyle(site: Site, clearRadius = 0): Cesium3DTileStyle {
 }
 
 /**
+ * Light of a bursting firework on a surface at `p` with normal `n` (metres in
+ * the city's frame), and its glint towards the eye on glass or water.
+ */
+export const BURST_GLSL = `
+    vec3 cityBurst(vec3 p, vec3 n, vec3 at, vec3 color) {
+      vec3 to = at - p;
+      float far = length(to);
+      return color * (0.12 + 0.88 * max(0.0, dot(n, to / far))) / (1.0 + far * far / 160000.0);
+    }
+    float cityBurstGlint(vec3 p, vec3 eye, vec3 normalEye, vec3 at, float sharp) {
+      return pow(max(0.0, dot(reflect(normalize(eye), normalEye), normalize(czm_normal * (at - p)))), sharp);
+    }
+`;
+
+/**
  * Procedural facades: curtain walls and masonry with windows, shop fronts at
  * street level, flat and pitched roofs, and lit windows at night. It does its
  * own simple lighting (sun, sky and a glance of the sky in the glass).

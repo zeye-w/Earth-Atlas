@@ -59,6 +59,7 @@ import { COUNTDOWN_SECONDS } from "./fireworks/launchSequence";
 import type { LaunchSite } from "./launchSites";
 import { useFireworks } from "./fireworks/useFireworks";
 import type { FireworkSite } from "./fireworks/FireworksOverlay";
+import { SHOW_CITIES } from "./fireworks/cityStages";
 import type { FireworkStyle } from "./fireworks/physics";
 import { useSelectedLocationMarker } from "./hooks/useSelectedLocationMarker";
 import { useFlights } from "./layers/useFlights";
@@ -143,7 +144,7 @@ function App() {
   const [trackedSatelliteId, setTrackedSatelliteId] = useState<string | null>(null);
   const [formulasOpen, setFormulasOpen] = useState(false);
   const [internetSelection, setInternetSelection] = useState<InternetSelection | null>(null);
-  const [fireworksSite, setFireworksSite] = useState<FireworkSite>({ label: "北京", latitude: 39.9042, longitude: 116.4074 });
+  const [fireworksSite, setFireworksSite] = useState<FireworkSite>(SHOW_CITIES[0]);
   const [fireworksStyle, setFireworksStyle] = useState<FireworkStyle>("bloom");
   const [fireworksPicking, setFireworksPicking] = useState(false);
   const [cityView, setCityView] = useState<CityView>("overview");
@@ -728,6 +729,14 @@ function App() {
     }
     viewer?.camera.flyTo({ destination: Cartesian3.fromDegrees(region.lon, region.lat, OVERVIEW_HEIGHT_M), duration: 1.8 });
   };
+  /** Out of the 3D city, however it was entered (the city list or a fireworks show). */
+  const leaveCity = () => {
+    setCityView("overview");
+    if (!viewer || viewer.isDestroyed()) return;
+    const { latitude, longitude, height } = viewer.camera.positionCartographic;
+    const region = cityAtCamera({ lat: CesiumMath.toDegrees(latitude), lon: CesiumMath.toDegrees(longitude), height });
+    if (region) flyTo(region, "overview");
+  };
   // Switching the view while at a listed city shows that city the other way.
   const changeCityView = (view: CityView) => {
     setCityView(view);
@@ -823,7 +832,7 @@ function App() {
           <TabPane tab="play" current={panelTab}>
           <FireworksGroup site={fireworksSite} style={fireworksStyle} picking={fireworksPicking} running={fireworks.running} ready={Boolean(viewer)}
             onChooseSite={(site) => { setFireworksSite(site); setFireworksPicking(false); }} onChooseStyle={setFireworksStyle}
-            onTogglePick={() => { setFireworksPicking((active) => !active); if (!fireworksPicking && isNarrow()) setControlsOpen(false); }}
+            onTogglePick={() => { if (!fireworksPicking && inCity) leaveCity(); setFireworksPicking((active) => !active); if (!fireworksPicking && isNarrow()) setControlsOpen(false); }}
             onLaunch={launchFireworks} onStop={fireworks.stop} />
           <LaunchesGroup layers={layers} setLayer={setPanelLayer} launches={launches} selectedId={selectedLaunch?.id ?? null} reveal={launchReveal} ready={Boolean(viewer)} showRunning={fireworks.running}
             onStopShow={fireworks.stop} onSelect={selectLaunch} onFlyTo={(launch) => { flyToLaunch(launch, true); if (isNarrow()) setControlsOpen(false); }} onWatch={watchLaunch}
@@ -840,7 +849,7 @@ function App() {
           </div>
           {!tourOpen && !fireworks.running && <HighlightsCard highlights={highlights.highlights} ready={highlights.ready} onSelect={showHighlight} />}
           {tourOpen && viewer && <Suspense fallback={null}><TerminatorTour viewer={viewer} timeline={timeline} timebarOpen={timebarOpen} onClose={closeTour} /></Suspense>}
-          {!fireworks.running && <CityViewBar onLeave={() => changeCityView("overview")} />}
+          <CityViewBar playing={fireworks.running} onLeave={leaveCity} />
           {toast && <div className="toast" role="status">{t(toast)}<button type="button" onClick={() => setToast(null)} aria-label={t("关闭提示")}><X size={13} aria-hidden="true" /></button></div>}
           {viewer && trackedSatellite && satellites.status === "ready" && (
             <TrackCard viewer={viewer} title={t(trackedSatellite.title)} satelliteId={trackedSatellite.id} modelStatus={satellites.modelStatus} onViewModel={satellites.viewModel} live={live} tracking={satellites.tracking}
