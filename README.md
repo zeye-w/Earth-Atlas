@@ -24,7 +24,7 @@ English · [简体中文](README.zh-CN.md)
 - **Live geophysics** — USGS earthquakes, NOAA aurora forecast and Kp index, Smithsonian volcano catalogue, PB2002 plate boundaries.
 - **Flights** — thousands of aircraft from volunteer ADS-B receivers (OpenSky Network), drawn at their altitude and heading, refreshed about every 15 minutes and dead-reckoned in between.
 - **Today's highlights** — a card in the top bar picks what is worth a look right now from the live feeds (a red-alert typhoon, an imminent launch, a large earthquake, a geomagnetic storm, an erupting volcano, or the day–night line and the ISS on a quiet day); one click turns on the layer and shows it.
-- **Interactive experiences** — launch artistic fireworks at Beijing, Shanghai, Tokyo, Paris or a picked point, with spherical, ring and golden-willow effects. A virtual rocket show can be watched from a real launch site. Optional local OSM 3D buildings and Bing aerial imagery add a city backdrop, which "Jump to a city" can also show on its own (switch it to "3D city"); facades, roofs and window lights are generated and labelled as illustrative. The 3D city loads buildings within about 3 km only, on a ground drawn from OpenStreetMap streets, water and green areas (via Overture Maps, no aerial photograph), has its own camera handling, and rests the layers that are out of sight.
+- **Interactive experiences** — launch artistic fireworks in the night sky of seven 3D cities or at a picked point, with spherical, ring and golden-willow effects. A virtual rocket show can be watched from a real launch site. Optional local OSM 3D buildings and Bing aerial imagery add a city backdrop, which "Jump to a city" can also show on its own (switch it to "3D city"); facades, roofs and window lights are generated and labelled as illustrative. The 3D city loads buildings within about 3 km only, on a ground drawn from OpenStreetMap streets, water and green areas (via Overture Maps, no aerial photograph), has its own camera handling, and rests the layers that are out of sight.
 - **Bilingual interface and intro** — English and Simplified Chinese UI; first-time visitors start in English, and the chosen language is remembered. A short 1080p globe-ascent intro leads into the live scene.
 - **Layer navigation** — four tabs organise Earth, Space, Human activity and Interactive layers. The panel shows active-layer chips with one-click controls, and remembers the last tab.
 - **Usage analytics** — anonymous usage statistics can be switched off in Settings. The dashboard reports aggregate visits, sessions, retention and feature use without collecting names, coordinates, search terms or full URLs.
@@ -80,10 +80,10 @@ English · [简体中文](README.zh-CN.md)
 
 ## Interactive experiences
 
-- **Fireworks.** Choose Beijing, Shanghai, Tokyo or Paris, or pick a point on the globe. Three artistic styles — sphere, ring and golden willow — play as a short multi-burst show with a coordinated finale. This is a visual simulation, not a real event or a physically modelled ballistic trajectory.
+- **Fireworks.** Choose Beijing, Shanghai, Washington, London, Paris, Tokyo or New York for a show inside the city model at night (the bursts light its walls and water, the camera turns freely, no token needed), or pick a point on the globe. Three artistic styles — sphere, ring and golden willow — play as a short multi-burst show with a coordinated finale. This is a visual simulation, not a real event or a physically modelled ballistic trajectory.
 - **Virtual rocket launch.** Choose one of the 14 bundled real launch sites or open an upcoming mission from the launch calendar. The show builds a launch complex with a service tower and swing arms, runs a T−10 sequence with venting and engine ignition, then follows the rocket during simulated ascent. Altitude, speed, smoke and trajectory are visualised effects, not telemetry from a real launch.
 - **City models.** The CITIES group can open seven cities as a separate 3D scene. Buildings, streets, water, parks and trees within about 3 km all come from one bundled plan per city (OpenStreetMap, via Overture Maps): no token, no aerial imagery. Facades and night lights are generated and illustrative.
-- **Local 3D city backdrop.** During a show, TerraScope can load Cesium ion OSM Buildings and nearby Bing aerial imagery on demand. Warm window lights are an artistic day/night effect. This optional backdrop requires `VITE_CESIUM_ION_TOKEN`; fireworks and the rocket show remain usable without it, but the city assets are unavailable.
+- **Local 3D city backdrop.** During a rocket launch, or fireworks at a picked point, TerraScope can load Cesium ion OSM Buildings and nearby Bing aerial imagery on demand. Warm window lights are an artistic day/night effect. This optional backdrop requires `VITE_CESIUM_ION_TOKEN`; fireworks and the rocket show remain usable without it, but the city assets are unavailable.
 - **Opening and language.** The 1080p intro can be skipped or replayed; English and Simplified Chinese are available, with the first-visit default set to English and the user's choice remembered.
 
 **Internet infrastructure** (screenshots to follow with the layer panel). Five layers, each labelled with what it is:
@@ -156,7 +156,7 @@ npm run build        # production build
 npm run test:e2e     # Playwright end-to-end tests against the build (all services mocked)
 ```
 
-The core globe and open-data layers need no API keys. The optional 3D city backdrop for fireworks and virtual launches requires a Cesium ion token named `VITE_CESIUM_ION_TOKEN`. A network connection is required for live imagery and data feeds.
+The core globe and open-data layers need no API keys. The optional 3D backdrop for fireworks at a picked point and virtual launches requires a Cesium ion token named `VITE_CESIUM_ION_TOKEN`. A network connection is required for live imagery and data feeds.
 
 ### Experimental iPhone Live Photo capture
 

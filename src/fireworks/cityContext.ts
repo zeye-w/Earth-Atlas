@@ -7,7 +7,7 @@ import {
 } from "cesium";
 import { currentRenderQuality } from "../performance.ts";
 import { setCityFocus } from "../layerPause.ts";
-import { CityCamera } from "./cityCamera.ts";
+import { CITY_START, CityCamera, type CityOrbit } from "./cityCamera.ts";
 import { cityShader, cityStyle } from "./cityFacade.ts";
 import { roofLookup } from "./cityPlan.ts";
 import { skipBlending } from "./cityBlending.ts";
@@ -41,9 +41,9 @@ function publish(next: CityStatus) {
   listeners.forEach(listener => listener());
 }
 
-/** The city view's light: "day" is an illustrative afternoon sun, "live" the real one at the scene's time. */
-export type CityLight = "day" | "live";
-export const CITY_LIGHTS: readonly CityLight[] = ["day", "live"];
+/** The city view's light: "day" is an illustrative afternoon sun, "night" a dark sky with the lights on, "live" the real one at the scene's time. */
+export type CityLight = "day" | "night" | "live";
+export const CITY_LIGHTS: readonly CityLight[] = ["day", "night", "live"];
 let light: CityLight = "day";
 export const getCityLight = () => light;
 export function setCityLight(next: CityLight) {
@@ -148,6 +148,8 @@ export class CityContext {
   private readonly hiddenSkies: SkyBox[] = [];
   private airShown = true;
   private arrived = false;
+  private viewedId: string | null = null;
+  private lightBefore: CityLight | null = null;
 
   constructor(viewer: Viewer) {
     this.viewer = viewer;
@@ -204,13 +206,14 @@ export class CityContext {
    * ground and a drawn sky, with its own camera handling. Loads during the
    * flight there; `arrive` hands the camera over.
    */
-  view(site: CitySite): void {
+  view(site: CitySite, start: CityOrbit = CITY_START): void {
     this.hide();
     if (this.disposed || this.viewer.isDestroyed()) return;
+    this.viewedId = site.id;
     const active = this.begin(true);
     const small = window.innerWidth < 760;
     const frame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(site.longitude, site.latitude));
-    const camera = this.camera = new CityCamera(this.viewer, frame, CITY_RADIUS_M * CAMERA_REACH);
+    const camera = this.camera = new CityCamera(this.viewer, frame, CITY_RADIUS_M * CAMERA_REACH, start);
     const toSite = Matrix4.inverseTransformation(frame, new Matrix4());
     const dayLight = new DirectionalLight({ direction: dayLightDirection(site), intensity: 2 });
     const daySun = Cartesian3.negate(dayLight.direction, new Cartesian3());
@@ -241,12 +244,12 @@ export class CityContext {
       this.useLight(day && near ? dayLight : null);
       if (near) {
         const sun = day ? daySun : this.sunDirection(), local = Matrix4.multiplyByPointAsVector(toSite, sun, new Cartesian3());
-        const night = day ? 0 : nightAt(local.z);
+        const night = day ? 0 : light === "night" ? 1 : nightAt(local.z);
         // Real shadows, on each other too, only where the graphics card has room; painted ones on the ground otherwise.
         const cast = currentRenderQuality() === "high";
         this.useShadows(cast && night < 1);
         scenery.setSun(sun, night);
-        scenery.setShadow(cast ? null : shadowReach(local));
+        scenery.setShadow(cast || night === 1 ? null : shadowReach(local));
       } else this.useShadows(false);
       if (status === "loading" && holding && grounded && scenery.complete) publish("ready");
     });
@@ -257,6 +260,22 @@ export class CityContext {
     this.arrived = true;
     if (!this.viewer.isDestroyed()) this.viewer.scene.requestRender();
   }
+
+  /** The city open and under the visitor's hand, or null. */
+  get open(): string | null { return this.arrived && this.sceneryOn ? this.viewedId : null; }
+
+  /** Night for a show; the light chosen before comes back when the city is left. */
+  darken(): void {
+    if (light === "night") return;
+    this.lightBefore = light;
+    setCityLight("night");
+  }
+
+  /** Turns the open city's camera to another view. */
+  look(orbit: CityOrbit): void { this.camera?.glide(orbit); }
+
+  /** Light of a firework on the city: metres in its frame, and a colour (black for none). */
+  lightUp(at: Cartesian3, color: Cartesian3): void { this.scenery?.setBurst(at, color); }
 
   /** Common start: returns whether this load is still the wanted one. */
   private begin(view: boolean): () => boolean {
@@ -393,6 +412,9 @@ export class CityContext {
     this.camera = null;
     this.scenery = null;
     this.arrived = false;
+    this.viewedId = null;
+    if (this.lightBefore && light === "night") light = this.lightBefore;
+    this.lightBefore = null;
     this.tileset = null;
     this.imagery = null;
     if (this.shader && !this.shader.isDestroyed()) this.shader.destroy();

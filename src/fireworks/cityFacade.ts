@@ -51,6 +51,21 @@ export function cityStyle(site: Site, clearRadius = 0): Cesium3DTileStyle {
 }
 
 /**
+ * Light of a bursting firework on a surface at `p` with normal `n` (metres in
+ * the city's frame), and its glint towards the eye on glass or water.
+ */
+export const BURST_GLSL = `
+    vec3 cityBurst(vec3 p, vec3 n, vec3 at, vec3 color) {
+      vec3 to = at - p;
+      float far = length(to);
+      return color * (0.12 + 0.88 * max(0.0, dot(n, to / far))) / (1.0 + far * far / 160000.0);
+    }
+    float cityBurstGlint(vec3 p, vec3 eye, vec3 normalEye, vec3 at, float sharp) {
+      return pow(max(0.0, dot(reflect(normalize(eye), normalEye), normalize(czm_normal * (at - p)))), sharp);
+    }
+`;
+
+/**
  * Procedural facades: curtain walls and masonry with windows, shop fronts at
  * street level, flat and pitched roofs, and lit windows at night. It does its
  * own simple lighting (sun, sky and a glance of the sky in the glass).
@@ -122,6 +137,8 @@ export const FACADE_GLSL = `${HAZE_GLSL}
           : (seed < 0.25 ? vec4(0.03, 0.97, 0.34, 0.82) : vec4(0.27, 0.73, 0.26, 0.80));
         bool plain = pearl || distance(tint, vec3(0.561, 0.506, 0.451)) < 0.01;
         if (pearl) glow += vec3(sphere ? 0.75 : 0.18) * mix(0.18, 1.0, pow(max(0.0, dot(facing, -view)), 1.5)) * night;
+        // Monuments and the Eiffel Tower stand in warm floodlight.
+        else if (plain) glow += vec3(0.85, 0.47, 0.17) * mix(0.45, 1.0, max(0.0, dot(facing, -view))) * untint * 0.55 * night;
         float window = plain ? 0.0 : cityBand(q.x, opening.x, opening.y, w.x) * cityBand(q.y, opening.z, opening.w, w.y);
         vec2 pane = floor(q);
         float near = 1.0 - smoothstep(0.35, 1.0, max(w.x, w.y));

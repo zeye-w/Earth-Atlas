@@ -81,8 +81,8 @@ export class CityCamera {
   private readonly viewer: Viewer;
   private readonly frame: Matrix4;
   private readonly reach: number;
-  private goal: CityOrbit = { ...CITY_START };
-  private now: CityOrbit = { ...CITY_START };
+  private goal: CityOrbit;
+  private now: CityOrbit;
   private pointers = new Map<number, Pointer>();
   private button = 0;
   private raf = 0;
@@ -92,7 +92,9 @@ export class CityCamera {
   private active = false;
   private removers: Array<() => void> = [];
 
-  constructor(viewer: Viewer, frame: Matrix4, reach: number) {
+  constructor(viewer: Viewer, frame: Matrix4, reach: number, start: CityOrbit = CITY_START) {
+    this.goal = { ...start };
+    this.now = { ...start };
     this.viewer = viewer;
     this.frame = frame;
     this.reach = reach;
@@ -134,6 +136,12 @@ export class CityCamera {
   setRoofs(roofs: (x: number, y: number) => number): void {
     this.roofs = roofs;
     this.aim(this.goal);
+  }
+
+  /** Moves to another view, turning the short way round. */
+  glide(orbit: CityOrbit): void {
+    const turn = 2 * Math.PI;
+    this.aim({ ...orbit, heading: orbit.heading + Math.round((this.now.heading - orbit.heading) / turn) * turn });
   }
 
   /** Takes the camera (after the flight in) or lets it go (flights elsewhere). */

@@ -5,7 +5,7 @@ import {
 // @ts-expect-error -- exported by Cesium, not in its type definitions (see src/stars/cesiumRenderer.ts)
 import { Sampler as CesiumSampler, Texture as CesiumTexture } from "cesium";
 import { CityBuildings } from "./cityBuildings.ts";
-import { HAZE_GLSL } from "./cityFacade.ts";
+import { BURST_GLSL, HAZE_GLSL } from "./cityFacade.ts";
 import { GROUND_COLOR, type Tree } from "./cityPlan.ts";
 import type { PlanReply, PlanRequest } from "./cityPlanWorker.ts";
 
@@ -106,9 +106,14 @@ export class CityScenery {
     this.options = options;
     this.ground = new Material({ translucent: false, fabric: {
       type: "TerraScopeCityGround",
-      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, night: 0 },
-      source: `${HAZE_GLSL}
+      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, night: 0, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3() },
+      source: `${HAZE_GLSL}${BURST_GLSL}
       float groundHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+      float groundNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(groundHash(i), groundHash(i + vec2(1.0, 0.0)), f.x), mix(groundHash(i + vec2(0.0, 1.0)), groundHash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      vec2 waterSlope(vec2 p) { return vec2(groundNoise(p), groundNoise(p + 57.3)) * 2.0 - 1.0; }
       czm_material czm_getMaterial(czm_materialInput materialInput) {
         czm_material m = czm_getDefaultMaterial(materialInput);
         vec2 metres = (materialInput.st - 0.5) * 2.0 * ${SHEET_M.toFixed(1)};
@@ -129,6 +134,14 @@ export class CityScenery {
         vec3 day = color * (1.0 - 0.42 * lit.r) * (1.0 - 0.45 * lit.g);
         vec3 dark = color * vec3(0.10, 0.115, 0.16) * (1.0 - 0.4 * lit.g) + vec3(1.0, 0.70, 0.38) * lit.b * 0.75;
         m.diffuse = mix(mix(day, dark, night), cityHaze(night), cityHazeAmount(far));
+        if (burstColor.r + burstColor.g + burstColor.b > 0.002) {
+          vec3 place = vec3(metres, 0.0);
+          m.diffuse += color * cityBurst(place, vec3(0.0, 0.0, 1.0), burst, burstColor);
+          // Small waves draw the light on water out towards the eye and break it up.
+          vec2 slope = 0.07 * waterSlope(metres / 21.0) + 0.09 * waterSlope(metres / 5.0) * (1.0 - smoothstep(600.0, 3000.0, far));
+          float glint = cityBurstGlint(place, -materialInput.positionToEyeEC, normalize(czm_normal * vec3(slope, 1.0)), burst, 90.0);
+          m.diffuse += burstColor * water * (0.10 * glance + 1.1 * glint);
+        }
         m.alpha = 1.0;
         return m;
       }`,
@@ -251,6 +264,15 @@ export class CityScenery {
   setSun(sun: Cartesian3, night: number): void {
     if (this.buildings) { Cartesian3.clone(sun, this.buildings.sun); this.buildings.night = night; }
     for (const material of this.materials) material.uniforms.night = night;
+  }
+
+  /** Light of a firework at `at` (metres in the city's frame); black for none. */
+  setBurst(at: Cartesian3, color: Cartesian3): void {
+    Cartesian3.clone(at, this.ground.uniforms.burst);
+    Cartesian3.clone(color, this.ground.uniforms.burstColor);
+    if (!this.buildings) return;
+    Cartesian3.clone(at, this.buildings.burst);
+    Cartesian3.clone(color, this.buildings.burstColor);
   }
 
   setVisible(visible: boolean): void {

@@ -1,6 +1,6 @@
 import { BoundingSphere, Cartesian3, Color, ComponentDatatype, IndexDatatype, Matrix4, PrimitiveType } from "cesium";
 import { Buffer, BufferUsage, DrawCommand, Pass, RenderState, ShaderProgram, VertexArray, type CesiumCommand, type Destroyable } from "../stars/cesiumRenderer.ts";
-import { FACADE_GLSL } from "./cityFacade.ts";
+import { BURST_GLSL, FACADE_GLSL } from "./cityFacade.ts";
 import { TINTS, VERTEX_BYTES, type MeshChunk } from "./cityMesh.ts";
 
 const tintList = [...TINTS.glass, ...TINTS.masonry, TINTS.plain, ...TINTS.pearl].map((css) => {
@@ -37,11 +37,19 @@ flat in float v_number;
 flat in float v_tint;
 uniform vec3 u_sun;
 uniform float u_night;
+uniform vec3 u_burst;
+uniform vec3 u_burstColor;
 const vec3 CITY_TINTS[${tintList.length}] = vec3[${tintList.length}](${tintList.join(", ")});
 ${FACADE_GLSL}
+${BURST_GLSL}
 void main() {
   vec3 tint = CITY_TINTS[clamp(int(v_tint + 0.5), 0, ${tintList.length - 1})];
   vec3 color = cityFacade(v_place, normalize(v_facing), v_positionEC, normalize(v_normalEC), tint, v_number, v_place.z, normalize(czm_normal * vec3(0.0, 0.0, 1.0)), normalize(czm_viewRotation * u_sun), u_night, 1.0);
+  if (u_burstColor.r + u_burstColor.g + u_burstColor.b > 0.002) {
+    color += cityBurst(v_place, normalize(v_facing), u_burst, u_burstColor) * 0.8;
+    // Curtain walls mirror it.
+    if (tint.b > tint.r + 0.015) color += u_burstColor * cityBurstGlint(v_place, v_positionEC, normalize(v_normalEC), u_burst, 40.0) * 0.5;
+  }
   out_FragColor = vec4(czm_linearToSrgb(color) * tint, 1.0);
 }`;
 
@@ -56,6 +64,9 @@ export class CityBuildings {
   night = 0;
   /** Towards the Sun, Earth-fixed. */
   readonly sun = new Cartesian3(0, 0, 1);
+  /** A bursting firework, in the city's frame, and its light. */
+  readonly burst = new Cartesian3(0, 0, 300);
+  readonly burstColor = new Cartesian3();
   private waiting: MeshChunk[];
   private readonly frame: Matrix4;
   private commands: Array<CesiumCommand & Record<string, any>> = []; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -100,7 +111,7 @@ export class CityBuildings {
       boundingVolume: new BoundingSphere(center, chunk.radius), modelMatrix: this.frame, pass: Pass.OPAQUE,
       castShadows: true, receiveShadows: true,
       renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
-      uniformMap: { u_sun: () => this.sun, u_night: () => this.night },
+      uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor },
     }));
   }
 
