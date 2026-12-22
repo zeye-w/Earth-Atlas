@@ -46,7 +46,7 @@ void main() {
   vec3 tint = CITY_TINTS[clamp(int(v_tint + 0.5), 0, ${tintList.length - 1})];
   vec3 color = cityFacade(v_place, normalize(v_facing), v_positionEC, normalize(v_normalEC), tint, v_number, v_place.z, normalize(czm_normal * vec3(0.0, 0.0, 1.0)), normalize(czm_viewRotation * u_sun), u_night, 1.0);
   if (u_burstColor.r + u_burstColor.g + u_burstColor.b > 0.002) {
-    color += cityBurst(v_place, normalize(v_facing), u_burst, u_burstColor) * 0.5;
+    color += cityBurst(v_place, normalize(v_facing), u_burst, u_burstColor) * 0.8;
     // Curtain walls mirror it.
     if (tint.b > tint.r + 0.015) color += u_burstColor * cityBurstGlint(v_place, v_positionEC, normalize(v_normalEC), u_burst, 40.0) * 0.5;
   }

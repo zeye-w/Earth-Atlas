@@ -109,6 +109,11 @@ export class CityScenery {
       uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, night: 0, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3() },
       source: `${HAZE_GLSL}${BURST_GLSL}
       float groundHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+      float groundNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(groundHash(i), groundHash(i + vec2(1.0, 0.0)), f.x), mix(groundHash(i + vec2(0.0, 1.0)), groundHash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      vec2 waterSlope(vec2 p) { return vec2(groundNoise(p), groundNoise(p + 57.3)) * 2.0 - 1.0; }
       czm_material czm_getMaterial(czm_materialInput materialInput) {
         czm_material m = czm_getDefaultMaterial(materialInput);
         vec2 metres = (materialInput.st - 0.5) * 2.0 * ${SHEET_M.toFixed(1)};
@@ -132,10 +137,10 @@ export class CityScenery {
         if (burstColor.r + burstColor.g + burstColor.b > 0.002) {
           vec3 place = vec3(metres, 0.0);
           m.diffuse += color * cityBurst(place, vec3(0.0, 0.0, 1.0), burst, burstColor);
-          // Small waves draw the light on water out towards the eye.
-          vec2 w = metres / 9.0;
-          vec3 wave = normalize(vec3(sin(w.x * 1.3 + 2.0 * sin(w.y * 0.7)) * 0.035, sin(w.y * 1.7 + 2.0 * sin(w.x * 0.9)) * 0.05, 1.0));
-          m.diffuse += burstColor * water * 0.9 * cityBurstGlint(place, -materialInput.positionToEyeEC, normalize(czm_normal * wave), burst, 60.0);
+          // Small waves draw the light on water out towards the eye and break it up.
+          vec2 slope = 0.07 * waterSlope(metres / 21.0) + 0.09 * waterSlope(metres / 5.0) * (1.0 - smoothstep(600.0, 3000.0, far));
+          float glint = cityBurstGlint(place, -materialInput.positionToEyeEC, normalize(czm_normal * vec3(slope, 1.0)), burst, 90.0);
+          m.diffuse += burstColor * water * (0.10 * glance + 1.1 * glint);
         }
         m.alpha = 1.0;
         return m;

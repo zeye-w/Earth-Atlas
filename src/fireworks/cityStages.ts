@@ -5,22 +5,28 @@ import type { CityOrbit } from "./cityCamera.ts";
 export interface CityStage { east: number; north: number; view: CityOrbit }
 
 const degrees = (value: number) => value * Math.PI / 180;
-const stage = (east: number, north: number, lookEast: number, lookNorth: number, distance: number, heading: number, pitch = 6): CityStage =>
+const stage = (east: number, north: number, lookEast: number, lookNorth: number, distance: number, heading: number, pitch = 4.5): CityStage =>
   ({ east, north, view: { east: lookEast, north: lookNorth, distance, heading: degrees(heading), pitch: degrees(pitch) } });
 
 /** Over open water or a square where there is one, with the skyline behind. */
 export const CITY_STAGES: Readonly<Record<string, CityStage>> = {
-  beijing: stage(-420, -120, -250, 0, 2_100, 0),
-  shanghai: stage(-900, 60, -550, 150, 2_100, 72),
-  washington: stage(420, 0, 150, 0, 1_900, 88),
-  london: stage(-60, -640, 0, -350, 1_900, 12),
-  paris: stage(260, -290, 60, -90, 1_900, 135),
-  tokyo: stage(-650, 60, -400, 60, 2_000, 78),
-  "new-york": stage(-650, -450, -300, -150, 2_300, 40),
+  beijing: stage(-300, -120, -330, 0, 2_250, 0),
+  shanghai: stage(-380, 400, -480, 230, 2_150, 100, 4.5),
+  washington: stage(420, 0, 150, 0, 2_050, 88),
+  london: stage(-60, -640, -60, -350, 2_150, 12),
+  paris: stage(260, -290, 60, -90, 2_000, 135),
+  tokyo: stage(-650, 60, -400, 60, 2_250, 78),
+  "new-york": stage(-650, -450, -300, -150, 2_450, 40),
 };
 
 /** Shells burst higher and wider than in physics.ts, to stand above towers. */
-export const CITY_SHOW_SCALE = 1.55;
+export const CITY_SHOW_SCALE = 1.4;
+
+/** A point of a show (physics.ts: metres east, north and up) in the city's frame; the volleys spread across the first view. */
+export function onStage({ east, north, view }: CityStage, x: number, y: number, z: number): [number, number, number] {
+  const cos = Math.cos(view.heading) * CITY_SHOW_SCALE, sin = Math.sin(view.heading) * CITY_SHOW_SCALE;
+  return [east + x * cos + y * sin, north - x * sin + y * cos, z * CITY_SHOW_SCALE];
+}
 
 /** The cities a show can be given in: those with a 3D model. */
 export const SHOW_CITIES = REGIONS.map(({ label, model }) => ({ label, latitude: model.lat, longitude: model.lon, city: model.id }));

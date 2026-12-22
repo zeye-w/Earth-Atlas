@@ -5,7 +5,7 @@ import {
 import { createFireworkShow, particleAt, type FireworkShow, type FireworkStyle } from "./physics.ts";
 import { CityContext, getCityStatus, isCityViewing, retainCity, subscribeCityStatus, type CitySite } from "./cityContext.ts";
 import { CITY_START, orbitPose, type CityOrbit } from "./cityCamera.ts";
-import { CITY_SHOW_SCALE, CITY_STAGES } from "./cityStages.ts";
+import { CITY_STAGES, onStage, type CityStage } from "./cityStages.ts";
 import { RocketOverlay } from "./RocketOverlay.ts";
 import type { ExperienceMode } from "./experience.ts";
 import { EFFECT_BLEND, effectTexture } from "./visualTextures.ts";
@@ -198,11 +198,6 @@ export class FireworksOverlay {
     this.materials = sparkMaterials(this.show, style);
     const origin = Cartesian3.fromDegrees(site.longitude, site.latitude, 0);
     this.localToWorld = Transforms.eastNorthUpToFixedFrame(origin);
-    const stage = this.stagedCity ? CITY_STAGES[this.stagedCity] : null;
-    if (stage) {
-      Matrix4.multiplyByTranslation(this.localToWorld, new Cartesian3(stage.east, stage.north, 0), this.localToWorld);
-      Matrix4.multiplyByUniformScale(this.localToWorld, CITY_SHOW_SCALE, this.localToWorld);
-    }
     const collection = new PointPrimitiveCollection();
     const glows = new BillboardCollection({ blendOption: EFFECT_BLEND });
     this.wakes = this.viewer.scene.primitives.add(new RibbonCollection());
@@ -233,7 +228,9 @@ export class FireworksOverlay {
   private toWorld(east: number, north: number, height: number): Cartesian3 {
     // Never mutate point.position in place: Cesium's setter must detect a change
     // and copy it into _actualPosition / the GPU buffer. Setters copy this scratch.
-    Cartesian3.fromElements(east, north, Math.max(1, height), this.localPosition);
+    const stage = this.stagedCity ? CITY_STAGES[this.stagedCity] : null;
+    if (stage) Cartesian3.fromElements(...onStage(stage, east, north, Math.max(1, height)), this.localPosition);
+    else Cartesian3.fromElements(east, north, Math.max(1, height), this.localPosition);
     return Matrix4.multiplyByPoint(this.localToWorld, this.localPosition, this.worldPosition);
   }
 
@@ -313,7 +310,7 @@ export class FireworksOverlay {
   };
 
   /** The bursts light up streets, walls and water: one light, in the middle of those still glowing. */
-  private glow(stage: { east: number; north: number }, seconds: number): void {
+  private glow(stage: CityStage, seconds: number): void {
     const at = this.glowAt, color = this.glowColor;
     Cartesian3.fromElements(0, 0, 0, at);
     Cartesian3.fromElements(0, 0, 0, color);
@@ -327,8 +324,7 @@ export class FireworksOverlay {
       color.x += r * power; color.y += g * power; color.z += b * power;
     });
     if (total > 0.01) {
-      Cartesian3.multiplyByScalar(at, CITY_SHOW_SCALE / total, at);
-      at.x += stage.east; at.y += stage.north;
+      Cartesian3.fromElements(...onStage(stage, at.x / total, at.y / total, at.z / total), at);
     } else Cartesian3.fromElements(0, 0, 0, color);
     this.cityContext.lightUp(at, color);
   }

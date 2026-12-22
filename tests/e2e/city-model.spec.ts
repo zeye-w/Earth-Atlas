@@ -36,3 +36,26 @@ test("a city whose data cannot be loaded says so", async ({ page }) => {
   await group.getByRole("button", { name: /伦敦/ }).click();
   await expect(page.locator(".city-bar").getByRole("alert")).toBeVisible({ timeout: 60_000 });
 });
+
+test("fireworks play in the city model at night, and the city stays open afterwards", async ({ page }) => {
+  test.setTimeout(300_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await mockNetwork(page);
+  await page.goto("/");
+  await waitForGlobe(page);
+  await page.locator("#layer-tab-button-play").click();
+  const group = page.locator("details.layer-group", { has: page.locator("summary", { hasText: "EXPERIENCES" }) });
+  await group.locator(":scope > summary").click();
+  await group.getByRole("button", { name: "巴黎", exact: true }).click();
+  await group.getByRole("button", { name: "开始烟花表演" }).click();
+  const bar = page.locator(".city-bar");
+  await expect(bar).toContainText("正在加载");
+  // Out of the way while it plays, back when it is over.
+  await expect(bar).toHaveCount(0, { timeout: 150_000 });
+  await group.getByRole("button", { name: "停止烟花表演" }).click();
+  await expect(bar.getByRole("radio", { name: "夜晚光照" })).toBeChecked();
+  await bar.getByRole("button", { name: /离开城市/ }).click();
+  await expect(bar).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

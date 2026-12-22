@@ -137,6 +137,8 @@ export const FACADE_GLSL = `${HAZE_GLSL}
           : (seed < 0.25 ? vec4(0.03, 0.97, 0.34, 0.82) : vec4(0.27, 0.73, 0.26, 0.80));
         bool plain = pearl || distance(tint, vec3(0.561, 0.506, 0.451)) < 0.01;
         if (pearl) glow += vec3(sphere ? 0.75 : 0.18) * mix(0.18, 1.0, pow(max(0.0, dot(facing, -view)), 1.5)) * night;
+        // Monuments and the Eiffel Tower stand in warm floodlight.
+        else if (plain) glow += vec3(0.85, 0.47, 0.17) * mix(0.45, 1.0, max(0.0, dot(facing, -view))) * untint * 0.55 * night;
         float window = plain ? 0.0 : cityBand(q.x, opening.x, opening.y, w.x) * cityBand(q.y, opening.z, opening.w, w.y);
         vec2 pane = floor(q);
         float near = 1.0 - smoothstep(0.35, 1.0, max(w.x, w.y));
