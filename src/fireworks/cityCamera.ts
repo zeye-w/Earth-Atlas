@@ -132,6 +132,8 @@ export class CityCamera {
     });
   }
 
+  roofAt(east: number, north: number): number { return this.roofs?.(east, north) ?? 0; }
+
   /** Roof heights to stay above, once known. */
   setRoofs(roofs: (x: number, y: number) => number): void {
     this.roofs = roofs;
@@ -174,14 +176,25 @@ export class CityCamera {
     const lift = Math.max(0, (this.roofs?.(free.x, free.y) ?? 0) + ROOF_CLEARANCE_M - free.z);
     this.lift += (lift - this.lift) * (1 - Math.exp(-7 * seconds));
     if (Math.abs(lift - this.lift) < 0.3) this.lift = lift; else settled = false;
-    const { position, direction, up } = orbitPose(liftOrbit(this.now, this.lift));
+    this.apply(liftOrbit(this.now, this.lift));
+    if (!settled) this.raf = requestAnimationFrame(this.step);
+  };
+
+  /** Straight to a view, for a camera steered from outside; the visitor's own handling goes on from there. */
+  show(orbit: CityOrbit): void {
+    this.goal = { ...orbit };
+    this.now = { ...orbit };
+    this.apply(orbit);
+  }
+
+  private apply(orbit: CityOrbit): void {
+    const { position, direction, up } = orbitPose(orbit);
     this.viewer.camera.setView({
       destination: Matrix4.multiplyByPoint(this.frame, position, new Cartesian3()),
       orientation: { direction: Matrix4.multiplyByPointAsVector(this.frame, direction, new Cartesian3()), up: Matrix4.multiplyByPointAsVector(this.frame, up, new Cartesian3()) },
     });
     this.viewer.scene.requestRender();
-    if (!settled) this.raf = requestAnimationFrame(this.step);
-  };
+  }
 
   private metresPerPixel(): number {
     const fovy = (this.viewer.camera.frustum as unknown as { fovy?: number }).fovy ?? 0.6;

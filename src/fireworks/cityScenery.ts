@@ -88,7 +88,7 @@ export function detailWindow(east: number, north: number, distance: number): Pla
 
 export interface SceneryOptions {
   /** Ground plan's address, and how much to make of it. */
-  url: string; trees: number; textureSize: number; detailSize: number; reach: number;
+  url: string | null; trees: number; textureSize: number; detailSize: number; reach: number;
   /** The ground is drawn (roof heights: roofLookup in cityPlan.ts), or cannot be (null): it then stays plain. */
   onGround: (roofs: { levels: Uint8Array; half: number } | null) => void;
 }
@@ -118,7 +118,7 @@ export class CityScenery {
     this.options = options;
     this.ground = new Material({ translucent: false, fabric: {
       type: "TerraScopeCityGround",
-      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, night: 0, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3() },
+      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, wild: 0, night: 0, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3() },
       source: `${HAZE_GLSL}${BURST_GLSL}
       float groundHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float groundNoise(vec2 p) {
@@ -144,6 +144,9 @@ export class CityScenery {
         float grain = groundHash(floor(metres / 1.5));
         color *= 1.0 + (grain - 0.5) * 0.07 * (1.0 - smoothstep(300.0, 1500.0, far));
         float water = inside * smoothstep(0.10, 0.17, color.b - color.r);
+        // Open country is patchy; roads, concrete (grey) and water are not.
+        float bare = wild * (1.0 - water) * smoothstep(0.03, 0.10, max(color.r, color.g) - color.b);
+        color *= 1.0 + bare * ((groundNoise(metres / 38.0) - 0.5) * 0.20 + (groundNoise(metres / 310.0) - 0.5) * 0.26 + (groundNoise(metres / 9.0) - 0.5) * 0.10 * (1.0 - smoothstep(400.0, 2500.0, far)));
         vec3 toEye = normalize(materialInput.positionToEyeEC);
         float glance = pow(1.0 - clamp(dot(toEye, materialInput.normalEC), 0.0, 1.0), 4.0);
         color = mix(color, cityHaze(night), water * (0.12 + 0.6 * glance));
@@ -247,6 +250,7 @@ export class CityScenery {
       } else {
         this.ground.uniforms.plan = this.texture(reply.ground);
         this.ground.uniforms.half = reply.half;
+        if (reply.base) { this.ground.uniforms.base = Color.fromCssColorString(reply.base); this.ground.uniforms.wild = 1; }
         this.ground.uniforms.drawn = 1;
         this.drawn = true;
         if (reply.trees.length) this.add(treeGeometry(reply.trees), treeMaterial, ShadowMode.ENABLED);
@@ -257,7 +261,7 @@ export class CityScenery {
       }
       this.viewer.scene.requestRender();
     };
-    this.send({ type: "plan", url: new URL(url, location.href).href, size: textureSize, trees, reach });
+    this.send({ type: "plan", url: url && new URL(url, location.href).href, size: textureSize, trees, reach });
   }
 
   /** Ground and sky are drawn last, only where nothing stands in front of them. */

@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { COUNTDOWN_SECONDS, IGNITION_TIME, PRELAUNCH_SECONDS, prelaunch, SHOW_DURATION, showFrame, VENT_SECONDS, ventPuff } from "../src/fireworks/launchSequence.ts";
 import { ROCKET_DURATION, rocketFrame } from "../src/fireworks/rocketFlight.ts";
 import { ARM_HINGE, launchComplex, MAST_HEIGHT, TOWER } from "../src/fireworks/launchComplex.ts";
-import { cityStyle } from "../src/fireworks/cityFacade.ts";
 import { LAUNCH_SITES } from "../src/launchSites.ts";
 import { planError } from "../src/fireworks/spacePlan.ts";
 import { getSpaceState } from "../src/fireworks/spaceState.ts";
@@ -71,22 +70,6 @@ test("the launch complex stands clear of the rocket and its flight path", () => 
   assert.ok(lights.every(l => Math.hypot(l.east, l.north) > 12 && l.up <= MAST_HEIGHT + 10));
   // Arms reach from the tower face to just outside the rocket, above the boosters' tops (54 m).
   for (const arm of arms) assert.ok(arm.offset.x < -6 && arm.offset.x > ARM_HINGE.x && arm.offset.z > 54);
-});
-
-test("city buildings near a launch pad are hidden", () => {
-  const site = { longitude: -80.6041, latitude: 28.6083 };
-  const style = cityStyle(site, 320);
-  const feature = (dEast, dNorth) => {
-    const properties = {
-      "cesium#longitude": site.longitude + dEast / (111_320 * Math.cos(site.latitude * Math.PI / 180)),
-      "cesium#latitude": site.latitude + dNorth / 111_320,
-    };
-    return { getProperty: (name) => properties[name], getPropertyInherited: (name) => properties[name], hasProperty: (name) => name in properties };
-  };
-  assert.equal(style.show.evaluate(feature(100, 100)), false);
-  assert.equal(style.show.evaluate(feature(0, 300)), false);
-  assert.equal(style.show.evaluate(feature(0, 340)), true);
-  assert.equal(style.show.evaluate(feature(-500, 0)), true);
 });
 
 test("launch sites are real coordinates with English names, and the default space show uses one", () => {

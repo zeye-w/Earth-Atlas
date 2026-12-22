@@ -614,3 +614,6 @@ html[lang="en"] .layer-group summary small { white-space:normal; }
   .globe-panel:has(.timebar) .city-bar { --city-bar-bottom:auto; top:76px; }
   .app-shell:has(.sidebar:not(.is-collapsed), .details-panel:not(.is-collapsed)) .city-bar { opacity:0; visibility:hidden; }
 }
+/* The clouds a rocket climbs through (src/fireworks/skyVeil.ts). */
+.sky-veil { position:absolute; inset:0; pointer-events:none; opacity:0; background:radial-gradient(120% 90% at 50% 35%, #f3f6f9, #cfd8e2 70%, #b9c5d2); }
+.sky-veil.dark { background:radial-gradient(120% 90% at 50% 60%, #3a3f4f, #1a1f2c 65%, #10141e); }
