@@ -204,6 +204,7 @@ export class CityScenery {
       else if (reply.type === "buildings") {
         this.buildings = this.viewer.scene.primitives.add(new CityBuildings(reply.chunks, this.frame)) as CityBuildings;
         this.buildings.show = this.visible;
+        this.behind();
       } else if (reply.type === "light") {
         this.ground.uniforms.light = this.texture(reply.light);
       } else {
@@ -212,12 +213,18 @@ export class CityScenery {
         this.ground.uniforms.drawn = 1;
         this.drawn = true;
         if (reply.trees.length) this.add(treeGeometry(reply.trees), treeMaterial, ShadowMode.ENABLED);
+        this.behind();
         this.send({ type: "light", shadow: this.shadow ?? null });
         onGround({ levels: reply.roofs, half: reply.half });
       }
       this.viewer.scene.requestRender();
     };
     this.send({ type: "plan", url: new URL(url, location.href).href, size: textureSize, trees, reach });
+  }
+
+  /** Ground and sky are drawn last, only where nothing stands in front of them. */
+  private behind(): void {
+    for (const primitive of this.primitives.slice(0, 2)) this.viewer.scene.primitives.raiseToTop(primitive);
   }
 
   private send(request: PlanRequest): void { this.worker?.postMessage(request); }
