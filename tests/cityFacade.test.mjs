@@ -32,6 +32,11 @@ test("every building is opaque and light enough to tint, whatever is missing", (
   }
 });
 
+test("a tower is plain, as the shader recognises it", () => {
+  const { red, green, blue } = tint({ building: "tower", "cesium#estimatedHeight": 330, "cesium#color": "#ff0000" });
+  assert.ok(Math.hypot(red - 0.561, green - 0.506, blue - 0.451) < 0.005);
+});
+
 test("neighbours differ in tint", () => {
   const seen = new Set();
   for (let elementId = 100; elementId < 120; elementId++) seen.add(tint({ elementId, "cesium#estimatedHeight": 12 }).toCssHexString());

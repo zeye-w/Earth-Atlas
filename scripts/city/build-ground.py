@@ -126,7 +126,8 @@ def build(name, lat0, lon0):
             # The 3D buildings are OpenStreetMap's: others would cast shadows from nowhere.
             if tags.get("is_underground") or not areal(shape) or not from_osm(tags):
                 continue
-            height = tags.get("height") or (tags.get("num_floors") or 0) * 3.3 or 8.0
+            # Its parts cast the shadow of such a building: the Eiffel Tower is no block.
+            height = 3.0 if tags.get("has_parts") else tags.get("height") or (tags.get("num_floors") or 0) * 3.3 or 8.0
             for p in polygons(shape, 20):
                 c = p.centroid
                 if math.hypot(c.x, c.y) <= HALF - 100 and height > 2.5 and (r := rings(Polygon(p.exterior), 0.8)) and len(r[0]) >= 6:

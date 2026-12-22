@@ -1,7 +1,8 @@
 /**
  * The ground of the 3D city: a plan drawn from OpenStreetMap roads, water and
  * green areas (public/data/cities/, built by scripts/city/build-ground.py),
- * instead of an aerial photograph.
+ * instead of an aerial photograph. The drawing runs in a worker
+ * (cityPlanWorker.ts): tens of thousands of outlines take a while.
  */
 export interface CityPlan {
   /** Half the plan's side, metres. */
@@ -20,20 +21,6 @@ export interface CityPlan {
   buildings: [number, number[]][];
 }
 
-const cache = new Map<string, Promise<CityPlan>>();
-export function loadCityPlan(id: string): Promise<CityPlan> {
-  let plan = cache.get(id);
-  if (!plan) {
-    plan = fetch(`/data/cities/${id}.json`).then((response) => {
-      if (!response.ok) throw new Error("City plan HTTP " + response.status);
-      return response.json() as Promise<CityPlan>;
-    }).then(checkPlan);
-    plan.catch(() => cache.delete(id));
-    cache.set(id, plan);
-  }
-  return plan;
-}
-
 export function checkPlan(plan: CityPlan): CityPlan {
   if (!(plan?.half > 0) || !(plan.unit > 0) || ![plan.water, plan.wooded, plan.grass, plan.roads, plan.rails, plan.buildings].every(Array.isArray)) throw new Error("Unexpected city plan");
   return plan;
@@ -50,22 +37,21 @@ export function unpackLine(packed: readonly number[], unit: number): number[] {
 const WIDTHS = [12, 13, 11, 9, 7, 4.5];
 export const roadWidth = (kind: number, lanes: number): number => lanes > 0 && kind < 5 ? Math.max(WIDTHS[kind] * 0.7, lanes * 3.4) : WIDTHS[kind] ?? 6;
 
-type Canvas2D = CanvasRenderingContext2D;
+type Canvas2D = OffscreenCanvasRenderingContext2D;
 function trace(context: Canvas2D, points: readonly number[], close: boolean) {
   context.moveTo(points[0], points[1]);
   for (let i = 2; i < points.length; i += 2) context.lineTo(points[i], points[i + 1]);
   if (close) context.closePath();
 }
 
-/** A square canvas whose drawing units are metres from the site, north up. */
-function planCanvas(plan: CityPlan, size: number, background: string): [HTMLCanvasElement, Canvas2D] {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = size;
+/** A square canvas whose drawing units are metres from the site; its first row is the southernmost, as textures are stored. */
+function planCanvas(plan: CityPlan, size: number, background: string): [OffscreenCanvas, Canvas2D] {
+  const canvas = new OffscreenCanvas(size, size);
   const context = canvas.getContext("2d")!;
   context.fillStyle = background;
   context.fillRect(0, 0, size, size);
   const scale = size / (2 * plan.half);
-  context.setTransform(scale, 0, 0, -scale, size / 2, size / 2);
+  context.setTransform(scale, 0, 0, scale, size / 2, size / 2);
   context.lineCap = "round";
   context.lineJoin = "round";
   return [canvas, context];
@@ -96,7 +82,7 @@ function strokeRoads(context: Canvas2D, plan: CityPlan, kinds: readonly number[]
 export const GROUND_COLOR = "#cbc7bd";
 
 /** Streets, water and green in plain colours. */
-export function drawPlan(plan: CityPlan, size: number): HTMLCanvasElement {
+export function drawPlan(plan: CityPlan, size: number): OffscreenCanvas {
   const [canvas, context] = planCanvas(plan, size, GROUND_COLOR);
   fillAreas(context, plan.grass, plan.unit, "#a5b586");
   fillAreas(context, plan.wooded, plan.unit, "#8ea473");
@@ -116,7 +102,7 @@ export function drawPlan(plan: CityPlan, size: number): HTMLCanvasElement {
  * shadows (`shadow`: metres east and north per metre of height; null for
  * none); green, the dimmer ground at their feet; blue, street lighting.
  */
-export function drawLight(plan: CityPlan, size: number, shadow: readonly [number, number] | null): HTMLCanvasElement {
+export function drawLight(plan: CityPlan, size: number, shadow: readonly [number, number] | null): OffscreenCanvas {
   const [canvas, context] = planCanvas(plan, size, "#000");
   context.globalCompositeOperation = "lighter";
   strokeRoads(context, plan, [4, 3, 2, 1, 0], "rgb(0,0,26)", (kind, lanes) => roadWidth(kind, lanes) * 3.2);
@@ -125,9 +111,8 @@ export function drawLight(plan: CityPlan, size: number, shadow: readonly [number
   const outlines = plan.buildings.map(([, outline]) => unpackLine(outline, plan.unit));
   for (const [width, level] of [[16, 45], [7, 70]]) {
     context.strokeStyle = `rgb(0,${level},0)`; context.lineWidth = width;
-    context.beginPath();
-    for (const outline of outlines) trace(context, outline, true);
-    context.stroke();
+    // One path each: a single path of them all takes minutes to stroke.
+    for (const outline of outlines) { context.beginPath(); trace(context, outline, true); context.stroke(); }
   }
   if (shadow) {
     context.fillStyle = "rgb(255,0,0)";
@@ -150,24 +135,29 @@ export function drawLight(plan: CityPlan, size: number, shadow: readonly [number
   return canvas;
 }
 
-/** Roof height (metres) at a point, a few metres around each building included: where the camera must not go. */
-export function roofHeights(plan: CityPlan): (x: number, y: number) => number {
-  const size = 1024, STEP_M = 2.5, scale = size / (2 * plan.half);
-  const [, context] = planCanvas(plan, size, "#000");
+const ROOF_GRID = 1024, ROOF_STEP_M = 2.5;
+/** Roof heights on a grid over the plan, a few metres around each building included: where the camera must not go. */
+export function roofLevels(plan: CityPlan): Uint8Array {
+  const [, context] = planCanvas(plan, ROOF_GRID, "#000");
   context.lineWidth = 16;
   // Lower first, so that the tallest wins where margins overlap.
   for (const [height, outline] of [...plan.buildings].sort((a, b) => a[0] - b[0])) {
-    context.fillStyle = context.strokeStyle = `rgb(${Math.min(255, Math.ceil(height / STEP_M))},0,0)`;
+    context.fillStyle = context.strokeStyle = `rgb(${Math.min(255, Math.ceil(height / ROOF_STEP_M))},0,0)`;
     context.beginPath();
     trace(context, unpackLine(outline, plan.unit), true);
     context.fill();
     context.stroke();
   }
-  const pixels = context.getImageData(0, 0, size, size).data, levels = new Uint8Array(size * size);
-  for (let i = 0; i < levels.length; i++) levels[i] = pixels[i * 4];
+  const pixels = context.getImageData(0, 0, ROOF_GRID, ROOF_GRID).data;
+  return Uint8Array.from({ length: ROOF_GRID * ROOF_GRID }, (_, i) => pixels[i * 4]);
+}
+
+/** Roof height (metres) at a point (metres east and north); 0 outside the plan. */
+export function roofLookup(levels: Uint8Array, half: number): (x: number, y: number) => number {
+  const cell = 2 * half / ROOF_GRID;
   return (x, y) => {
-    const column = Math.floor((x + plan.half) * scale), row = Math.floor((plan.half - y) * scale);
-    return column >= 0 && row >= 0 && column < size && row < size ? levels[row * size + column] * STEP_M : 0;
+    const column = Math.floor((x + half) / cell), row = Math.floor((y + half) / cell);
+    return column >= 0 && row >= 0 && column < ROOF_GRID && row < ROOF_GRID ? levels[row * ROOF_GRID + column] * ROOF_STEP_M : 0;
   };
 }
 
@@ -191,13 +181,11 @@ export function plantTrees(plan: CityPlan, limit: number, reach: number): Tree[]
   fillAreas(context, plan.wooded, plan.unit, "#0f0");
   fillAreas(context, plan.water, plan.unit, "#f00");
   context.fillStyle = "#f00";
-  context.beginPath();
-  for (const [, outline] of plan.buildings) trace(context, unpackLine(outline, plan.unit), true);
-  context.fill();
+  for (const [, outline] of plan.buildings) { context.beginPath(); trace(context, unpackLine(outline, plan.unit), true); context.fill(); }
   strokeRoads(context, plan, [5, 4, 3, 2, 1, 0], "#f00", roadWidth);
   const mask = context.getImageData(0, 0, size, size).data;
   const at = (x: number, y: number, channel: number) => {
-    const column = Math.floor((x + plan.half) * scale), row = Math.floor((plan.half - y) * scale);
+    const column = Math.floor((x + plan.half) * scale), row = Math.floor((y + plan.half) * scale);
     return column >= 0 && row >= 0 && column < size && row < size ? mask[(row * size + column) * 4 + channel] : channel === 0 ? 255 : 0;
   };
   const random = randomFrom(plan.buildings.length + plan.roads.length * 7919);

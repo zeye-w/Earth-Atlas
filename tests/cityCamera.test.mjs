@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Cartesian3 } from "cesium";
 import { CITY_START, followOrbit, liftOrbit, limitOrbit, orbitPose, orbitSettled, panOrbit } from "../src/fireworks/cityCamera.ts";
-import { checkPlan, plantTrees, roadWidth, unpackLine } from "../src/fireworks/cityPlan.ts";
+import { checkPlan, roadWidth, roofLookup, unpackLine } from "../src/fireworks/cityPlan.ts";
 
 const near = (a, b, epsilon = 1e-6) => assert.ok(Math.abs(a - b) < epsilon, `${a} ~ ${b}`);
 
@@ -43,7 +43,10 @@ test("city plans unpack to metres and reject anything else", () => {
   assert.deepEqual(unpackLine([10, -4, 2, 2, -12, 0], 0.5), [5, -2, 6, -1, 0, -1]);
   assert.throws(() => checkPlan({ half: 3300, unit: 0.5, roads: [] }));
   assert.ok(roadWidth(1, 6) > roadWidth(1, 0) && roadWidth(5, 8) === roadWidth(5, 0));
-  assert.equal(typeof plantTrees, "function");
+  const levels = new Uint8Array(1024 * 1024); levels[1024 * 1023 + 512] = 40;
+  const roof = roofLookup(levels, 3300);
+  assert.equal(roof(3, 3297), 100, "the first row is the southernmost");
+  assert.equal(roof(3, -3297), 0); assert.equal(roof(9000, 0), 0);
 });
 
 test("rising over a roof keeps looking at the same point", () => {

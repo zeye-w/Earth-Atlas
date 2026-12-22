@@ -8,7 +8,7 @@ import { currentRenderQuality } from "../performance.ts";
 import { setCityFocus } from "../layerPause.ts";
 import { CityCamera } from "./cityCamera.ts";
 import { cityShader, cityStyle } from "./cityFacade.ts";
-import { loadCityPlan, roofHeights } from "./cityPlan.ts";
+import { roofLookup } from "./cityPlan.ts";
 import { CityScenery } from "./cityScenery.ts";
 
 /** Slow connections: stop saying "loading" after this, whatever is still streaming. */
@@ -225,7 +225,7 @@ export class CityContext {
     const camera = this.camera = new CityCamera(this.viewer, frame, radius * CAMERA_REACH);
     let tileset: Cesium3DTileset | null = null;
     const started = performance.now();
-    let loads = 0, failures = 0, frames = 0;
+    let loads = 0, failures = 0, frames = 0, grounded = false;
     this.removers.push(subscribeCityStatus(() => { if (active()) this.viewer.scene.requestRender(); }));
     const toSite = Matrix4.inverseTransformation(frame, new Matrix4());
     const origin = Matrix4.getTranslation(frame, new Cartesian3()), eyeOrigin = new Cartesian3();
@@ -255,17 +255,19 @@ export class CityContext {
       this.shader.setUniform("u_haze", near ? 1 : 0);
       this.shader.setUniform("u_siteEye", Matrix4.multiplyByPoint(this.viewer.camera.viewMatrix, origin, eyeOrigin));
       // Ready once the buildings in view are there; on a slow line, say so after a while whatever still streams.
-      if (status !== "loading" || !holding || !this.scenery) return;
-      frames = tileset.tilesLoaded ? frames + 1 : 0;
+      if (status !== "loading" || !holding) return;
+      frames = tileset.tilesLoaded && grounded ? frames + 1 : 0;
       if (frames > 2 || performance.now() - started > SETTLE_MS) publish(loads === 0 && failures > 0 ? "failed" : "ready");
       else scene.requestRender();
     });
-    const plan = loadCityPlan(site.id).catch((error: unknown) => { console.warn("City ground plan unavailable; plain ground.", String(error)); return null; });
-    void plan.then((ground) => {
-      if (!active()) return;
-      this.scenery = new CityScenery(this.viewer, frame, ground, { trees: eco ? 4_000 : 12_000, textureSize: eco && window.innerWidth < 760 ? 2048 : 4096, reach: radius });
-      if (ground) camera.setRoofs(roofHeights(ground));
-      this.viewer.scene.requestRender();
+    this.scenery = new CityScenery(this.viewer, frame, {
+      url: `/data/cities/${site.id}.json`, trees: eco ? 6_000 : 14_000, textureSize: window.innerWidth < 760 ? 2048 : 4096, reach: radius,
+      onGround: (roofs) => {
+        if (!active()) return;
+        grounded = true;
+        if (roofs) camera.setRoofs(roofLookup(roofs.levels, roofs.half));
+        this.viewer.scene.requestRender();
+      },
     });
     try {
       const loaded = await this.loadBuildings(site, accessToken!, active);

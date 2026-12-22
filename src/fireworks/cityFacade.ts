@@ -21,6 +21,9 @@ function showCondition(site: Site, clearRadius: number, radius: number): string 
 const GLASS = ["#b4c8d8", "#a3bccb", "#c2ced6", "#9fb4c6"];
 const MASONRY = ["#ead9c0", "#d3a48d", "#f2ebdf", "#ddd5c8", "#dfc4a4", "#f7f3ea"];
 
+/** Towers and monuments: plain, without windows. The shader knows them by this very tint. */
+const PLAIN = "#8f8173";
+
 const pick = (tints: string[], when: string): [string, string][] =>
   tints.map((tint, i) => [i < tints.length - 1 ? `${when} && \${pick} % ${tints.length} === ${i}` : when, `color('${tint}')`]);
 
@@ -39,6 +42,7 @@ export function cityStyle(site: Site, clearRadius = 0, radius = 0): Cesium3DTile
     },
     color: {
       conditions: [
+        [kind(["tower", "monument", "obelisk"]), `color('${PLAIN}')`],
         ["Boolean(${feature['cesium#color']})", "mix(color(${feature['cesium#color']}), color('#ffffff'), 0.35)"],
         ...pick(MASONRY, kind(["apartments", "residential", "house", "terrace", "church", "cathedral", "school"])),
         ...pick(GLASS, "(${height} >= 60 || ${height} >= 25 && " + kind(["office", "commercial", "hotel"]) + ")"),
@@ -123,8 +127,8 @@ export function cityShader(up: Cartesian3): CustomShader {
       float height = dot(eye - u_siteEye, upEye);
 
       float sun = max(0.0, dot(facing, normalize(czm_viewRotation * u_sun)));
-      vec3 daylight = vec3(0.98, 0.90, 0.78) * sun + mix(vec3(0.19, 0.19, 0.19), vec3(0.34, 0.40, 0.48), 0.5 + 0.5 * n.z);
-      vec3 light = mix(daylight, vec3(0.020, 0.025, 0.040), u_night);
+      vec3 daylight = vec3(1.10, 1.01, 0.87) * sun + mix(vec3(0.22, 0.22, 0.22), vec3(0.37, 0.43, 0.51), 0.5 + 0.5 * n.z);
+      vec3 light = mix(daylight, vec3(0.026, 0.032, 0.052), u_night);
       // Streets are darker than rooftops: less sky reaches the foot of a wall.
       light *= mix(0.55, 1.0, smoothstep(-2.0, 22.0, height));
       vec3 surface;
@@ -158,7 +162,8 @@ export function cityShader(up: Cartesian3): CustomShader {
         vec4 opening = curtain
           ? (seed < 0.35 ? vec4(0.0, 1.0, 0.24, 0.97) : seed < 0.55 ? vec4(0.24, 0.93, 0.0, 1.0) : vec4(0.07, 0.93, 0.10, 0.96))
           : (seed < 0.25 ? vec4(0.03, 0.97, 0.34, 0.82) : vec4(0.27, 0.73, 0.26, 0.80));
-        float window = cityBand(q.x, opening.x, opening.y, w.x) * cityBand(q.y, opening.z, opening.w, w.y);
+        bool plain = distance(tint, vec3(0.561, 0.506, 0.451)) < 0.01;
+        float window = plain ? 0.0 : cityBand(q.x, opening.x, opening.y, w.x) * cityBand(q.y, opening.z, opening.w, w.y);
         vec2 pane = floor(q);
         float near = 1.0 - smoothstep(0.35, 1.0, max(w.x, w.y));
         float random = cityHash(pane + 17.0 * number);
@@ -177,7 +182,7 @@ export function cityShader(up: Cartesian3): CustomShader {
 
         // Shop fronts: wide panes under a plain band, on the lowest storey.
         float shop = smoothstep(0.0, 0.3, height + 0.5) * (1.0 - smoothstep(4.0, 4.3, height));
-        if (shop > 0.0) {
+        if (shop > 0.0 && !plain) {
           float bay = along / 4.4, wb = max(fwidth(bay), 1e-4), rise = height, wr = max(fwidth(rise), 1e-4);
           float front = cityBand(bay, 0.05, 0.95, wb) * clamp((rise - 0.4) / wr, 0.0, 1.0) * clamp((3.3 - rise) / wr, 0.0, 1.0);
           window = mix(window, front, shop);
@@ -204,7 +209,7 @@ export function cityShader(up: Cartesian3): CustomShader {
         float lit = mix(0.35 * share, step(1.0 - share, lot) * mix(0.8, 0.6 + 0.4 * random, near), apart);
         lit = mix(lit, step(0.45, random), shop);
         vec3 lamp = curtain ? vec3(1.0, 0.86, 0.66) : mix(vec3(1.0, 0.66, 0.34), vec3(1.0, 0.82, 0.58), random);
-        glow += lamp * untint * window * lit * mix(0.62, 0.35 + 0.45 * fract(q.y), near) * u_night;
+        glow += lamp * untint * window * lit * mix(1.15, 0.40 + 0.55 * fract(q.y), near) * u_night;
       }
 
       vec3 color = surface * light + glow;

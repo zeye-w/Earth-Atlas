@@ -4,7 +4,8 @@ import {
 } from "cesium";
 // @ts-expect-error -- exported by Cesium, not in its type definitions (see src/stars/cesiumRenderer.ts)
 import { Sampler as CesiumSampler, Texture as CesiumTexture } from "cesium";
-import { drawLight, drawPlan, GROUND_COLOR, plantTrees, type CityPlan, type Tree } from "./cityPlan.ts";
+import { GROUND_COLOR, type Tree } from "./cityPlan.ts";
+import type { PlanReply, PlanRequest } from "./cityPlanWorker.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const Texture = CesiumTexture as new (options: Record<string, unknown>) => { generateMipmap(): void; destroy(): void; isDestroyed(): boolean };
@@ -81,31 +82,40 @@ function skyGeometry(): Geometry {
   return geometry(positions, normals, st, new Uint16Array(indices));
 }
 
-export interface SceneryOptions { trees: number; textureSize: number; reach: number }
+export interface SceneryOptions {
+  /** Ground plan's address, and how much to make of it. */
+  url: string; trees: number; textureSize: number; reach: number;
+  /** The ground is drawn (roof heights: roofLookup in cityPlan.ts), or cannot be (null): it then stays plain. */
+  onGround: (roofs: { levels: Uint8Array; half: number } | null) => void;
+}
 
 /** The city's own ground, trees and sky; the globe is hidden while they show. */
 export class CityScenery {
   private readonly viewer: Viewer;
-  private readonly plan: CityPlan | null;
-  private readonly size: number;
+  private readonly frame: Matrix4;
+  private readonly options: SceneryOptions;
+  private worker: Worker | null = null;
+  private drawn = false;
+  private visible = false;
   private readonly primitives: Primitive[] = [];
   private readonly ground: Material;
   private readonly materials: Material[];
-  private shadow = "";
+  private shadow: readonly [number, number] | null | undefined;
 
-  /** Without a plan (it failed to load) the ground is plain. */
-  constructor(viewer: Viewer, frame: Matrix4, plan: CityPlan | null, options: SceneryOptions) {
+  /** Plain ground and the sky at once; streets, water and trees when the worker has drawn them. */
+  constructor(viewer: Viewer, frame: Matrix4, options: SceneryOptions) {
     this.viewer = viewer;
-    this.plan = plan;
-    this.size = options.textureSize;
+    this.frame = frame;
+    this.options = options;
     this.ground = new Material({ translucent: false, fabric: {
       type: "TerraScopeCityGround",
-      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), span: SHEET_M / (plan?.half ?? SHEET_M), drawn: 0, night: 0 },
+      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, night: 0 },
       source: `${HAZE_GLSL}
       float groundHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       czm_material czm_getMaterial(czm_materialInput materialInput) {
         czm_material m = czm_getDefaultMaterial(materialInput);
-        vec2 at = (materialInput.st - 0.5) * 2.0 * span;
+        vec2 metres = (materialInput.st - 0.5) * 2.0 * ${SHEET_M.toFixed(1)};
+        vec2 at = metres / half;
         vec2 uv = at * 0.5 + 0.5;
         float far = length(materialInput.positionToEyeEC);
         // The plan's square edge melts into the plain ground around it.
@@ -113,7 +123,7 @@ export class CityScenery {
         vec3 color = mix(base.rgb, texture(plan, uv).rgb, inside);
         vec3 lit = texture(light, uv).rgb * inside;
         // A little grain close by, so large areas are not flat paint.
-        float grain = groundHash(floor(at * ${((plan?.half ?? 1) / 1.5).toFixed(1)}));
+        float grain = groundHash(floor(metres / 1.5));
         color *= 1.0 + (grain - 0.5) * 0.07 * (1.0 - smoothstep(300.0, 1500.0, far));
         float water = inside * smoothstep(0.10, 0.17, color.b - color.r);
         vec3 toEye = normalize(materialInput.positionToEyeEC);
@@ -164,42 +174,67 @@ export class CityScenery {
     } });
     this.materials = [this.ground, trees, sky];
 
-    const add = (shape: Geometry, material: Material, shadows: ShadowMode, options: Record<string, unknown> = {}) => {
-      const primitive = new Primitive({
-        geometryInstances: new GeometryInstance({ geometry: shape }), modelMatrix: frame, asynchronous: false, allowPicking: false, shadows, show: false,
-        appearance: new MaterialAppearance({ material, flat: true, translucent: false, closed: false, materialSupport: MaterialAppearance.MaterialSupport.TEXTURED,
-          renderState: { depthTest: { enabled: true }, depthMask: true, cull: { enabled: false }, ...options } }),
-      });
-      this.primitives.push(viewer.scene.primitives.add(primitive));
-    };
     const s = SHEET_M;
-    add(geometry(new Float64Array([-s, -s, 0, s, -s, 0, s, s, 0, -s, s, 0]), new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), new Uint16Array([0, 1, 2, 0, 2, 3])),
+    this.add(geometry(new Float64Array([-s, -s, 0, s, -s, 0, s, s, 0, -s, s, 0]), new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), new Uint16Array([0, 1, 2, 0, 2, 3])),
       this.ground, ShadowMode.RECEIVE_ONLY);
-    add(skyGeometry(), sky, ShadowMode.DISABLED);
-    if (plan) {
-      const grove = plantTrees(plan, options.trees, options.reach);
-      if (grove.length) add(treeGeometry(grove), trees, ShadowMode.ENABLED);
-      this.ground.uniforms.plan = this.texture(drawPlan(plan, this.size));
-      this.ground.uniforms.drawn = 1;
-    }
-    this.setShadow(null, true);
+    this.add(skyGeometry(), sky, ShadowMode.DISABLED);
+    this.load(trees);
   }
 
-  private texture(canvas: HTMLCanvasElement) {
-    const texture = new Texture({ context: (this.viewer.scene as any).context, source: canvas,
+  private add(shape: Geometry, material: Material, shadows: ShadowMode): void {
+    this.primitives.push(this.viewer.scene.primitives.add(new Primitive({
+      geometryInstances: new GeometryInstance({ geometry: shape }), modelMatrix: this.frame, asynchronous: false, allowPicking: false, shadows, show: this.visible,
+      appearance: new MaterialAppearance({ material, flat: true, translucent: false, closed: false, materialSupport: MaterialAppearance.MaterialSupport.TEXTURED,
+        renderState: { depthTest: { enabled: true }, depthMask: true, cull: { enabled: false } } }),
+    })));
+  }
+
+  private load(treeMaterial: Material): void {
+    const { url, textureSize, trees, reach, onGround } = this.options;
+    const failed = (message: string) => {
+      if (this.drawn) return;
+      console.warn("City ground plan unavailable; plain ground.", message);
+      onGround(null);
+    };
+    // Reports after the constructor has returned.
+    if (typeof OffscreenCanvas === "undefined") { queueMicrotask(() => failed("this browser cannot draw in the background")); return; }
+    const worker = this.worker = new Worker(new URL("./cityPlanWorker.ts", import.meta.url), { type: "module" });
+    worker.onerror = (event) => failed(event.message);
+    worker.onmessage = (event: MessageEvent<PlanReply>) => {
+      const reply = event.data;
+      if (this.viewer.isDestroyed()) return;
+      if (reply.type === "error") failed(reply.message);
+      else if (reply.type === "light") {
+        this.ground.uniforms.light = this.texture(reply.light);
+      } else {
+        this.ground.uniforms.plan = this.texture(reply.ground);
+        this.ground.uniforms.half = reply.half;
+        this.ground.uniforms.drawn = 1;
+        this.drawn = true;
+        if (reply.trees.length) this.add(treeGeometry(reply.trees), treeMaterial, ShadowMode.ENABLED);
+        this.send({ type: "light", shadow: this.shadow ?? null });
+        onGround({ levels: reply.roofs, half: reply.half });
+      }
+      this.viewer.scene.requestRender();
+    };
+    this.send({ type: "plan", url: new URL(url, location.href).href, size: textureSize, trees, reach });
+  }
+
+  private send(request: PlanRequest): void { this.worker?.postMessage(request); }
+
+  private texture(image: ImageBitmap) {
+    const texture = new Texture({ context: (this.viewer.scene as any).context, source: image, flipY: false,
       sampler: new Sampler({ minificationFilter: TextureMinificationFilter.LINEAR_MIPMAP_LINEAR, magnificationFilter: TextureMagnificationFilter.LINEAR, maximumAnisotropy: 8 }) });
     texture.generateMipmap();
-    // The picture is on the graphics card now; let go of its memory (some browsers keep it for long).
-    canvas.width = canvas.height = 0;
+    image.close();
     return texture;
   }
 
   /** The buildings' painted shadows: metres east and north per metre of height, or null for none. */
-  setShadow(shadow: readonly [number, number] | null, force = false): void {
-    const key = shadow ? shadow.map((value) => value.toFixed(1)).join() : "";
-    if (!this.plan || (key === this.shadow && !force)) return;
-    this.shadow = key;
-    this.ground.uniforms.light = this.texture(drawLight(this.plan, this.size, shadow));
+  setShadow(shadow: readonly [number, number] | null): void {
+    if (this.shadow !== undefined && String(shadow) === String(this.shadow)) return;
+    this.shadow = shadow;
+    if (this.drawn) this.send({ type: "light", shadow });
   }
 
   setNight(night: number): void {
@@ -207,10 +242,13 @@ export class CityScenery {
   }
 
   setVisible(visible: boolean): void {
+    this.visible = visible;
     for (const primitive of this.primitives) primitive.show = visible;
   }
 
   dispose(): void {
+    this.worker?.terminate();
+    this.worker = null;
     if (this.viewer.isDestroyed()) return;
     for (const primitive of this.primitives.splice(0)) this.viewer.scene.primitives.remove(primitive);
     // A primitive leaves its material, and so the plan's textures, to its owner.
