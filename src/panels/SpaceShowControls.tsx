@@ -1,22 +1,14 @@
 import { t } from "../i18n";
 import { useSyncExternalStore } from "react";
-import { MapPin, Rocket, RotateCcw, Sparkles, Square } from "lucide-react";
+import { Rocket, RotateCcw, Sparkles, Square } from "lucide-react";
 import { Segmented } from "../ui/controls";
 import { addSpaceSite, getSpaceState, subscribeSpace, updateSpace } from "../fireworks/spaceState";
-import { planDuration, planError, siteKey, type SpaceSite } from "../fireworks/spacePlan";
-import type { FireworkSite } from "../fireworks/FireworksOverlay";
+import { planDuration, planError, siteKey } from "../fireworks/spacePlan";
+import { SHOW_CITIES } from "../fireworks/cityStages";
 import { LAUNCH_SITES } from "../launchSites";
 
-const PRESETS: Omit<SpaceSite, "kind">[] = [
-  { label: "北京", longitude: 116.4074, latitude: 39.9042 },
-  { label: "上海", longitude: 121.4737, latitude: 31.2304 },
-  { label: "东京", longitude: 139.6503, latitude: 35.6762 },
-  { label: "首尔", longitude: 126.978, latitude: 37.5665 },
-  { label: "香港", longitude: 114.1694, latitude: 22.3193 },
-  { label: "巴黎", longitude: 2.3522, latitude: 48.8566 },
-];
-interface Props { site: FireworkSite; picking: boolean; running: boolean; ready: boolean; onTogglePick: () => void; onLaunch: () => void; onStop: () => void }
-export function SpaceShowControls({ site, picking, running, ready, onTogglePick, onLaunch, onStop }: Props) {
+interface Props { running: boolean; ready: boolean; onLaunch: () => void; onStop: () => void }
+export function SpaceShowControls({ running, ready, onLaunch, onStop }: Props) {
   const state = useSyncExternalStore(subscribeSpace, getSpaceState, getSpaceState);
   const invalid = planError(state.sites);
   const duration = planDuration(state.sites.length, state.relay);
@@ -27,7 +19,7 @@ export function SpaceShowControls({ site, picking, running, ready, onTogglePick,
     <fieldset className="space-sites" disabled={running}>
       <legend>{t("表演地点（{0}/6）", state.sites.length)}</legend>
       <div className="fireworks-cities space-presets">
-        {PRESETS.map(preset => <button key={preset.label} type="button" disabled={state.sites.some(s => siteKey(s) === siteKey(preset)) || state.sites.length >= 6}
+        {SHOW_CITIES.map(({ city: _, ...preset }) => <button key={preset.label} type="button" disabled={state.sites.some(s => siteKey(s) === siteKey(preset)) || state.sites.length >= 6}
           onClick={() => addSpaceSite({ ...preset, kind: "fireworks" })}>{t(preset.label)}</button>)}
       </div>
       <select className="space-pad-select" aria-label={t("加入发射场（火箭）")} value="" disabled={state.sites.length >= 6}
@@ -39,8 +31,6 @@ export function SpaceShowControls({ site, picking, running, ready, onTogglePick,
         {LAUNCH_SITES.map(pad => <option key={pad.id} value={pad.id} disabled={state.sites.some(s => siteKey(s) === siteKey(pad))}>{t(pad.label)} · {pad.pad}</option>)}
       </select>
       <p className="fireworks-note">{t("城市放烟花，火箭只从真实发射场升空。选择同一区域，地点间距不超过 4000 km；更换区域可先移除现有地点。")}</p>
-      <button type="button" className={"fireworks-pick" + (picking ? " active" : "")} onClick={onTogglePick} disabled={!ready} aria-pressed={picking}><MapPin size={13} aria-hidden="true" />{t(picking ? "点击地球选点（Esc 取消）" : "在地球上选取地点")}</button>
-      <button type="button" className="fireworks-pick" disabled={picking || state.sites.length >= 6} onClick={() => addSpaceSite({ ...site, kind: "fireworks" })}>{t("加入当前选点：{0}", t(site.label))}</button>
       <ul className="space-site-list">
         {state.sites.map((s, index) => <li key={siteKey(s)}>
           <span className="space-site-name">{t(s.label)}<small>{t(state.relay ? `接力 +${index * 3} 秒` : "同步开始")}</small></span>
@@ -61,7 +51,7 @@ export function SpaceShowControls({ site, picking, running, ready, onTogglePick,
     <p className="fireworks-site" role="status">{t(phase)}</p>
     <p className="fireworks-note">{t("{0}个地点 ·{1}·{2}/{3}秒 · 背面表演会被地球遮挡", state.sites.length, t(state.relay ? "接力" : "同步"), Math.floor(state.elapsed), duration)}</p>
     <div className="fireworks-actions">
-      <button type="button" className="fireworks-launch" disabled={!ready || picking || Boolean(invalid)} onClick={onLaunch}><Sparkles size={14} aria-hidden="true" />{t(running ? "重新播放太空表演" : "开始太空表演")}</button>
+      <button type="button" className="fireworks-launch" disabled={!ready || Boolean(invalid)} onClick={onLaunch}><Sparkles size={14} aria-hidden="true" />{t(running ? "重新播放太空表演" : "开始太空表演")}</button>
       <button type="button" className="fireworks-stop" disabled={!running} aria-label={t("停止太空表演")} onClick={onStop}><Square size={13} aria-hidden="true" />{t("停止")}</button>
     </div>
     <p className="fireworks-note">{t("放大或贴近地平线可能使部分地点移出画面；可调小倍率、旋转方位或恢复视角。本模式不加载城市建筑或高清航拍。")}</p>

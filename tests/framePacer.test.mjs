@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FramePacer, MotionScale } from "../src/fireworks/framePacer.ts";
-import { cityRenderSettings } from "../src/performance.ts";
+import { cityRenderSettings, setCityMotionScale } from "../src/performance.ts";
 
 const feed = (motion, ms, held, frames = 12) => { for (let i = 0; i < frames; i++) motion.add(ms, held); return motion.scale; };
 
@@ -21,7 +21,8 @@ test("no frame starts while two wait, resize and render wait together, and all i
   const gl = { SYNC_STATUS: 1, SIGNALED: 2, SYNC_GPU_COMMANDS_COMPLETE: 3, fenceSync: () => ({}), getSyncParameter: () => finished ? 2 : 0, deleteSync: () => { deleted++; }, flush() {} };
   class Widget { resize() { calls.push("resize"); } render() { calls.push("render"); listeners.forEach((listener) => listener()); } }
   const cesiumWidget = new Widget();
-  const viewer = { cesiumWidget, resolutionScale: 1, isDestroyed: () => false,
+  const canvas = { style: { imageRendering: "pixelated" } };
+  const viewer = { cesiumWidget, canvas, resolutionScale: 1, isDestroyed: () => false,
     scene: { context: { _gl: gl }, requestRender() {}, postRender: { addEventListener: (listener) => { listeners.push(listener); return () => listeners.splice(listeners.indexOf(listener), 1); } } } };
   globalThis.window ??= globalThis;
   const pacer = new FramePacer(viewer), loop = () => { cesiumWidget.resize(); cesiumWidget.render(); };
@@ -30,7 +31,20 @@ test("no frame starts while two wait, resize and render wait together, and all i
   finished = true;
   loop();
   assert.equal(calls.length, 6); assert.equal(deleted, 2);
+  assert.equal(canvas.style.imageRendering, "auto");
   pacer.dispose();
+  assert.equal(canvas.style.imageRendering, "pixelated");
   assert.deepEqual(Object.keys(cesiumWidget), []); assert.equal(listeners.length, 0); assert.equal(deleted, 3);
   assert.equal(cityRenderSettings("balanced", 1).resolutionScale, 1);
+});
+
+test("standing still, the city is drawn finer than the screen, within a budget", () => {
+  setCityMotionScale(null);
+  assert.equal(cityRenderSettings("balanced", 1.25, 2048 * 983).resolutionScale, 1.5625);
+  const eco = cityRenderSettings("eco", 1.25, 2048 * 983).resolutionScale;
+  assert.ok(eco > 1.5 && eco ** 2 * 2048 * 983 <= 5e6 + 1);
+  assert.ok(cityRenderSettings("high", 2, 3840 * 2160).resolutionScale >= 1, "never below the usual one");
+  setCityMotionScale(0.6);
+  assert.equal(cityRenderSettings("eco", 1.25, 2048 * 983).resolutionScale, 0.6);
+  setCityMotionScale(1);
 });

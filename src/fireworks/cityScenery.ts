@@ -6,7 +6,7 @@ import {
 import { Sampler as CesiumSampler, Texture as CesiumTexture } from "cesium";
 import { CityBuildings } from "./cityBuildings.ts";
 import { BURST_GLSL, HAZE_GLSL } from "./cityFacade.ts";
-import { GROUND_COLOR, type Tree } from "./cityPlan.ts";
+import { GROUND_COLOR, type PlanWindow, type Tree } from "./cityPlan.ts";
 import type { PlanReply, PlanRequest } from "./cityPlanWorker.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -78,9 +78,17 @@ function skyGeometry(): Geometry {
   return geometry(positions, normals, st, new Uint16Array(indices));
 }
 
+/** The view has rested this long before finer ground is drawn for it. */
+const REFINE_AFTER_MS = 250;
+
+/** The piece of ground to draw finer: about what fills the lower half of the picture, in three steps of size. */
+export function detailWindow(east: number, north: number, distance: number): PlanWindow {
+  return { x: Math.round(east), y: Math.round(north), half: distance < 700 ? 350 : distance < 1_500 ? 700 : 1_400 };
+}
+
 export interface SceneryOptions {
   /** Ground plan's address, and how much to make of it. */
-  url: string; trees: number; textureSize: number; reach: number;
+  url: string; trees: number; textureSize: number; detailSize: number; reach: number;
   /** The ground is drawn (roof heights: roofLookup in cityPlan.ts), or cannot be (null): it then stays plain. */
   onGround: (roofs: { levels: Uint8Array; half: number } | null) => void;
 }
@@ -97,6 +105,10 @@ export class CityScenery {
   private readonly primitives: Primitive[] = [];
   private readonly ground: Material;
   private readonly materials: Material[];
+  private wanted: PlanWindow | null = null;
+  private fine: PlanWindow | null = null;
+  private asked = false;
+  private refineTimer: ReturnType<typeof setTimeout> | undefined;
   private shadow: readonly [number, number] | null | undefined;
 
   /** Plain ground and the sky at once; streets, water and trees when the worker has drawn them. */
@@ -106,7 +118,7 @@ export class CityScenery {
     this.options = options;
     this.ground = new Material({ translucent: false, fabric: {
       type: "TerraScopeCityGround",
-      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, night: 0, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3() },
+      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, night: 0, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3() },
       source: `${HAZE_GLSL}${BURST_GLSL}
       float groundHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float groundNoise(vec2 p) {
@@ -122,8 +134,12 @@ export class CityScenery {
         float far = length(materialInput.positionToEyeEC);
         // The plan's square edge melts into the plain ground around it.
         float inside = drawn * (1.0 - smoothstep(0.80, 0.98, length(at)));
-        vec3 color = mix(base.rgb, texture(plan, uv).rgb, inside);
-        vec3 lit = texture(light, uv).rgb * inside;
+        // A finer piece of the same drawing lies around the point looked at.
+        vec2 near = (metres - finePlace.xy) / finePlace.z;
+        float close = fineDrawn * (1.0 - smoothstep(0.90, 0.98, max(abs(near.x), abs(near.y))));
+        vec2 fineUv = near * 0.5 + 0.5;
+        vec3 color = mix(base.rgb, mix(texture(plan, uv).rgb, texture(fine, fineUv).rgb, close), inside);
+        vec3 lit = mix(texture(light, uv).rgb, texture(fineLight, fineUv).rgb, close) * inside;
         // A little grain close by, so large areas are not flat paint.
         float grain = groundHash(floor(metres / 1.5));
         color *= 1.0 + (grain - 0.5) * 0.07 * (1.0 - smoothstep(300.0, 1500.0, far));
@@ -220,6 +236,14 @@ export class CityScenery {
         this.behind();
       } else if (reply.type === "light") {
         this.ground.uniforms.light = this.texture(reply.light);
+      } else if (reply.type === "detail") {
+        const { x, y, half } = reply.window;
+        this.ground.uniforms.fine = this.texture(reply.ground);
+        this.ground.uniforms.fineLight = this.texture(reply.light);
+        this.ground.uniforms.finePlace = new Cartesian3(x, y, half);
+        this.ground.uniforms.fineDrawn = 1;
+        this.asked = false;
+        this.refine();
       } else {
         this.ground.uniforms.plan = this.texture(reply.ground);
         this.ground.uniforms.half = reply.half;
@@ -228,6 +252,7 @@ export class CityScenery {
         if (reply.trees.length) this.add(treeGeometry(reply.trees), treeMaterial, ShadowMode.ENABLED);
         this.behind();
         this.send({ type: "light", shadow: this.shadow ?? null });
+        this.refine();
         onGround({ levels: reply.roofs, half: reply.half });
       }
       this.viewer.scene.requestRender();
@@ -254,7 +279,28 @@ export class CityScenery {
   setShadow(shadow: readonly [number, number] | null): void {
     if (this.shadow !== undefined && String(shadow) === String(this.shadow)) return;
     this.shadow = shadow;
-    if (this.drawn) this.send({ type: "light", shadow });
+    if (!this.drawn) return;
+    this.send({ type: "light", shadow });
+    this.fine = null;
+    this.refine();
+  }
+
+  /** The point looked at (metres east and north) and how far away it is: the ground there is drawn finer once the view rests. */
+  setFocus(east: number, north: number, distance: number): void {
+    const window = detailWindow(east, north, distance);
+    if (this.wanted && window.half === this.wanted.half && Math.hypot(window.x - this.wanted.x, window.y - this.wanted.y) < 1) return;
+    this.wanted = window;
+    globalThis.clearTimeout(this.refineTimer);
+    this.refineTimer = globalThis.setTimeout(() => this.refine(), REFINE_AFTER_MS);
+  }
+
+  private refine(): void {
+    const { wanted, fine } = this;
+    if (!this.drawn || this.asked || !wanted || !this.worker) return;
+    if (fine && fine.half === wanted.half && Math.hypot(fine.x - wanted.x, fine.y - wanted.y) < 0.3 * fine.half) return;
+    this.fine = wanted;
+    this.asked = true;
+    this.send({ type: "detail", window: wanted, size: this.options.detailSize, shadow: this.shadow ?? null });
   }
 
   /** All buildings are drawn. */
@@ -282,6 +328,7 @@ export class CityScenery {
   }
 
   dispose(): void {
+    globalThis.clearTimeout(this.refineTimer);
     this.worker?.terminate();
     this.worker = null;
     if (this.viewer.isDestroyed()) return;

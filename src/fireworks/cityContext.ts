@@ -220,7 +220,7 @@ export class CityContext {
     this.pacer = new FramePacer(this.viewer);
     let grounded = false;
     const scenery = this.scenery = new CityScenery(this.viewer, frame, {
-      url: planUrl(site.id), trees: small ? 5_000 : 14_000, textureSize: small ? 2048 : 4096, reach: CITY_RADIUS_M,
+      url: planUrl(site.id), trees: small ? 5_000 : 14_000, textureSize: small ? 2048 : 4096, detailSize: small ? 1536 : 3072, reach: CITY_RADIUS_M,
       onGround: (roofs) => {
         if (!active()) return;
         grounded = true;
@@ -249,6 +249,7 @@ export class CityContext {
         const cast = currentRenderQuality() === "high";
         this.useShadows(cast && night < 1);
         scenery.setSun(sun, night);
+        scenery.setFocus(camera.view.east, camera.view.north, camera.view.distance);
         scenery.setShadow(cast || night === 1 ? null : shadowReach(local));
       } else this.useShadows(false);
       if (status === "loading" && holding && grounded && scenery.complete) publish("ready");

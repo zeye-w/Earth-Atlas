@@ -5,8 +5,8 @@ import { cityRenderSettings, currentRenderQuality, setCityMotionScale } from "..
 const MAX_WAITING = 2;
 /** A frame that never reports back (a lost context) stops counting after this. */
 const GIVE_UP_MS = 1_500;
-/** No new picture for this long: the city stands still. */
-const STILL_MS = 500;
+/** No new picture for this long (or four frames, if that is longer than the first): the city stands still. */
+const STILL_MIN_MS = 220, STILL_MS = 500;
 const TARGET_FRAME_MS = 20, SLOW_FRAME_MS = 25, VERY_SLOW_FRAME_MS = 40, SAMPLE = 12;
 const LOWEST_SCALE = 0.55;
 
@@ -39,7 +39,8 @@ export class MotionScale {
  * refresh; when the card needs longer than that, frames queue up for over a
  * second and the picture then freezes while they drain. Here a frame waits
  * until the card has nearly caught up, and while the city moves it is drawn at
- * the resolution the card can keep up with; standing still, at the full one.
+ * the resolution the card can keep up with; standing still, finer than the
+ * screen's own.
  */
 export class FramePacer {
   /** Loading is over: frame times now say what the card can do. */
@@ -54,11 +55,14 @@ export class FramePacer {
   private last = 0;
   private quick = 0;
   private stillTimer = 0;
-  private applied = 1;
-  private enlarging: string | null = null;
+  private applied: number | null = 1;
+  private readonly rendering: string;
 
   constructor(viewer: Viewer) {
     this.viewer = viewer;
+    // Cesium has the browser enlarge the picture in hard squares; here it is resized smoothly.
+    this.rendering = viewer.canvas.style.imageRendering;
+    viewer.canvas.style.imageRendering = "auto";
     const gl = (viewer.scene as unknown as { context?: { _gl?: WebGL2RenderingContext } }).context?._gl;
     this.gl = typeof gl?.fenceSync === "function" ? gl : null;
     const widget = viewer.cesiumWidget, { resize, render } = widget;
@@ -90,7 +94,7 @@ export class FramePacer {
     const sync = gl?.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (gl && sync) { this.waiting.push({ sync, since: now }); gl.flush(); }
     window.clearTimeout(this.stillTimer);
-    this.stillTimer = window.setTimeout(() => { this.quick = 0; this.motion.reset(); this.apply(1); }, STILL_MS);
+    this.stillTimer = window.setTimeout(() => { this.quick = 0; this.motion.reset(); if (this.measuring) this.apply(null); }, Math.min(STILL_MS, Math.max(STILL_MIN_MS, gap * 4)));
     // One picture now and then (the Sun moving on) is not movement.
     this.quick = gap < STILL_MS ? this.quick + 1 : 0;
     const held = this.held;
@@ -100,13 +104,10 @@ export class FramePacer {
     this.apply(this.motion.scale);
   }
 
-  private apply(scale: number): void {
+  /** `scale` as in setCityMotionScale. */
+  private apply(scale: number | null): void {
     if (scale === this.applied || this.viewer.isDestroyed()) return;
     this.applied = scale;
-    // Cesium has the browser enlarge the picture in hard squares; in movement it should be smooth.
-    const { style } = this.viewer.canvas;
-    if (scale < 1) { this.enlarging ??= style.imageRendering; style.imageRendering = "auto"; }
-    else if (this.enlarging !== null) { style.imageRendering = this.enlarging; this.enlarging = null; }
     setCityMotionScale(scale);
     this.viewer.resolutionScale = cityRenderSettings(currentRenderQuality(), window.devicePixelRatio).resolutionScale;
     this.viewer.scene.requestRender();
@@ -117,6 +118,7 @@ export class FramePacer {
     setCityMotionScale(1);
     if (this.viewer.isDestroyed()) return;
     this.apply(1);
+    this.viewer.canvas.style.imageRendering = this.rendering;
     this.removeListener();
     for (const { sync } of this.waiting.splice(0)) this.gl?.deleteSync(sync);
   }

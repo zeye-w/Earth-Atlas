@@ -51,8 +51,22 @@ function trace(context: Canvas2D, points: readonly number[], close: boolean) {
   if (close) context.closePath();
 }
 
+/** A square part of the plan: its middle (metres east and north) and half its side. */
+export interface PlanWindow { x: number; y: number; half: number }
+
+/** Whether a line or outline, or anything within `margin` metres of it, shows in the window. */
+export function inWindow(points: readonly number[], window: PlanWindow, margin: number): boolean {
+  let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+  for (let i = 0; i < points.length; i += 2) {
+    west = Math.min(west, points[i]); east = Math.max(east, points[i]);
+    south = Math.min(south, points[i + 1]); north = Math.max(north, points[i + 1]);
+  }
+  const reach = window.half + margin;
+  return west < window.x + reach && east > window.x - reach && south < window.y + reach && north > window.y - reach;
+}
+
 /** A square canvas whose drawing units are metres from the site; its first row is the southernmost, as textures are stored. */
-function planCanvas(plan: CityPlan, size: number, background: string): [OffscreenCanvas, Canvas2D] {
+function planCanvas(window: PlanWindow, size: number, background: string): [OffscreenCanvas, Canvas2D] {
   const canvas = new OffscreenCanvas(size, size);
   const context = canvas.getContext("2d", {
     // Drawn by the processor: on the graphics card so many outlines would hold up the whole page.
@@ -60,30 +74,34 @@ function planCanvas(plan: CityPlan, size: number, background: string): [Offscree
   })!;
   context.fillStyle = background;
   context.fillRect(0, 0, size, size);
-  const scale = size / (2 * plan.half);
-  context.setTransform(scale, 0, 0, scale, size / 2, size / 2);
+  const scale = size / (2 * window.half);
+  context.setTransform(scale, 0, 0, scale, size / 2 - window.x * scale, size / 2 - window.y * scale);
   context.lineCap = "round";
   context.lineJoin = "round";
   return [canvas, context];
 }
 
-function fillAreas(context: Canvas2D, areas: readonly number[][][], unit: number, style: string) {
+function fillAreas(context: Canvas2D, areas: readonly number[][][], unit: number, style: string, window: PlanWindow) {
   context.fillStyle = style;
   for (const rings of areas) {
+    const lines = rings.map((ring) => unpackLine(ring, unit));
+    if (!inWindow(lines[0], window, 0)) continue;
     context.beginPath();
-    for (const ring of rings) trace(context, unpackLine(ring, unit), true);
+    for (const line of lines) trace(context, line, true);
     context.fill("evenodd");
   }
 }
 
-function strokeRoads(context: Canvas2D, plan: CityPlan, kinds: readonly number[], style: string, width: (kind: number, lanes: number) => number, dash: number[] = []) {
+function strokeRoads(context: Canvas2D, plan: CityPlan, kinds: readonly number[], style: string, window: PlanWindow, width: (kind: number, lanes: number) => number, dash: number[] = []) {
   context.strokeStyle = style;
   context.setLineDash(dash);
   for (const [kind, lanes, line] of plan.roads) {
     if (!kinds.includes(kind)) continue;
+    const points = unpackLine(line, plan.unit);
     context.lineWidth = width(kind, lanes);
+    if (!inWindow(points, window, context.lineWidth)) continue;
     context.beginPath();
-    trace(context, unpackLine(line, plan.unit), false);
+    trace(context, points, false);
     context.stroke();
   }
   context.setLineDash([]);
@@ -91,19 +109,27 @@ function strokeRoads(context: Canvas2D, plan: CityPlan, kinds: readonly number[]
 
 export const GROUND_COLOR = "#cbc7bd";
 
-/** Streets, water and green in plain colours. */
-export function drawPlan(plan: CityPlan, size: number): OffscreenCanvas {
-  const [canvas, context] = planCanvas(plan, size, GROUND_COLOR);
-  fillAreas(context, plan.grass, plan.unit, "#a5b586");
-  fillAreas(context, plan.wooded, plan.unit, "#8ea473");
-  fillAreas(context, plan.water, plan.unit, "#5f8aa3");
+const wholePlan = (plan: CityPlan): PlanWindow => ({ x: 0, y: 0, half: plan.half });
+
+/** Streets, water and green in plain colours; of a small window, with finer road markings. */
+export function drawPlan(plan: CityPlan, size: number, window = wholePlan(plan)): OffscreenCanvas {
+  const [canvas, context] = planCanvas(window, size, GROUND_COLOR), fine = 2 * window.half / size < 1;
+  fillAreas(context, plan.grass, plan.unit, "#a5b586", window);
+  fillAreas(context, plan.wooded, plan.unit, "#8ea473", window);
+  fillAreas(context, plan.water, plan.unit, "#5f8aa3", window);
   context.strokeStyle = "#a59d92"; context.lineWidth = 4;
-  for (const rail of plan.rails) { context.beginPath(); trace(context, unpackLine(rail, plan.unit), false); context.stroke(); }
+  for (const rail of plan.rails) {
+    const points = unpackLine(rail, plan.unit);
+    if (!inWindow(points, window, 4)) continue;
+    context.beginPath(); trace(context, points, false); context.stroke();
+  }
   // Pavements first, all of them, so that crossings stay open.
-  strokeRoads(context, plan, [5], "#bcb8ae", roadWidth);
-  strokeRoads(context, plan, [4, 3, 2, 1, 0], "#dedad1", (kind, lanes) => roadWidth(kind, lanes) + 5);
-  for (const kind of [4, 3, 2, 1, 0]) strokeRoads(context, plan, [kind], ["#74787d", "#7a7e82", "#7f8387", "#868a8d", "#8e9194"][kind], roadWidth);
-  strokeRoads(context, plan, [0, 1, 2], "rgba(255,255,255,.55)", () => 0.7, [6, 9]);
+  strokeRoads(context, plan, [5], "#bcb8ae", window, roadWidth);
+  // A kerb, then the pavement inside it.
+  if (fine) strokeRoads(context, plan, [4, 3, 2, 1, 0], "#c2beb4", window, (kind, lanes) => roadWidth(kind, lanes) + 5.8);
+  strokeRoads(context, plan, [4, 3, 2, 1, 0], "#dedad1", window, (kind, lanes) => roadWidth(kind, lanes) + 5);
+  for (const kind of [4, 3, 2, 1, 0]) strokeRoads(context, plan, [kind], ["#74787d", "#7a7e82", "#7f8387", "#868a8d", "#8e9194"][kind], window, roadWidth);
+  strokeRoads(context, plan, [0, 1, 2], fine ? "rgba(255,255,255,.8)" : "rgba(255,255,255,.55)", window, () => fine ? 0.35 : 0.7, [6, 9]);
   return canvas;
 }
 
@@ -112,23 +138,24 @@ export function drawPlan(plan: CityPlan, size: number): OffscreenCanvas {
  * shadows (`shadow`: metres east and north per metre of height; null for
  * none); green, the dimmer ground at their feet; blue, street lighting.
  */
-export function drawLight(plan: CityPlan, size: number, shadow: readonly [number, number] | null): OffscreenCanvas {
-  const [canvas, context] = planCanvas(plan, size, "#000");
+export function drawLight(plan: CityPlan, size: number, shadow: readonly [number, number] | null, window = wholePlan(plan)): OffscreenCanvas {
+  const [canvas, context] = planCanvas(window, size, "#000");
   context.globalCompositeOperation = "lighter";
-  strokeRoads(context, plan, [4, 3, 2, 1, 0], "rgb(0,0,26)", (kind, lanes) => roadWidth(kind, lanes) * 3.2);
-  strokeRoads(context, plan, [4, 3], "rgb(0,0,60)", roadWidth);
-  strokeRoads(context, plan, [2, 1, 0], "rgb(0,0,125)", roadWidth);
+  strokeRoads(context, plan, [4, 3, 2, 1, 0], "rgb(0,0,26)", window, (kind, lanes) => roadWidth(kind, lanes) * 3.2);
+  strokeRoads(context, plan, [4, 3], "rgb(0,0,60)", window, roadWidth);
+  strokeRoads(context, plan, [2, 1, 0], "rgb(0,0,125)", window, roadWidth);
   const outlines = plan.buildings.map((building) => unpackLine(building[5][0], plan.unit));
   for (const [width, level] of [[16, 45], [7, 70]]) {
     context.strokeStyle = `rgb(0,${level},0)`; context.lineWidth = width;
     // One path each: a single path of them all takes minutes to stroke.
-    outlines.forEach((outline, index) => { if (plan.buildings[index][1] < 6) { context.beginPath(); trace(context, outline, true); context.stroke(); } });
+    outlines.forEach((outline, index) => { if (plan.buildings[index][1] < 6 && inWindow(outline, window, 16)) { context.beginPath(); trace(context, outline, true); context.stroke(); } });
   }
   if (shadow) {
     context.fillStyle = "rgb(255,0,0)";
     outlines.forEach((ground, index) => {
       // From where the underside's shadow falls to where the top's does.
       const [top, base] = plan.buildings[index], reach = (top - base) * plan.unit, dx = shadow[0] * reach, dy = shadow[1] * reach;
+      if (!inWindow(ground, window, Math.hypot(...shadow) * top * plan.unit)) return;
       const outline = base ? ground.map((value, i) => value + shadow[i % 2] * base * plan.unit) : ground;
       context.beginPath();
       trace(context, outline, true);
@@ -150,7 +177,7 @@ export function drawLight(plan: CityPlan, size: number, shadow: readonly [number
 const ROOF_GRID = 1024, ROOF_STEP_M = 2.5;
 /** Roof heights on a grid over the plan, a few metres around each building included: where the camera must not go. */
 export function roofLevels(plan: CityPlan): Uint8Array {
-  const [, context] = planCanvas(plan, ROOF_GRID, "#000");
+  const [, context] = planCanvas(wholePlan(plan), ROOF_GRID, "#000");
   context.lineWidth = 16;
   // Lower first, so that the tallest wins where margins overlap.
   for (const [top, , , , , rings] of [...plan.buildings].sort((a, b) => a[0] - b[0])) {
@@ -189,12 +216,12 @@ function randomFrom(seed: number): () => number {
 export function plantTrees(plan: CityPlan, limit: number, reach: number): Tree[] {
   const size = 2048, scale = size / (2 * plan.half);
   // Green: where trees may be scattered; red: where none may stand.
-  const [, context] = planCanvas(plan, size, "#000");
-  fillAreas(context, plan.wooded, plan.unit, "#0f0");
-  fillAreas(context, plan.water, plan.unit, "#f00");
+  const [, context] = planCanvas(wholePlan(plan), size, "#000");
+  fillAreas(context, plan.wooded, plan.unit, "#0f0", wholePlan(plan));
+  fillAreas(context, plan.water, plan.unit, "#f00", wholePlan(plan));
   context.fillStyle = "#f00";
   for (const [, base, , , , rings] of plan.buildings) if (base < 6) { context.beginPath(); trace(context, unpackLine(rings[0], plan.unit), true); context.fill(); }
-  strokeRoads(context, plan, [5, 4, 3, 2, 1, 0], "#f00", roadWidth);
+  strokeRoads(context, plan, [5, 4, 3, 2, 1, 0], "#f00", wholePlan(plan), roadWidth);
   const mask = context.getImageData(0, 0, size, size).data;
   const at = (x: number, y: number, channel: number) => {
     const column = Math.floor((x + plan.half) * scale), row = Math.floor((y + plan.half) * scale);
