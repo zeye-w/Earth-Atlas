@@ -109,6 +109,9 @@ function strokeRoads(context: Canvas2D, plan: CityPlan, kinds: readonly number[]
   context.setLineDash([]);
 }
 
+/** No trees this near a launch pad (metres). */
+const PAD_OPEN_M = 480;
+
 export const GROUND_COLOR = "#cbc7bd";
 
 /** Open country for a launch pad without mapped surroundings. */
@@ -250,11 +253,12 @@ export function plantTrees(plan: CityPlan, limit: number, reach: number): Tree[]
     return column >= 0 && row >= 0 && column < size && row < size ? mask[(row * size + column) * 4 + channel] : channel === 0 ? 255 : 0;
   };
   const random = randomFrom(plan.buildings.length + plan.roads.length * 7919);
-  const inside = (x: number, y: number) => Math.hypot(x, y) < reach;
+  // Launch pads stand clear, and roads in open country are not avenues.
+  const inside = (x: number, y: number) => { const away = Math.hypot(x, y); return away < reach && (!plan.ground || away > PAD_OPEN_M); };
   const street: Tree[] = [], park: Tree[] = [];
   const mapped = unpackLine(plan.trees ?? [], plan.unit);
   for (let i = 0; i < mapped.length; i += 2) if (inside(mapped[i], mapped[i + 1])) street.push({ x: mapped[i], y: mapped[i + 1], height: 7 + random() * 6, tone: random() });
-  for (const [kind, lanes, line] of street.length > 1500 ? [] : plan.roads) {
+  for (const [kind, lanes, line] of street.length > 1500 || plan.ground ? [] : plan.roads) {
     if (kind < 1 || kind > 4) continue;
     const points = unpackLine(line, plan.unit), aside = roadWidth(kind, lanes) / 2 + 2.6;
     let next = 6;

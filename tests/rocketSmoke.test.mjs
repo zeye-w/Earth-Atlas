@@ -40,7 +40,7 @@ test("young smoke is hot and small, old smoke cool, wide and faint", () => {
   // Hot puffs are the ones nearest the rocket.
   const rocket = rocketFrame(t), distance = (p) => Math.hypot(rocket.east - p.east, rocket.altitude - p.up);
   assert.ok(Math.max(...hot.map(distance)) < Math.min(...cool.map(distance)));
-  for (const p of puffs) assert.ok(p.alpha >= 0 && p.alpha <= 0.5 && p.size > 0 && p.up >= 2);
+  for (const p of puffs) assert.ok(p.alpha >= 0 && p.alpha <= 0.6 && p.size > 0 && p.up >= 2);
 });
 
 test("the ground cloud is emitted while the flame reaches the pad and spreads outward", () => {

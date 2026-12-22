@@ -283,7 +283,7 @@ export class RocketOverlay {
     billboard.rotation = puff.rotation;
     // By night smoke shows only where the flame lights it.
     // Each puff is a little brighter towards the top of the cloud.
-    const dim = (1 - 0.80 * this.night) * (0.80 + 0.24 * Math.min(1, puff.up / 90) + 0.06 * Math.sin(puff.rotation * 3)), lit = Math.min(1, puff.heat * light);
+    const dim = (1 - 0.80 * this.night) * (0.80 + 0.24 * Math.min(1, puff.up / 90) + 0.06 * Math.sin(puff.rotation * 3)), lit = Math.min(1, puff.heat * light) * (0.55 + 0.45 * this.night);
     billboard.color = this.rgba([SMOKE[0] * dim, SMOKE[1] * dim, SMOKE[2] * dim], lit, puff.alpha * density);
   }
 

@@ -545,7 +545,6 @@ export const ENGLISH: Readonly<Record<string, string>> = {
   "准备发射": "Ready for launch",
   "起飞": "Liftoff",
   "持续爬升": "Climbing",
-  "发射时间": "Time of launch",
   "白天发射": "By day",
   "夜间发射": "By night",
   "白天光照": "Daylight",

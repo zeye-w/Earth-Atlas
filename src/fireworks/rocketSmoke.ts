@@ -66,10 +66,10 @@ export function groundPuff(index: number, count: number, elapsed: number): Puff 
   const age = elapsed - emitted;
   if (age < 0 || age >= GROUND_SECONDS) return null;
   const angle = hash(index, 6) * 2 * Math.PI;
-  const drag = 0.32, speed = 30 + 34 * hash(index, 7);
+  const drag = 0.32, speed = 15 + 36 * hash(index, 7);
   const reach = speed / drag * (1 - Math.exp(-drag * age));
   const wide = 0.8 + 0.4 * hash(index, 8);
-  const size = Math.min(170, (24 + 40 * Math.sqrt(age)) * wide);
+  const size = Math.min(180, (30 + 46 * Math.sqrt(age)) * wide);
   const billow = 34 * (1 - Math.exp(-age / 6)) * (0.6 + 0.8 * hash(index, 9));
   return {
     east: Math.cos(angle) * reach + WIND * age,
