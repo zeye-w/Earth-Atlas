@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Plans for the 3D city view, from Overture Maps (mostly OpenStreetMap; ODbL).
+"""Plans for the 3D city view and the launch sites, from Overture Maps (mostly OpenStreetMap; ODbL).
 
-    pip install overturemaps shapely && python scripts/city/build-ground.py [city ...]
+    pip install overturemaps shapely && python scripts/city/build-ground.py [id ...]
 
-Writes public/data/cities/<id>.json: roads, railways, water, green areas,
+Writes public/data/cities/<id>.json, and public/data/launch-sites/<id>.json for
+the virtual launches: roads, railways, water, green areas,
 mapped trees and buildings within HALF metres of each city's model
 view (the coordinates below mirror src/cityViews.ts). Coordinates are half
 metres east and north of the site, each point after a line's first as a
@@ -20,6 +21,17 @@ SITES = {
     "washington": (38.8895, -77.0353), "london": (51.5138, -0.0837),
     "paris": (48.8584, 2.2945), "tokyo": (35.6812, 139.7671), "new-york": (40.7075, -74.0113),
 }
+# Mirrors src/launchSites.ts, with the colour of bare ground there.
+SAND, DRY, GREEN = "#d2c19c", "#bfb48f", "#a3ad7f"
+LAUNCH_SITES = {
+    "wenchang": (19.6145, 110.951, GREEN), "jiuquan": (40.958, 100.291, SAND), "xichang": (28.2457, 102.0268, GREEN),
+    "taiyuan": (38.8634, 111.6085, DRY), "ksc": (28.6083, -80.6041, GREEN), "ccsfs": (28.5619, -80.5774, GREEN),
+    "vandenberg": (34.6321, -120.6106, DRY), "starbase": (25.9969, -97.1546, DRY), "baikonur": (45.996, 63.5643, SAND),
+    "vostochny": (51.8844, 128.3337, GREEN), "kourou": (5.2617, -52.7867, GREEN), "tanegashima": (30.4009, 130.9749, GREEN),
+    "sriharikota": (13.7199, 80.2304, GREEN), "mahia": (-39.2615, 177.8649, GREEN),
+}
+# The show's own launch complex stands here (src/fireworks/launchComplex.ts): nothing mapped within this many metres.
+PAD_CLEARING = 190
 HALF = 3300
 UNIT = 0.5
 # Buildings with a model of their own (src/fireworks/eiffelTower.ts, orientalPearl.ts): metres east and north, radius,
@@ -32,7 +44,7 @@ LANDMARKS = {
                  ((9, 0, 26, 0), (40, 0, 3, 44), (82, 40, 3, 22), (280, 0, 9, 0), (118, 76, 19, 0), (291, 253, 17, 0),
                   (350, 291, 4, 0), (400, 350, 2, 0), (468, 400, 1, 0))),
 }
-OUT = Path(__file__).resolve().parents[2] / "public" / "data" / "cities"
+OUT = Path(__file__).resolve().parents[2] / "public" / "data"
 FRAME = box(-HALF, -HALF, HALF, HALF)
 
 ROADS = {"motorway": 0, "trunk": 0, "primary": 1, "secondary": 2, "tertiary": 3, "unclassified": 4, "residential": 4,
@@ -215,15 +227,21 @@ def build(name, lat0, lon0):
         "grass": [r for p in polygons(grass, 60) if (r := rings(p, 1))],
         "roads": sorted(roads, key=lambda r: -r[0]), "rails": rails, "trees": flat, "buildings": buildings,
     }
-    OUT.mkdir(parents=True, exist_ok=True)
-    path = OUT / f"{name}.json"
+    launch = name in LAUNCH_SITES
+    path = OUT / ("launch-sites" if launch else "cities") / f"{name}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
     place_landmark(name, data)
+    if launch:
+        data["ground"] = LAUNCH_SITES[name][2]
+        data["buildings"] = buildings = [b for b in buildings if math.hypot(b[5][0][0], b[5][0][1]) * UNIT > PAD_CLEARING]
     path.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
     share = (water.area if water is not None else 0) / FRAME.area
     print(name, {k: len(v) for k, v in data.items() if isinstance(v, list)}, "tall", sum(b[0] * UNIT >= 60 for b in buildings), f"water {share:.0%}", f"{path.stat().st_size // 1024} KB", flush=True)
+    if launch:
+        return  # A pad in the desert has few roads and no neighbours.
     if len(roads) < 200 or len(buildings) < 500 or not 0 <= share < 0.8:
         raise SystemExit(f"{name}: implausible result")
 
 
-for city in sys.argv[1:] or SITES:
-    build(city, *SITES[city])
+for site in sys.argv[1:] or [*SITES, *LAUNCH_SITES]:
+    build(site, *(SITES.get(site) or LAUNCH_SITES[site][:2]))
