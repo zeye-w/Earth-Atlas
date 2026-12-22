@@ -46,6 +46,11 @@ export function useFireworks(viewer: Viewer | null) {
     space.current?.stop();
     return overlay.current?.launch(site, style, getExperience().mode) ?? false;
   }, []);
+  const viewCity = useCallback((site: FireworkSite) => {
+    track("show", "city");
+    space.current?.stop();
+    return overlay.current?.viewCity(site) ?? false;
+  }, []);
   const stop = useCallback(() => { overlay.current?.stop(); space.current?.stop(); }, []);
-  return { running, launch, stop };
+  return { running, launch, viewCity, stop };
 }

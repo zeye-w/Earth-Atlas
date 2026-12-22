@@ -75,7 +75,8 @@ import { useSatellites } from "./layers/useSatellites";
 import { useGeologyMap } from "./layers/useGeologyMap";
 import { useGeologyQuery } from "./layers/useGeologyQuery";
 import { TopBar } from "./panels/TopBar";
-import { TabPane, LayerPanel, type Region } from "./panels/LayerPanel";
+import { TabPane, LayerPanel } from "./panels/LayerPanel";
+import { cityAtCamera, OVERVIEW_HEIGHT_M, type CityView, type Region } from "./cityViews";
 import { savedTab, saveTab, type LayerTab } from "./panels/layerTabs";
 import { EarthViewGroup } from "./panels/EarthViewGroup";
 import { TectonicsGroup } from "./panels/TectonicsGroup";
@@ -143,6 +144,7 @@ function App() {
   const [fireworksSite, setFireworksSite] = useState<FireworkSite>({ label: "北京", latitude: 39.9042, longitude: 116.4074 });
   const [fireworksStyle, setFireworksStyle] = useState<FireworkStyle>("bloom");
   const [fireworksPicking, setFireworksPicking] = useState(false);
+  const [cityView, setCityView] = useState<CityView>("overview");
   const [selectedLaunch, setSelectedLaunch] = useState<Launch | null>(null);
   const [rocketSite, setRocketSite] = useState<FireworkSite | null>(null);
   const [hazardSelection, setHazardSelection] = useState<HazardSelection | null>(null);
@@ -710,10 +712,24 @@ function App() {
     viewer.camera.flyTo({ destination: position, orientation: { direction, up }, duration: 2.2 });
   };
 
-  const flyTo = (region: Region) => {
+  const flyTo = (region: Region, view: CityView = cityView) => {
     takeCamera();
     setTrackedSatelliteId(null);
-    viewer?.camera.flyTo({ destination: Cartesian3.fromDegrees(region.lon, region.lat, 3500000), duration: 1.8 });
+    if (view === "model") {
+      const { lat, lon } = region.model;
+      if (!fireworks.viewCity({ label: region.label, latitude: lat, longitude: lon })) { setToast("地球尚未就绪"); return; }
+      if (isNarrow()) setControlsOpen(false);
+      return;
+    }
+    viewer?.camera.flyTo({ destination: Cartesian3.fromDegrees(region.lon, region.lat, OVERVIEW_HEIGHT_M), duration: 1.8 });
+  };
+  // Switching the view while at a listed city shows that city the other way.
+  const changeCityView = (view: CityView) => {
+    setCityView(view);
+    if (view === cityView || !viewer || viewer.isDestroyed()) return;
+    const { latitude, longitude, height } = viewer.camera.positionCartographic;
+    const region = cityAtCamera({ lat: CesiumMath.toDegrees(latitude), lon: CesiumMath.toDegrees(longitude), height });
+    if (region) flyTo(region, view);
   };
 
   const resetCamera = () => {
@@ -767,7 +783,7 @@ function App() {
       />
 
       <main className="workspace">
-        <LayerPanel open={controlsOpen} onClose={() => setControlsOpen(false)} onFlyTo={flyTo} tab={panelTab} onTab={choosePanelTab} layers={layers} setLayer={setPanelLayer}>
+        <LayerPanel open={controlsOpen} onClose={() => setControlsOpen(false)} onFlyTo={(region) => flyTo(region)} cityView={cityView} onCityView={changeCityView} tab={panelTab} onTab={choosePanelTab} layers={layers} setLayer={setPanelLayer}>
           <TabPane tab="earth" current={panelTab}>
           <EarthViewGroup {...groupProps} clouds={clouds} aurora={aurora.status} geomagnetic={aurora.geomagnetic} live={live} trueColor={trueColor} solarWind={solarWind} onViewMagnetosphere={viewMagnetosphere} />
           <WeatherGroup layers={layers} setLayer={setPanelLayer} weather={weather} />
