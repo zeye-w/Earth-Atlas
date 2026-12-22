@@ -1,13 +1,18 @@
 import {
-  Cartesian3, Cartographic, Cesium3DTileset, Cesium3DTileStyle, CesiumTerrainProvider, CustomShader, DirectionalLight,
-  Ellipsoid, ImageryLayer, IonImageryProvider, IonResource, Math as CesiumMath, Matrix3, Matrix4,
-  Rectangle, Simon1994PlanetaryPositions, Transforms, UniformType, VaryingType,
-  sampleTerrainMostDetailed, type Light, type Viewer,
+  Cartesian3, Cartographic, Cesium3DTileset, CesiumTerrainProvider, DirectionalLight,
+  Ellipsoid, ImageryLayer, IonImageryProvider, IonResource, Matrix3, Matrix4,
+  Rectangle, Simon1994PlanetaryPositions, Transforms,
+  sampleTerrainMostDetailed, type CustomShader, type Light, type Viewer,
 } from "cesium";
 import { RENDER_PROFILES } from "../performance.ts";
+import { cityShader, cityStyle } from "./cityFacade.ts";
 
 /** Slow connections: stop saying "loading" after this, whatever is still streaming. */
 const SETTLE_MS = 45_000;
+
+const ECO_SCREEN_ERROR = 32;
+/** Shadows reach this far from the camera (metres). */
+const SHADOW_DISTANCE_M = 5_000;
 
 interface Site { longitude: number; latitude: number }
 export type CityStatus = "disabled" | "idle" | "loading" | "ready" | "failed";
@@ -59,49 +64,6 @@ export function terrainShift(site: Site, height: number): Matrix4 {
   return Matrix4.fromTranslation(Cartesian3.multiplyByScalar(normal, -height, normal));
 }
 
-function windowsShader(up: Cartesian3): CustomShader {
-  return new CustomShader({
-    uniforms: {
-      u_siteUp: { type: UniformType.VEC3, value: up },
-      u_night: { type: UniformType.FLOAT, value: 0 },
-    },
-    varyings: { v_wall: VaryingType.FLOAT, v_windowPosition: VaryingType.VEC3 },
-    // Tile model axes are not guaranteed to be Z-up. Project model positions
-    // into a basis whose up vector is the site's geodetic normal in model space.
-    vertexShaderText: `void vertexMain(VertexInput vsInput, inout czm_modelVertexOutput vsOutput) {
-      vec3 upMC = normalize((czm_inverseModel * vec4(u_siteUp, 0.0)).xyz);
-      vec3 reference = abs(upMC.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
-      vec3 eastMC = normalize(cross(reference, upMC));
-      vec3 northMC = cross(upMC, eastMC);
-      vec3 p = vsInput.attributes.positionMC;
-      v_windowPosition = vec3(dot(p, eastMC), dot(p, northMC), dot(p, upMC));
-      v_wall = 1.0 - step(0.45, abs(dot(normalize(vsInput.attributes.normalMC), upMC)));
-    }`,
-    fragmentShaderText: `void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
-      vec3 p = v_windowPosition;
-      vec2 cell = fract(vec2(p.x + p.y, p.z) / vec2(2.5, 3.0));
-      float windowMask = step(0.22, cell.x) * step(cell.x, 0.72) * step(0.28, cell.y) * step(cell.y, 0.75);
-      vec2 block = floor(vec2(p.x + p.y, p.z) / vec2(2.5, 3.0));
-      float occupied = step(0.35, fract(sin(dot(block, vec2(12.9898, 78.233))) * 43758.5453));
-      material.diffuse = vec3(0.82);
-      material.emissive += vec3(1.0, 0.58, 0.20) * windowMask * occupied * v_wall * u_night;
-    }`,
-  });
-}
-
-/**
- * Hide OSM buildings within `radius` metres of the site, using each
- * building's own centre (the cesium#latitude/longitude feature properties).
- */
-export function clearingStyle(site: Site, radius: number): Cesium3DTileStyle {
-  // Degrees of latitude and (scaled) longitude are about 111.32 km anywhere.
-  const scale = Math.cos(CesiumMath.toRadians(site.latitude));
-  const degrees = radius / 111_320;
-  return new Cesium3DTileStyle({
-    show: `distance(vec2(\${feature['cesium#longitude']} * ${scale.toFixed(6)}, \${feature['cesium#latitude']}), vec2(${(site.longitude * scale).toFixed(6)}, ${site.latitude.toFixed(6)})) > ${degrees.toFixed(7)}`,
-  });
-}
-
 /** Optional local backdrop. Never changes the viewer's terrain or global ion token. */
 export class CityContext {
   private viewer: Viewer;
@@ -112,6 +74,7 @@ export class CityContext {
   private shader: CustomShader | null = null;
   private removers: Array<() => void> = [];
   private realLight: Light | null = null;
+  private shadowsOn = false;
 
   constructor(viewer: Viewer) {
     this.viewer = viewer;
@@ -153,7 +116,7 @@ export class CityContext {
       return Cesium3DTileset.fromUrl(resource, {
         maximumScreenSpaceError: this.screenError(), cacheBytes: 256 * 1024 * 1024,
         maximumCacheOverflowBytes: 0, preloadFlightDestinations: false,
-        preloadWhenHidden: false, showCreditsOnScreen: true,
+        preloadWhenHidden: false, showCreditsOnScreen: true, enableShowOutline: false,
       });
     };
     const [buildings, imagery, terrain] = await Promise.allSettled([
@@ -168,9 +131,9 @@ export class CityContext {
     try {
       tileset.modelMatrix = terrainShift(site, terrain.status === "fulfilled" ? terrain.value : 0);
       const up = Ellipsoid.WGS84.geodeticSurfaceNormalCartographic(Cartographic.fromDegrees(site.longitude, site.latitude), new Cartesian3());
-      this.shader = windowsShader(up);
+      this.shader = cityShader(up);
       tileset.customShader = this.shader;
-      if (clearRadius > 0) tileset.style = clearingStyle(site, clearRadius);
+      tileset.style = cityStyle(site, clearRadius);
       this.tileset = this.viewer.scene.primitives.add(tileset);
       // Keep the provider's actual ion/Bing attribution, but display it in
       // Cesium's on-screen credit row rather than only the credits popup.
@@ -206,6 +169,7 @@ export class CityContext {
         // Only near the ground: from higher up the globe shows the real day and night.
         const day = dayLight !== null && light === "day" && retainCity(this.viewer.camera.positionCartographic.height, false);
         this.useLight(day ? dayLight : null);
+        if (view) this.useShadows(this.screenError() < ECO_SCREEN_ERROR);
         if (day) { this.shader?.setUniform("u_night", 0); return; }
         const time = this.viewer.clock.currentTime;
         const sun = Simon1994PlanetaryPositions.computeSunPositionInEarthInertialFrame(time);
@@ -240,10 +204,23 @@ export class CityContext {
     }
   }
 
+  /** The buildings' shadows on the ground and each other; not in the power-saving quality. */
+  private useShadows(on: boolean): void {
+    if (on === this.shadowsOn) return;
+    this.shadowsOn = on;
+    const map = this.viewer.scene.shadowMap;
+    map.enabled = on;
+    if (!on) return;
+    map.size = 2048;
+    map.softShadows = true;
+    map.darkness = 0.45;
+    map.maximumDistance = SHADOW_DISTANCE_M;
+  }
+
   private screenError(): number {
     // useRenderQuality applies this stable frame budget from performance.ts;
     // unlike globe SSE it does not change temporarily during camera movement.
-    return this.viewer.targetFrameRate <= RENDER_PROFILES.eco.targetFrameRate ? 32 : 16;
+    return this.viewer.targetFrameRate <= RENDER_PROFILES.eco.targetFrameRate ? ECO_SCREEN_ERROR : 16;
   }
 
   hide(): void {
@@ -251,6 +228,7 @@ export class CityContext {
     this.removers.splice(0).forEach(remove => remove());
     if (!this.viewer.isDestroyed()) {
       this.useLight(null);
+      this.useShadows(false);
       if (this.tileset) this.viewer.scene.primitives.remove(this.tileset);
       if (this.imagery) this.viewer.imageryLayers.remove(this.imagery, true);
       this.viewer.scene.requestRender();

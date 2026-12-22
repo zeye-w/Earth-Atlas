@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { COUNTDOWN_SECONDS, IGNITION_TIME, PRELAUNCH_SECONDS, prelaunch, SHOW_DURATION, showFrame, VENT_SECONDS, ventPuff } from "../src/fireworks/launchSequence.ts";
 import { ROCKET_DURATION, rocketFrame } from "../src/fireworks/rocketFlight.ts";
 import { ARM_HINGE, launchComplex, MAST_HEIGHT, TOWER } from "../src/fireworks/launchComplex.ts";
-import { clearingStyle } from "../src/fireworks/cityContext.ts";
+import { cityStyle } from "../src/fireworks/cityFacade.ts";
 import { LAUNCH_SITES } from "../src/launchSites.ts";
 import { planError } from "../src/fireworks/spacePlan.ts";
 import { getSpaceState } from "../src/fireworks/spaceState.ts";
@@ -75,7 +75,7 @@ test("the launch complex stands clear of the rocket and its flight path", () => 
 
 test("city buildings near a launch pad are hidden", () => {
   const site = { longitude: -80.6041, latitude: 28.6083 };
-  const style = clearingStyle(site, 320);
+  const style = cityStyle(site, 320);
   const feature = (dEast, dNorth) => {
     const properties = {
       "cesium#longitude": site.longitude + dEast / (111_320 * Math.cos(site.latitude * Math.PI / 180)),
