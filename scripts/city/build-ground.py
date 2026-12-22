@@ -33,6 +33,8 @@ LAUNCH_SITES = {
 # The show's own launch complex stands here (src/fireworks/launchComplex.ts): nothing mapped within this many metres.
 PAD_CLEARING = 190
 HALF = 3300
+# Launch sites stand in open country, often by the sea: seen much farther, but with buildings only as near as a city's.
+LAUNCH_HALF = 12_000
 UNIT = 0.5
 # Buildings with a model of their own (src/fireworks/eiffelTower.ts, orientalPearl.ts): metres east and north, radius,
 # lowest top to replace, and stand-ins for the shadow: top, base, half width, distance of legs from the middle (0: one shaft).
@@ -45,7 +47,6 @@ LANDMARKS = {
                   (350, 291, 4, 0), (400, 350, 2, 0), (468, 400, 1, 0))),
 }
 OUT = Path(__file__).resolve().parents[2] / "public" / "data"
-FRAME = box(-HALF, -HALF, HALF, HALF)
 
 ROADS = {"motorway": 0, "trunk": 0, "primary": 1, "secondary": 2, "tertiary": 3, "unclassified": 4, "residential": 4,
          "living_street": 4, "pedestrian": 5, "service": 5}
@@ -99,12 +100,14 @@ def download(kind, bounds):
 
 
 def build(name, lat0, lon0):
+    half = LAUNCH_HALF if name in LAUNCH_SITES else HALF
+    FRAME = box(-half, -half, half, half)
     phi = math.radians(lat0)
     e2, a = 0.00669437999014, 6378137.0
     w = math.sqrt(1 - e2 * math.sin(phi) ** 2)
     north, east = a * (1 - e2) / w ** 3 * math.pi / 180, a / w * math.cos(phi) * math.pi / 180
     pad = 100
-    bounds = f"{lon0-(HALF+pad)/east:.6f},{lat0-(HALF+pad)/north:.6f},{lon0+(HALF+pad)/east:.6f},{lat0+(HALF+pad)/north:.6f}"
+    bounds = f"{lon0-(half+pad)/east:.6f},{lat0-(half+pad)/north:.6f},{lon0+(half+pad)/east:.6f},{lat0+(half+pad)/north:.6f}"
 
     def features(kind):
         for item in download(kind, bounds):
@@ -221,10 +224,10 @@ def build(name, lat0, lon0):
 
     data = {
         "source": "© OpenStreetMap contributors, Overture Maps Foundation; ODbL 1.0", "built": time.strftime("%Y-%m-%d", time.gmtime()),
-        "latitude": lat0, "longitude": lon0, "half": HALF, "unit": UNIT,
-        "water": [r for p in polygons(water, 60) if (r := rings(p, 0.8))],
-        "wooded": [r for p in polygons(wooded, 60) if (r := rings(p, 1))],
-        "grass": [r for p in polygons(grass, 60) if (r := rings(p, 1))],
+        "latitude": lat0, "longitude": lon0, "half": half, "unit": UNIT,
+        "water": [r for p in polygons(water, 60 if half == HALF else 400) if (r := rings(p, 0.8 if half == HALF else 2.5))],
+        "wooded": [r for p in polygons(wooded, 60 if half == HALF else 1500) if (r := rings(p, 1 if half == HALF else 4))],
+        "grass": [r for p in polygons(grass, 60 if half == HALF else 1500) if (r := rings(p, 1 if half == HALF else 4))],
         "roads": sorted(roads, key=lambda r: -r[0]), "rails": rails, "trees": flat, "buildings": buildings,
     }
     launch = name in LAUNCH_SITES
