@@ -1,5 +1,5 @@
 /* Cinema mode (src/fireworks/cinema.ts): the picture alone, between two black bars. */
-.app-shell.in-cinema :is(.topbar, .sidebar, .details-panel, .globe-dock, .globe-guide, .globe-attribution, .globe-top-left, .city-bar, .toast, .highlights-card, .track-card, .scene-tool-panel, .cesium-viewer-bottom) { display:none!important; }
+.app-shell.in-cinema :is(.topbar, .sidebar, .details-panel, .globe-dock, .globe-guide, .globe-attribution, .globe-top-left, .city-bar, .toast, .track-card, .scene-tool-panel, .cesium-viewer-bottom) { display:none!important; }
 .cinema { position:absolute; inset:0; z-index:60; pointer-events:none; color:#fff; font-size:12px; text-shadow:0 1px 8px rgba(0,0,0,.65); }
 .cinema.asleep { cursor:none; }
 .app-shell.in-cinema:has(.cinema.asleep) .globe-mount canvas { cursor:none!important; }

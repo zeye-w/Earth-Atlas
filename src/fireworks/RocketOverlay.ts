@@ -19,7 +19,7 @@ interface Site { longitude: number; latitude: number }
 const TRAIL_COUNT = 140;
 const GROUND_COUNT = 96;
 const VENT_COUNT = 44;
-const SMOKE = [0.86, 0.87, 0.9] as const;
+const SMOKE = [0.94, 0.95, 0.97] as const;
 const FIRE = [1, 0.6, 0.28] as const;
 // Smoke right at the flame is lit, not burning: a pale warm tint.
 const LIT = [1, 0.86, 0.66] as const;
@@ -282,7 +282,8 @@ export class RocketOverlay {
     billboard.width = billboard.height = puff.size;
     billboard.rotation = puff.rotation;
     // By night smoke shows only where the flame lights it.
-    const dim = 1 - 0.80 * this.night, lit = Math.min(1, puff.heat * light);
+    // Each puff is a little brighter towards the top of the cloud.
+    const dim = (1 - 0.80 * this.night) * (0.80 + 0.24 * Math.min(1, puff.up / 90) + 0.06 * Math.sin(puff.rotation * 3)), lit = Math.min(1, puff.heat * light);
     billboard.color = this.rgba([SMOKE[0] * dim, SMOKE[1] * dim, SMOKE[2] * dim], lit, puff.alpha * density);
   }
 
@@ -298,8 +299,8 @@ export class RocketOverlay {
     };
     // Light on the pad and the smoke around it, fading as the rocket climbs.
     // Raised so the ground does not slice the glow into a hard edge.
-    glow(this.padGlow, Cartesian3.fromElements(0, 0, 70, this.local), this.origin, 240, FIRE, 0.38 * Math.max(0, 1 - altitude / 160) * flicker);
-    glow(this.flameGlow, Cartesian3.fromElements(0, 0, -10, this.local), this.transform, 90 * flicker, FIRE, 0.8);
+    glow(this.padGlow, Cartesian3.fromElements(0, 0, 70, this.local), this.origin, 240, FIRE, (0.10 + 0.28 * this.night) * Math.max(0, 1 - altitude / 160) * flicker);
+    glow(this.flameGlow, Cartesian3.fromElements(0, 0, -10, this.local), this.transform, (60 + 30 * this.night) * flicker, FIRE, 0.45 + 0.35 * this.night);
     glow(this.coreGlow, Cartesian3.fromElements(0, 0, 0, this.local), this.transform, 26 * flicker, [0.95, 0.97, 1], 1);
   }
 

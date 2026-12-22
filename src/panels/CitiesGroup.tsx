@@ -1,6 +1,6 @@
 import { t } from "../i18n";
 import { useSyncExternalStore } from "react";
-import { ArrowUpRight, Building2, LocateFixed } from "lucide-react";
+import { ArrowUpRight, Building2, Clapperboard, LocateFixed } from "lucide-react";
 import { CITY_VIEWS, REGIONS, type CityView, type Region } from "../cityViews";
 import { getCityStatus, prepareCity, subscribeCityStatus } from "../fireworks/cityContext";
 import { LayerGroup, Segmented } from "../ui/controls";
@@ -11,10 +11,12 @@ interface Props {
   view: CityView;
   onView: (view: CityView) => void;
   onFlyTo: (region: Region) => void;
+  ready: boolean;
+  onCinema: () => void;
 }
 
 /** Quick city list: fly over the region, or down to its 3D buildings (src/fireworks/cityScenery.ts). */
-export function CitiesGroup({ view, onView, onFlyTo }: Props) {
+export function CitiesGroup({ view, onView, onFlyTo, ready, onCinema }: Props) {
   const status = useSyncExternalStore(subscribeCityStatus, getCityStatus, getCityStatus);
   const model = view === "model";
   const Mark = model ? Building2 : LocateFixed;
@@ -31,6 +33,7 @@ export function CitiesGroup({ view, onView, onFlyTo }: Props) {
           </button>
         ))}
       </div>
+      {model && <button type="button" className="cinema-open" disabled={!ready} onClick={onCinema}><Clapperboard size={14} aria-hidden="true" />{t("电影模式 · 全屏城市巡礼")}</button>}
       {model && <p className="city-view-note" role="status">
         {t(status === "loading" ? "正在加载三维建筑…" : status === "failed" ? "城市模型加载失败，可再次点击城市重试" : "建筑、道路、水面和绿地来自 OpenStreetMap；外墙、屋顶、树木、天空、白天光照与夜间灯光均为示意，不代表真实外观或当地此刻的情况")}
       </p>}

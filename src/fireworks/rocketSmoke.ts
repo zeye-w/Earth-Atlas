@@ -51,7 +51,7 @@ export function trailPuff(index: number, count: number, elapsed: number): Puff |
     north: Math.sin(angle) * spread,
     up: Math.max(up, size * 0.42), // rest on the ground rather than cut into it
     size,
-    alpha: 0.4 * Math.min(1, age / 0.04) * Math.pow(1 - age / TRAIL_SECONDS, 1.3),
+    alpha: 0.56 * Math.min(1, age / 0.04) * Math.pow(1 - age / TRAIL_SECONDS, 1.3),
     heat: Math.max(0, 1 - age / 0.3),
     rotation: hash(index, 3) * 6.283 + age * 0.15 * (hash(index, 4) - 0.5),
   };
@@ -77,7 +77,7 @@ export function groundPuff(index: number, count: number, elapsed: number): Puff 
     // Centres sit at least 0.42 sizes up, so the soft edge rests on the ground.
     up: size * 0.42 + billow,
     size,
-    alpha: 0.34 * Math.min(1, age / 0.35) * Math.pow(1 - age / GROUND_SECONDS, 1.5),
+    alpha: 0.52 * Math.min(1, age / 0.35) * Math.pow(1 - age / GROUND_SECONDS, 1.5),
     heat: Math.max(0, 1 - age / 1.4),
     rotation: hash(index, 10) * 6.283 + age * 0.04,
   };

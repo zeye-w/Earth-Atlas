@@ -798,7 +798,7 @@ function App() {
       />
 
       <main className="workspace">
-        <LayerPanel open={controlsOpen} onClose={() => setControlsOpen(false)} onFlyTo={(region) => flyTo(region)} cityView={cityView} onCityView={changeCityView} tab={panelTab} onTab={choosePanelTab} layers={layers} setLayer={setPanelLayer}>
+        <LayerPanel open={controlsOpen} onClose={() => setControlsOpen(false)} onFlyTo={(region) => flyTo(region)} cityView={cityView} onCityView={changeCityView} ready={Boolean(viewer)} onCityCinema={() => enterCinema("city", "")} tab={panelTab} onTab={choosePanelTab} layers={layers} setLayer={setPanelLayer}>
           <TabPane tab="earth" current={panelTab}>
           <EarthViewGroup {...groupProps} clouds={clouds} aurora={aurora.status} geomagnetic={aurora.geomagnetic} live={live} trueColor={trueColor} solarWind={solarWind} onViewMagnetosphere={viewMagnetosphere} />
           <WeatherGroup layers={layers} setLayer={setPanelLayer} weather={weather} />
