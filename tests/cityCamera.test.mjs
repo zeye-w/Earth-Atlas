@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Cartesian3 } from "cesium";
-import { CITY_START, followOrbit, liftOrbit, limitOrbit, orbitPose, orbitSettled, panOrbit } from "../src/fireworks/cityCamera.ts";
+import { CITY_START, followOrbit, liftOrbit, limitOrbit, orbitPose, orbitSettled, panOrbit, turnOrbit } from "../src/fireworks/cityCamera.ts";
 import { checkPlan, roadWidth, roofLookup, unpackLine } from "../src/fireworks/cityPlan.ts";
 
 const near = (a, b, epsilon = 1e-6) => assert.ok(Math.abs(a - b) < epsilon, `${a} ~ ${b}`);
@@ -53,4 +53,17 @@ test("rising over a roof keeps looking at the same point", () => {
   const before = orbitPose(CITY_START).position, orbit = liftOrbit(CITY_START, 200), after = orbitPose(orbit);
   near(after.position.x, before.x, 1e-3); near(after.position.y, before.y, 1e-3); near(after.position.z, before.z + 200, 1e-3);
   assert.equal(liftOrbit(CITY_START, 0), CITY_START);
+});
+
+test("what stands in front follows a turning drag", () => {
+  /** Right and up on the screen of a point on the ground, seen from an orbit. */
+  const onScreen = (orbit, x, y) => {
+    const { position: p, direction: d, up: u } = orbitPose(orbit), v = [x - p.x, y - p.y, -p.z];
+    const right = [d.y * u.z - d.z * u.y, d.z * u.x - d.x * u.z, d.x * u.y - d.y * u.x], along = v[0] * d.x + v[1] * d.y + v[2] * d.z;
+    return [(v[0] * right[0] + v[1] * right[1] + v[2] * right[2]) / along, (v[0] * u.x + v[1] * u.y + v[2] * u.z) / along];
+  };
+  const start = { ...CITY_START, pitch: 0.6 }, near = [0, -400], before = onScreen(start, ...near);
+  assert.ok(onScreen(turnOrbit(start, 60, 0), ...near)[0] > before[0], "right");
+  assert.ok(onScreen(turnOrbit(start, -60, 0), ...near)[0] < before[0], "left");
+  assert.ok(onScreen(turnOrbit(start, 0, 60), ...near)[1] < before[1], "down");
 });

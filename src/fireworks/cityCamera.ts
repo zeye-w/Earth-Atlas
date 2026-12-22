@@ -64,6 +64,11 @@ export function orbitPose(orbit: CityOrbit): { position: Cartesian3; direction: 
   };
 }
 
+/** Turns by a drag in pixels: what stands in front follows the pointer, as if the city were taken hold of. */
+export function turnOrbit(orbit: CityOrbit, dx: number, dy: number): CityOrbit {
+  return { ...orbit, heading: orbit.heading + dx * 0.0045, pitch: orbit.pitch + dy * 0.0035 };
+}
+
 type Pointer = { x: number; y: number };
 
 /**
@@ -178,7 +183,7 @@ export class CityCamera {
     const dx = event.clientX - before.x, dy = event.clientY - before.y;
     if (this.pointers.size === 1) {
       this.aim(this.button === 2 ? panOrbit(this.goal, dx, dy, this.metresPerPixel())
-        : { ...this.goal, heading: this.goal.heading - dx * 0.0045, pitch: this.goal.pitch + dy * 0.0035 });
+        : turnOrbit(this.goal, dx, dy));
     } else if (this.pointers.size === 2) {
       const other = [...this.pointers.entries()].find(([id]) => id !== event.pointerId)![1];
       const was = Math.hypot(before.x - other.x, before.y - other.y), is = Math.hypot(event.clientX - other.x, event.clientY - other.y);
