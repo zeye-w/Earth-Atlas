@@ -59,7 +59,7 @@ test("materials follow use and height", () => {
   }
 });
 
-for (const id of ["beijing", "washington", "london", "paris", "tokyo", "new-york"]) {
+for (const id of ["beijing", "shanghai", "washington", "london", "paris", "tokyo", "new-york"]) {
   test(id + ": the bundled plan is complete and makes a mesh", () => {
     const city = checkPlan(JSON.parse(readFileSync(new URL(`../public/data/cities/${id}.json`, import.meta.url), "utf8")));
     assert.match(city.source, /OpenStreetMap/);

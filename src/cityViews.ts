@@ -16,6 +16,7 @@ export const OVERVIEW_HEIGHT_M = 3_500_000;
 
 export const REGIONS: readonly Region[] = [
   { label: "北京", subtitle: "Beijing · 中国", lat: 39.9042, lon: 116.4074, model: { id: "beijing", label: "国贸 CBD", lat: 39.9087, lon: 116.4605 } },
+  { label: "上海", subtitle: "Shanghai · 中国", lat: 31.2304, lon: 121.4737, model: { id: "shanghai", label: "陆家嘴 · 外滩", lat: 31.2370, lon: 121.5010 } },
   { label: "华盛顿", subtitle: "Washington, D.C. · 美国", lat: 38.9072, lon: -77.0369, model: { id: "washington", label: "国家广场", lat: 38.8895, lon: -77.0353 } },
   { label: "伦敦", subtitle: "London · 英国", lat: 51.5074, lon: -0.1278, model: { id: "london", label: "伦敦金融城", lat: 51.5138, lon: -0.0837 } },
   { label: "巴黎", subtitle: "Paris · 法国", lat: 48.8566, lon: 2.3522, model: { id: "paris", label: "埃菲尔铁塔", lat: 48.8584, lon: 2.2945 } },

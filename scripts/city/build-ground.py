@@ -16,7 +16,8 @@ from shapely.geometry import LineString, MultiPolygon, Polygon, box, shape as fr
 from shapely.ops import transform, unary_union
 
 SITES = {
-    "beijing": (39.9087, 116.4605), "washington": (38.8895, -77.0353), "london": (51.5138, -0.0837),
+    "beijing": (39.9087, 116.4605), "shanghai": (31.2370, 121.5010),
+    "washington": (38.8895, -77.0353), "london": (51.5138, -0.0837),
     "paris": (48.8584, 2.2945), "tokyo": (35.6812, 139.7671), "new-york": (40.7075, -74.0113),
 }
 HALF = 3300
