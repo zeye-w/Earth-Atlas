@@ -1,5 +1,5 @@
 import { t, useLocale } from "./i18n";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { BoundingSphere, Cartesian2, Cartesian3, Cartographic, Ellipsoid, HeadingPitchRange, Math as CesiumMath, type Entity, type Viewer } from "cesium";
 import "cesium/Build/Cesium/Widgets/widgets.css";
 import { Move3d, X } from "lucide-react";
@@ -90,6 +90,7 @@ import { SearchPanel, SharePanel } from "./panels/SceneTools";
 import { GlobeDock, SceneSubtitle, TimeIndicator } from "./panels/TimeBar";
 import { TrackCard } from "./panels/TrackCard";
 import { CityViewBar } from "./panels/CityViewBar";
+import { isCityViewing, subscribeCityStatus } from "./fireworks/cityContext";
 import { RECORDING, installRecordingApi, type RecordUi } from "./recording";
 import type { LayerOptions, LayerToggles } from "./hooks/useLayerSettings";
 import "./styles.css";
@@ -281,26 +282,29 @@ function App() {
     setToast("画面帧率较低（约 " + Math.round(fps) + " fps），已自动切换为「" + RENDER_QUALITY_LABELS[quality] + "」画质"), RECORDING || livePhotoRecording, fireworks.running);
   // Far view (src/farView.ts): ground-level detail paused and hidden, a sharper sky.
   const farView = useFarView(viewer);
-  useEarthView(viewer, farView ? { ...layers, cities: false } : layers, timeline);
+  // The 3D city view: layers out of sight there rest (see also src/layerPause.ts), so a still city needs no redrawing.
+  const inCity = useSyncExternalStore(subscribeCityStatus, isCityViewing);
+  const resting = farView || inCity;
+  useEarthView(viewer, resting ? { ...layers, cities: false } : layers, timeline);
   // The Sun's disc shows with the solar system too.
   useSky(viewer, { ...layers, sun: layers.sun || layers.solarSystem }, render.quality, farView);
   const trueColor = useTrueColor(viewer, layers.trueColor, timeline);
   const clouds = useClouds(viewer, layers.clouds, options.cloudOpacity, timeline);
   // The aurora forecast only exists for "now": hidden while viewing another moment.
-  const aurora = useAurora(viewer, layers.aurora && live);
-  useAtmosphereShells(viewer, layers.shells, options.shellScale);
-  const quakes = useEarthquakes(viewer, layers.quakes, options.quakeRange, timeline, farView);
-  useGeoLabels(viewer, layers.geoLabels && !farView);
-  const plateStatus = usePlateBoundaries(viewer, layers.plates);
-  const volcanoes = useVolcanoes(viewer, layers.volcanoes && !farView);
+  const aurora = useAurora(viewer, layers.aurora && live, inCity);
+  useAtmosphereShells(viewer, layers.shells && !inCity, options.shellScale);
+  const quakes = useEarthquakes(viewer, layers.quakes, options.quakeRange, timeline, resting);
+  useGeoLabels(viewer, layers.geoLabels && !resting);
+  const plateStatus = usePlateBoundaries(viewer, layers.plates && !inCity);
+  const volcanoes = useVolcanoes(viewer, layers.volcanoes && !resting);
   const satellites = useSatellites(viewer, { visible: layers.satellites, paths: layers.paths, speed: options.satelliteSpeed, selectedId: selectedSatelliteId, trackedId: layers.satellites ? trackedSatelliteId : null, followCamera: !RECORDING, timeline });
   useUserLocationMarker(viewer, userLocation.location);
   useSelectedLocationMarker(viewer, selectedQuake || selectedVolcano ? null : geology.coordinates);
   const starlink = useConstellation(viewer, layers.starlink, STARLINK, timeline, true);
-  const solarWind = useSolarWind(viewer, layers.solarWind, timeline);
+  const solarWind = useSolarWind(viewer, layers.solarWind, timeline, inCity);
   // Aircraft positions exist only for "now": hidden while viewing another moment.
   const flights = useFlights(viewer, layers.flights && live);
-  const internet = useInternet(viewer, { cables: layers.cables, ixps: layers.ixps, dataCenters: layers.dataCenters, rootServers: layers.rootServers, dnsFlows: layers.dnsFlows }, live);
+  const internet = useInternet(viewer, { cables: layers.cables, ixps: layers.ixps, dataCenters: layers.dataCenters, rootServers: layers.rootServers, dnsFlows: layers.dnsFlows }, live, inCity);
   const weather = useWeather(viewer, layers.temperature, live);
   const launches = useLaunches(viewer, layers.launches, layers.launches ? selectedLaunch?.padId ?? null : null);
   const highlights = useHighlights(!RECORDING);
@@ -344,7 +348,7 @@ function App() {
     return () => window.clearInterval(timer);
   }, [solarLapse?.playing, solarLapse?.daysPerSecond]);
   useEffect(() => { if (!layers.solarSystem) { setSolarLapse(null); setSelectedPlanet(null); } }, [layers.solarSystem]);
-  useNearEarth(viewer, { orbitBands: layers.orbitBands, radiationBelts: layers.radiationBelts, lagrange: layers.lagrange }, timeline);
+  useNearEarth(viewer, { orbitBands: layers.orbitBands && !inCity, radiationBelts: layers.radiationBelts && !inCity, lagrange: layers.lagrange && !inCity }, timeline);
   const geoSats = useConstellation(viewer, layers.geoSats, GEOSYNC, timeline);
   const space = useSpace(viewer, { asteroids: layers.asteroids, probes: layers.probes }, selectedAsteroid, timeline);
   useEffect(() => { if (!layers.asteroids) setSelectedAsteroid(null); }, [layers.asteroids]);
@@ -836,7 +840,7 @@ function App() {
           </div>
           {!tourOpen && !fireworks.running && <HighlightsCard highlights={highlights.highlights} ready={highlights.ready} onSelect={showHighlight} />}
           {tourOpen && viewer && <Suspense fallback={null}><TerminatorTour viewer={viewer} timeline={timeline} timebarOpen={timebarOpen} onClose={closeTour} /></Suspense>}
-          {!fireworks.running && <CityViewBar />}
+          {!fireworks.running && <CityViewBar onLeave={() => changeCityView("overview")} />}
           {toast && <div className="toast" role="status">{t(toast)}<button type="button" onClick={() => setToast(null)} aria-label={t("关闭提示")}><X size={13} aria-hidden="true" /></button></div>}
           {viewer && trackedSatellite && satellites.status === "ready" && (
             <TrackCard viewer={viewer} title={t(trackedSatellite.title)} satelliteId={trackedSatellite.id} modelStatus={satellites.modelStatus} onViewModel={satellites.viewModel} live={live} tracking={satellites.tracking}

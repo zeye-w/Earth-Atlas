@@ -26,9 +26,9 @@ function sunDirection(time: number): Cartesian3 {
 /**
  * Measured solar wind (7 days, so it follows the timeline) driving the
  * magnetopause model and the particle animation. Nothing is drawn without a
- * measurement for the moment.
+ * measurement for the moment, or while `hidden` (still polled).
  */
-export function useSolarWind(viewer: Viewer | null, visible: boolean, timeline: TimeController): SolarWindState {
+export function useSolarWind(viewer: Viewer | null, visible: boolean, timeline: TimeController, hidden = false): SolarWindState {
   const overlayRef = useRef<SolarWindOverlay | null>(null);
   const poll = usePolledData(fetchSolarWind, { enabled: visible, intervalMs: SOLAR_WIND_REFRESH_MS, keepDataOnError: true });
   const live = useTimeSelector(timeline, (s) => s.live);
@@ -44,7 +44,7 @@ export function useSolarWind(viewer: Viewer | null, visible: boolean, timeline: 
   const magnetopause = useMemo(() => (sample && pressure !== null ? shueMagnetopause(pressure, sample.bz ?? 0) : null), [sample, pressure]);
 
   useEffect(() => {
-    if (!viewer || !visible) return;
+    if (!viewer || !visible || hidden) return;
     const overlay = new SolarWindOverlay(viewer);
     overlayRef.current = overlay;
     // Earth turns under the Sun: re-aim on every timeline change and each minute live.
@@ -58,11 +58,11 @@ export function useSolarWind(viewer: Viewer | null, visible: boolean, timeline: 
       overlay.dispose();
       overlayRef.current = null;
     };
-  }, [viewer, visible, timeline]);
+  }, [viewer, visible, hidden, timeline]);
 
   useEffect(() => {
     overlayRef.current?.setSolarWind(sample && magnetopause ? { shape: magnetopause, speed: sample.speed, density: sample.density, bz: sample.bz } : null);
-  }, [sample, magnetopause, visible, viewer]);
+  }, [sample, magnetopause, visible, hidden, viewer]);
 
   const status: SolarWindState["status"] = !visible ? "idle" : poll.status === "ready" && !sample ? "nodata" : poll.status === "idle" ? "loading" : poll.status;
   return { status, sample, pressure, magnetopause };

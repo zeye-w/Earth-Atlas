@@ -1,13 +1,30 @@
 import {
-  Cartesian3, Cartographic, Cesium3DTileset, Cesium3DTileStyle, CesiumTerrainProvider, CustomShader, DirectionalLight,
-  Ellipsoid, ImageryLayer, IonImageryProvider, IonResource, Math as CesiumMath, Matrix3, Matrix4,
-  Rectangle, Simon1994PlanetaryPositions, Transforms, UniformType, VaryingType,
-  sampleTerrainMostDetailed, type Light, type Viewer,
+  Cartesian3, Cartographic, Cesium3DTileset, CesiumTerrainProvider, ClippingPlane, ClippingPlaneCollection, DirectionalLight,
+  Ellipsoid, ImageryLayer, IonImageryProvider, IonResource, Matrix3, Matrix4,
+  Rectangle, Simon1994PlanetaryPositions, Transforms,
+  sampleTerrainMostDetailed, type CustomShader, type Light, type Viewer,
 } from "cesium";
 import { RENDER_PROFILES } from "../performance.ts";
+import { setCityFocus } from "../layerPause.ts";
+import { cityShader, cityStyle } from "./cityFacade.ts";
 
 /** Slow connections: stop saying "loading" after this, whatever is still streaming. */
 const SETTLE_MS = 45_000;
+
+const ECO_SCREEN_ERROR = 32;
+/**
+ * The city view draws buildings only this far from its centre (metres; less in
+ * the power-saving quality). Tiles wholly outside are never requested.
+ */
+export const CITY_RADIUS_M = 3_000;
+export const CITY_RADIUS_ECO_M = 2_000;
+/** Buildings straddle the limit: the style hides whole ones by their centre, the planes stand this much farther out. */
+const CITY_RADIUS_MARGIN_M = 300;
+/** How far the camera may go past the buildings' limit, and how high (metres). */
+const CAMERA_MARGIN_M = 800;
+export const CAMERA_MAX_HEIGHT_M = 2_500;
+/** Shadows reach this far from the camera (metres). */
+const SHADOW_DISTANCE_M = 5_000;
 
 interface Site { longitude: number; latitude: number }
 export type CityStatus = "disabled" | "idle" | "loading" | "ready" | "failed";
@@ -35,6 +52,7 @@ export function setCityLight(next: CityLight) {
 }
 // The city view (not a show) is on screen: the globe then shows its loading note and light switch.
 let viewing = false;
+function setViewing(next: boolean) { viewing = next; setCityFocus(next); }
 export const isCityViewing = () => viewing;
 
 /** Where the "day" light travels: from the south-west, 45 degrees up, so the walls facing the camera are lit. */
@@ -42,6 +60,34 @@ export function dayLightDirection(site: Site): Cartesian3 {
   const frame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(site.longitude, site.latitude));
   const local = Cartesian3.normalize(new Cartesian3(0.6, 0.8, -1), new Cartesian3());
   return Matrix4.multiplyByPointAsVector(frame, local, new Cartesian3());
+}
+
+/** Vertical planes in an octagon around the site (east-north-up frame), keeping what is inside. */
+export function boundaryPlanes(radius: number): ClippingPlane[] {
+  return Array.from({ length: 8 }, (_, i) => {
+    const angle = i * Math.PI / 4;
+    return new ClippingPlane(new Cartesian3(-Math.cos(angle), -Math.sin(angle), 0), radius);
+  });
+}
+
+/**
+ * The nearest allowed camera position, or null when it is already allowed:
+ * within `reach` of the site, below the ceiling, and not so far along its own
+ * view that the city lies behind it (one drag from high up spans kilometres).
+ * `position` and the unit vector `direction` are east, north, up from the site.
+ */
+export function clampToCity(position: Cartesian3, direction: Cartesian3, reach: number): Cartesian3 | null {
+  let { x, y } = position;
+  // Looking level, the camera stops 40% of the way past the centre; looking straight down, anywhere goes.
+  const level = Math.hypot(direction.x, direction.y);
+  if (level > 0.01) {
+    const forward = [direction.x / level, direction.y / level];
+    const beyond = x * forward[0] + y * forward[1] - reach * (1 - 0.6 * level);
+    if (beyond > 0) { x -= beyond * forward[0]; y -= beyond * forward[1]; }
+  }
+  const scale = Math.min(1, reach / Math.max(1, Math.hypot(x, y)));
+  const held = new Cartesian3(x * scale, y * scale, Math.min(position.z, CAMERA_MAX_HEIGHT_M));
+  return Cartesian3.equalsEpsilon(held, position, 0, 0.01) ? null : held;
 }
 
 export function canLoadCity(token: string | undefined): boolean {
@@ -59,49 +105,6 @@ export function terrainShift(site: Site, height: number): Matrix4 {
   return Matrix4.fromTranslation(Cartesian3.multiplyByScalar(normal, -height, normal));
 }
 
-function windowsShader(up: Cartesian3): CustomShader {
-  return new CustomShader({
-    uniforms: {
-      u_siteUp: { type: UniformType.VEC3, value: up },
-      u_night: { type: UniformType.FLOAT, value: 0 },
-    },
-    varyings: { v_wall: VaryingType.FLOAT, v_windowPosition: VaryingType.VEC3 },
-    // Tile model axes are not guaranteed to be Z-up. Project model positions
-    // into a basis whose up vector is the site's geodetic normal in model space.
-    vertexShaderText: `void vertexMain(VertexInput vsInput, inout czm_modelVertexOutput vsOutput) {
-      vec3 upMC = normalize((czm_inverseModel * vec4(u_siteUp, 0.0)).xyz);
-      vec3 reference = abs(upMC.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
-      vec3 eastMC = normalize(cross(reference, upMC));
-      vec3 northMC = cross(upMC, eastMC);
-      vec3 p = vsInput.attributes.positionMC;
-      v_windowPosition = vec3(dot(p, eastMC), dot(p, northMC), dot(p, upMC));
-      v_wall = 1.0 - step(0.45, abs(dot(normalize(vsInput.attributes.normalMC), upMC)));
-    }`,
-    fragmentShaderText: `void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
-      vec3 p = v_windowPosition;
-      vec2 cell = fract(vec2(p.x + p.y, p.z) / vec2(2.5, 3.0));
-      float windowMask = step(0.22, cell.x) * step(cell.x, 0.72) * step(0.28, cell.y) * step(cell.y, 0.75);
-      vec2 block = floor(vec2(p.x + p.y, p.z) / vec2(2.5, 3.0));
-      float occupied = step(0.35, fract(sin(dot(block, vec2(12.9898, 78.233))) * 43758.5453));
-      material.diffuse = vec3(0.82);
-      material.emissive += vec3(1.0, 0.58, 0.20) * windowMask * occupied * v_wall * u_night;
-    }`,
-  });
-}
-
-/**
- * Hide OSM buildings within `radius` metres of the site, using each
- * building's own centre (the cesium#latitude/longitude feature properties).
- */
-export function clearingStyle(site: Site, radius: number): Cesium3DTileStyle {
-  // Degrees of latitude and (scaled) longitude are about 111.32 km anywhere.
-  const scale = Math.cos(CesiumMath.toRadians(site.latitude));
-  const degrees = radius / 111_320;
-  return new Cesium3DTileStyle({
-    show: `distance(vec2(\${feature['cesium#longitude']} * ${scale.toFixed(6)}, \${feature['cesium#latitude']}), vec2(${(site.longitude * scale).toFixed(6)}, ${site.latitude.toFixed(6)})) > ${degrees.toFixed(7)}`,
-  });
-}
-
 /** Optional local backdrop. Never changes the viewer's terrain or global ion token. */
 export class CityContext {
   private viewer: Viewer;
@@ -112,6 +115,7 @@ export class CityContext {
   private shader: CustomShader | null = null;
   private removers: Array<() => void> = [];
   private realLight: Light | null = null;
+  private shadowsOn = false;
 
   constructor(viewer: Viewer) {
     this.viewer = viewer;
@@ -129,7 +133,7 @@ export class CityContext {
     if (this.disposed || this.viewer.isDestroyed() || !canLoadCity(accessToken)) return;
     const generation = this.generation;
     const active = () => !this.disposed && !this.viewer.isDestroyed() && generation === this.generation;
-    viewing = view;
+    setViewing(view);
     publish("loading");
     // Keep soft terrain failure separate from imagery/building load failure.
     const sampleHeight = async () => {
@@ -153,7 +157,7 @@ export class CityContext {
       return Cesium3DTileset.fromUrl(resource, {
         maximumScreenSpaceError: this.screenError(), cacheBytes: 256 * 1024 * 1024,
         maximumCacheOverflowBytes: 0, preloadFlightDestinations: false,
-        preloadWhenHidden: false, showCreditsOnScreen: true,
+        preloadWhenHidden: false, showCreditsOnScreen: true, enableShowOutline: false,
       });
     };
     const [buildings, imagery, terrain] = await Promise.allSettled([
@@ -168,9 +172,20 @@ export class CityContext {
     try {
       tileset.modelMatrix = terrainShift(site, terrain.status === "fulfilled" ? terrain.value : 0);
       const up = Ellipsoid.WGS84.geodeticSurfaceNormalCartographic(Cartographic.fromDegrees(site.longitude, site.latitude), new Cartesian3());
-      this.shader = windowsShader(up);
+      this.shader = cityShader(up);
       tileset.customShader = this.shader;
-      if (clearRadius > 0) tileset.style = clearingStyle(site, clearRadius);
+      const radius = view ? (this.screenError() < ECO_SCREEN_ERROR ? CITY_RADIUS_M : CITY_RADIUS_ECO_M) : 0;
+      tileset.style = cityStyle(site, clearRadius, radius);
+      const siteFrame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(site.longitude, site.latitude));
+      if (view) {
+        // Clipping planes live in the tileset's own frame (not in Cesium's types;
+        // tests/cityFacade.test.mjs checks it is there): bring them to the site.
+        const toTileset = Matrix4.inverse((tileset as unknown as { clippingPlanesOriginMatrix: Matrix4 }).clippingPlanesOriginMatrix, new Matrix4());
+        tileset.clippingPlanes = new ClippingPlaneCollection({
+          planes: boundaryPlanes(radius + CITY_RADIUS_MARGIN_M), unionClippingRegions: true,
+          modelMatrix: Matrix4.multiply(toTileset, siteFrame, new Matrix4()),
+        });
+      }
       this.tileset = this.viewer.scene.primitives.add(tileset);
       // Keep the provider's actual ion/Bing attribution, but display it in
       // Cesium's on-screen credit row rather than only the credits popup.
@@ -206,6 +221,10 @@ export class CityContext {
         // Only near the ground: from higher up the globe shows the real day and night.
         const day = dayLight !== null && light === "day" && retainCity(this.viewer.camera.positionCartographic.height, false);
         this.useLight(day ? dayLight : null);
+        if (view) {
+          this.useShadows(this.screenError() < ECO_SCREEN_ERROR);
+          this.holdCamera(siteFrame, radius + CAMERA_MARGIN_M);
+        }
         if (day) { this.shader?.setUniform("u_night", 0); return; }
         const time = this.viewer.clock.currentTime;
         const sun = Simon1994PlanetaryPositions.computeSunPositionInEarthInertialFrame(time);
@@ -220,9 +239,22 @@ export class CityContext {
     } catch {
       this.hide();
       if (!tileset.isDestroyed()) tileset.destroy();
-      viewing = view;
+      setViewing(view);
       publish("failed");
     }
+  }
+
+  /** Keeps the camera around the city while the user moves it; flights (leaving, or to elsewhere) pass. */
+  private holdCamera(siteFrame: Matrix4, reach: number): void {
+    const { camera } = this.viewer;
+    // `_currentFlight` is not in Cesium's types; tests/cityFacade.test.mjs checks it is there.
+    if ((camera as unknown as { _currentFlight?: unknown })._currentFlight || this.viewer.trackedEntity) return;
+    // A flight that has just ended far away: the city is about to be hidden.
+    if (!retainCity(camera.positionCartographic.height, false)) return;
+    const toSite = Matrix4.inverseTransformation(siteFrame, new Matrix4());
+    const held = clampToCity(Matrix4.multiplyByPoint(toSite, camera.positionWC, new Cartesian3()),
+      Matrix4.multiplyByPointAsVector(toSite, camera.directionWC, new Cartesian3()), reach);
+    if (held) Matrix4.multiplyByPoint(siteFrame, held, camera.position);
   }
 
   /** Replaces the scene's sunlight, for the sky and ground too; null puts it back. */
@@ -240,10 +272,23 @@ export class CityContext {
     }
   }
 
+  /** The buildings' shadows on the ground and each other; not in the power-saving quality. */
+  private useShadows(on: boolean): void {
+    if (on === this.shadowsOn) return;
+    this.shadowsOn = on;
+    const map = this.viewer.scene.shadowMap;
+    map.enabled = on;
+    if (!on) return;
+    map.size = 2048;
+    map.softShadows = true;
+    map.darkness = 0.45;
+    map.maximumDistance = SHADOW_DISTANCE_M;
+  }
+
   private screenError(): number {
     // useRenderQuality applies this stable frame budget from performance.ts;
     // unlike globe SSE it does not change temporarily during camera movement.
-    return this.viewer.targetFrameRate <= RENDER_PROFILES.eco.targetFrameRate ? 32 : 16;
+    return this.viewer.targetFrameRate <= RENDER_PROFILES.eco.targetFrameRate ? ECO_SCREEN_ERROR : 16;
   }
 
   hide(): void {
@@ -251,6 +296,7 @@ export class CityContext {
     this.removers.splice(0).forEach(remove => remove());
     if (!this.viewer.isDestroyed()) {
       this.useLight(null);
+      this.useShadows(false);
       if (this.tileset) this.viewer.scene.primitives.remove(this.tileset);
       if (this.imagery) this.viewer.imageryLayers.remove(this.imagery, true);
       this.viewer.scene.requestRender();
@@ -259,7 +305,7 @@ export class CityContext {
     this.imagery = null;
     if (this.shader && !this.shader.isDestroyed()) this.shader.destroy();
     this.shader = null;
-    viewing = false;
+    setViewing(false);
     if (status !== "disabled") publish("idle");
   }
 

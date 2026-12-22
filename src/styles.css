@@ -284,6 +284,8 @@ h1.compact em { margin-left:.25em; }
 .city-bar .segmented { width:210px; border-radius:999px; }
 .city-bar .segmented button { border-radius:999px; }
 .city-bar .segmented, .city-view .segmented { grid-template-columns:repeat(2,1fr); }
+.city-leave { display:flex; align-items:center; gap:6px; padding:8px 13px; border:0; border-radius:999px; background:transparent; color:var(--text-2); font-size:11px; }
+.city-leave:hover { background:var(--fill-hover); color:var(--text); }
 .city-bar p { display:flex; align-items:center; gap:9px; margin:0; padding:7px 14px; }
 .city-bar p svg { animation:city-spin 1s linear infinite; }
 @keyframes city-spin { to { transform:rotate(360deg); } }

@@ -42,9 +42,9 @@ const DATASET_FOR: Record<"cables" | "ixps" | "dataCenters", InternetDatasetKey>
  * DNS queries. Static datasets load the first time their layer is shown and
  * stay; the DNS flows are live (RIPE Atlas via the Worker) and only run while
  * the timeline is live. Root instances come from those flows: the sites that
- * actually answered.
+ * actually answered. `hidden` stops the drawing, not the data.
  */
-export function useInternet(viewer: Viewer | null, toggles: InternetToggles, live: boolean) {
+export function useInternet(viewer: Viewer | null, toggles: InternetToggles, live: boolean, hidden = false) {
   const overlayRef = useRef<InternetOverlay | null>(null);
   const [data, setData] = useState<Loaded>({});
   const [status, setStatus] = useState<Record<InternetDatasetKey, DatasetStatus>>({ cables: "idle", ixps: "idle", facilities: "idle", rootServers: "idle" });
@@ -93,13 +93,13 @@ export function useInternet(viewer: Viewer | null, toggles: InternetToggles, liv
   useEffect(() => {
     const overlay = overlayRef.current;
     if (!overlay) return;
-    overlay.setVisible("cables", toggles.cables);
-    overlay.setVisible("landings", toggles.cables);
-    overlay.setVisible("ixps", toggles.ixps);
-    overlay.setVisible("facilities", toggles.dataCenters);
-    overlay.setVisible("rootServers", (toggles.rootServers || toggles.dnsFlows) && live);
-    overlay.setVisible("dnsFlows", toggles.dnsFlows && live);
-  }, [toggles.cables, toggles.ixps, toggles.dataCenters, toggles.rootServers, toggles.dnsFlows, live, viewer]);
+    overlay.setVisible("cables", !hidden && toggles.cables);
+    overlay.setVisible("landings", !hidden && toggles.cables);
+    overlay.setVisible("ixps", !hidden && toggles.ixps);
+    overlay.setVisible("facilities", !hidden && toggles.dataCenters);
+    overlay.setVisible("rootServers", !hidden && (toggles.rootServers || toggles.dnsFlows) && live);
+    overlay.setVisible("dnsFlows", !hidden && toggles.dnsFlows && live);
+  }, [toggles.cables, toggles.ixps, toggles.dataCenters, toggles.rootServers, toggles.dnsFlows, live, hidden, viewer]);
 
   /** What a picked primitive id refers to, with its related items; null if not ours. */
   const select = (pickedId: unknown): InternetSelection | null => {
