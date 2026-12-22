@@ -1,6 +1,5 @@
-import {
-  Cesium3DTileStyle, CustomShader, LightingModel, Math as CesiumMath, UniformType, VaryingType, type Cartesian3,
-} from "cesium";
+import { Cartesian3, Cesium3DTileStyle, CustomShader, LightingModel, Math as CesiumMath, UniformType, VaryingType } from "cesium";
+import { HAZE_GLSL } from "./cityScenery.ts";
 
 interface Site { longitude: number; latitude: number }
 
@@ -22,6 +21,9 @@ function showCondition(site: Site, clearRadius: number, radius: number): string 
 const GLASS = ["#b4c8d8", "#a3bccb", "#c2ced6", "#9fb4c6"];
 const MASONRY = ["#ead9c0", "#d3a48d", "#f2ebdf", "#ddd5c8", "#dfc4a4", "#f7f3ea"];
 
+/** Towers and monuments: plain, without windows. The shader knows them by this very tint. */
+const PLAIN = "#8f8173";
+
 const pick = (tints: string[], when: string): [string, string][] =>
   tints.map((tint, i) => [i < tints.length - 1 ? `${when} && \${pick} % ${tints.length} === ${i}` : when, `color('${tint}')`]);
 
@@ -40,6 +42,7 @@ export function cityStyle(site: Site, clearRadius = 0, radius = 0): Cesium3DTile
     },
     color: {
       conditions: [
+        [kind(["tower", "monument", "obelisk"]), `color('${PLAIN}')`],
         ["Boolean(${feature['cesium#color']})", "mix(color(${feature['cesium#color']}), color('#ffffff'), 0.35)"],
         ...pick(MASONRY, kind(["apartments", "residential", "house", "terrace", "church", "cathedral", "school"])),
         ...pick(GLASS, "(${height} >= 60 || ${height} >= 25 && " + kind(["office", "commercial", "hotel"]) + ")"),
@@ -52,7 +55,9 @@ export function cityStyle(site: Site, clearRadius = 0, radius = 0): Cesium3DTile
 
 /**
  * Procedural facades for the OSM building blocks: curtain walls and masonry
- * with windows, flat and pitched roofs, and lit windows at night (`u_night`).
+ * with windows, shop fronts at street level, flat and pitched roofs, and lit
+ * windows at night (`u_night`). It does its own simple lighting (sun, sky and
+ * a glance of the sky in the glass), which costs a fraction of Cesium's.
  *
  * The per-building tint and number come from the model's own styling uniforms
  * (guarded by HAS_SELECTED_FEATURE_ID; tests/cityFacade.test.mjs checks that
@@ -61,10 +66,17 @@ export function cityStyle(site: Site, clearRadius = 0, radius = 0): Cesium3DTile
  */
 export function cityShader(up: Cartesian3): CustomShader {
   return new CustomShader({
-    lightingModel: LightingModel.PBR,
+    lightingModel: LightingModel.UNLIT,
     uniforms: {
-      u_siteUp: { type: UniformType.VEC3, value: up },
+      // Copies: setting a uniform writes into the object given here.
+      u_siteUp: { type: UniformType.VEC3, value: Cartesian3.clone(up) },
+      /** The site in eye coordinates, for heights above the street. */
+      u_siteEye: { type: UniformType.VEC3, value: new Cartesian3() },
+      /** Towards the Sun, Earth-fixed. */
+      u_sun: { type: UniformType.VEC3, value: Cartesian3.clone(up) },
       u_night: { type: UniformType.FLOAT, value: 0 },
+      /** 1 fades far buildings into the city scenery's horizon. */
+      u_haze: { type: UniformType.FLOAT, value: 0 },
     },
     varyings: { v_local: VaryingType.VEC3, v_facing: VaryingType.VEC3 },
     // Tile model axes are not guaranteed to be Z-up. Project model positions
@@ -79,7 +91,7 @@ export function cityShader(up: Cartesian3): CustomShader {
       v_local = vec3(dot(p, eastMC), dot(p, northMC), dot(p, upMC));
       v_facing = vec3(dot(n, eastMC), dot(n, northMC), dot(n, upMC));
     }`,
-    fragmentShaderText: `
+    fragmentShaderText: `${HAZE_GLSL}
     float cityHash(vec2 p) {
       vec3 q = fract(vec3(p.xyx) * 0.1031);
       q += dot(q, q.yzx + 33.33);
@@ -92,16 +104,6 @@ export function cityShader(up: Cartesian3): CustomShader {
       vec2 area = floor(e) * (b - a) + clamp(fract(e) - a, 0.0, b - a);
       return mix(clamp((area.y - area.x) / w, 0.0, 1.0), b - a, smoothstep(0.45, 0.95, w));
     }
-    // Skylight on a surface with this upward component: keeps shaded walls readable.
-    vec3 cityFill(vec3 diffuse, float upward) {
-      return diffuse * mix(vec3(0.13, 0.16, 0.20) * (1.0 + 0.5 * upward), vec3(0.022, 0.028, 0.045), u_night);
-    }
-    // The Sun below the horizon would still light walls facing it: nothing but
-    // the fill and the lamps at night.
-    void cityUnlit(inout czm_modelMaterial material) {
-      material.diffuse *= 1.0 - u_night;
-      material.specular *= 1.0 - u_night;
-    }
     void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
       vec3 tint = vec3(1.0);
       float number = 0.0;
@@ -113,11 +115,24 @@ export function cityShader(up: Cartesian3): CustomShader {
         tint = texelFetch(model_batchTexture, ivec2(featureId % size.x, featureId / size.x), 0).rgb;
       }
       #endif
-      vec3 untint = 1.0 / max(czm_gammaCorrect(tint), vec3(0.15));
+      // The tint multiplies display values, this shader works in linear ones.
+      vec3 untint = pow(1.0 / max(czm_gammaCorrect(tint), vec3(0.2)), vec3(2.2));
       float seed = cityHash(vec2(number, 7.0));
       vec3 p = v_local;
       vec3 n = normalize(v_facing);
-      float shade = 0.88 + 0.12 * cityHash(vec2(number, 3.0));
+      vec3 eye = fsInput.attributes.positionEC;
+      vec3 view = normalize(eye);
+      vec3 facing = normalize(fsInput.attributes.normalEC);
+      vec3 upEye = normalize(czm_viewRotation * u_siteUp);
+      float height = dot(eye - u_siteEye, upEye);
+
+      float sun = max(0.0, dot(facing, normalize(czm_viewRotation * u_sun)));
+      vec3 daylight = vec3(1.10, 1.01, 0.87) * sun + mix(vec3(0.22, 0.22, 0.22), vec3(0.37, 0.43, 0.51), 0.5 + 0.5 * n.z);
+      vec3 light = mix(daylight, vec3(0.026, 0.032, 0.052), u_night);
+      // Streets are darker than rooftops: less sky reaches the foot of a wall.
+      light *= mix(0.55, 1.0, smoothstep(-2.0, 22.0, height));
+      vec3 surface;
+      vec3 glow = vec3(0.0);
 
       if (abs(n.z) > 0.35) {
         // Roofs: grey felt or gravel with plant boxes when flat, tiles when pitched.
@@ -126,64 +141,79 @@ export function cityShader(up: Cartesian3): CustomShader {
         float blur = max(fwidth(p.x), fwidth(p.y)) / 5.0;
         float detail = 1.0 - smoothstep(0.15, 0.5, blur);
         if (n.z > 0.94) {
-          float box = step(0.86, cityHash(cell + number)) * step(0.2, inside.x) * step(inside.x, 0.75) * step(0.25, inside.y) * step(inside.y, 0.7);
-          vec3 felt = mix(vec3(0.30, 0.30, 0.29), vec3(0.47, 0.45, 0.42), seed);
-          felt *= 0.92 + 0.16 * cityHash(floor(p.xy / 1.3)) * detail;
-          material.diffuse = mix(felt, vec3(0.62, 0.63, 0.64), box * detail) * untint;
+          float box = step(0.9, cityHash(cell + number)) * step(0.2, inside.x) * step(inside.x, 0.75) * step(0.25, inside.y) * step(inside.y, 0.7);
+          vec3 felt = mix(vec3(0.27, 0.27, 0.265), vec3(0.50, 0.485, 0.455), seed);
+          // Some roofs are planted, some white.
+          if (seed > 0.93) felt = vec3(0.21, 0.27, 0.12);
+          if (seed < 0.10) felt = vec3(0.62);
+          felt *= 0.93 + 0.14 * cityHash(floor(p.xy / 1.3)) * detail;
+          surface = mix(felt, vec3(0.55, 0.56, 0.57), box * detail) * untint;
         } else {
           float course = cityBand(p.z / 0.35, 0.0, 0.8, max(fwidth(p.z / 0.35), 1e-4));
-          material.diffuse = mix(vec3(0.33, 0.17, 0.12), vec3(0.20, 0.22, 0.25), step(0.45, seed)) * (0.75 + 0.25 * course) * untint;
+          surface = mix(vec3(0.36, 0.17, 0.11), vec3(0.17, 0.19, 0.22), step(0.45, seed)) * (0.75 + 0.25 * course) * untint;
         }
-        material.specular = vec3(0.03);
-        material.roughness = 0.95;
-        material.emissive += cityFill(material.diffuse, n.z);
-        cityUnlit(material);
-        return;
+      } else {
+        // Walls: metres along the wall and up it.
+        bool curtain = tint.b > tint.r + 0.015;
+        float along = dot(p.xy, normalize(vec2(-n.y, n.x) + vec2(1e-5, 0.0)));
+        vec2 module = curtain ? vec2(1.5 + 0.6 * cityHash(vec2(number, 23.0)), 3.9) : vec2(2.6 + 1.2 * seed, 3.2);
+        vec2 q = vec2(along, p.z) / module;
+        vec2 w = max(fwidth(q), vec2(1e-4));
+        vec4 opening = curtain
+          ? (seed < 0.35 ? vec4(0.0, 1.0, 0.24, 0.97) : seed < 0.55 ? vec4(0.24, 0.93, 0.0, 1.0) : vec4(0.07, 0.93, 0.10, 0.96))
+          : (seed < 0.25 ? vec4(0.03, 0.97, 0.34, 0.82) : vec4(0.27, 0.73, 0.26, 0.80));
+        bool plain = distance(tint, vec3(0.561, 0.506, 0.451)) < 0.01;
+        float window = plain ? 0.0 : cityBand(q.x, opening.x, opening.y, w.x) * cityBand(q.y, opening.z, opening.w, w.y);
+        vec2 pane = floor(q);
+        float near = 1.0 - smoothstep(0.35, 1.0, max(w.x, w.y));
+        float random = cityHash(pane + 17.0 * number);
+
+        vec3 wall = vec3(0.78) * (0.86 + 0.14 * cityHash(vec2(number, 3.0)));
+        // String courses break up tall masonry; rain has left faint streaks on it.
+        if (!curtain) {
+          wall *= 1.0 - 0.16 * cityBand(q.y / 4.0, 0.0, 0.05, max(w.y / 4.0, 1e-4));
+          wall *= 0.95 + 0.05 * cityHash(vec2(floor(along * 1.7), number));
+        }
+        // Glass comes in blue, green, grey and bronze.
+        float kind = cityHash(vec2(number, 31.0));
+        vec3 glass = !curtain ? vec3(0.035, 0.042, 0.050)
+          : kind < 0.40 ? vec3(0.030, 0.070, 0.115) : kind < 0.62 ? vec3(0.030, 0.085, 0.080) : kind < 0.85 ? vec3(0.055, 0.065, 0.075) : vec3(0.100, 0.065, 0.040);
+        glass *= mix(1.0, 0.7 + 0.6 * random, near);
+
+        // Shop fronts: wide panes under a plain band, on the lowest storey.
+        float shop = smoothstep(0.0, 0.3, height + 0.5) * (1.0 - smoothstep(4.0, 4.3, height));
+        if (shop > 0.0 && !plain) {
+          float bay = along / 4.4, wb = max(fwidth(bay), 1e-4), rise = height, wr = max(fwidth(rise), 1e-4);
+          float front = cityBand(bay, 0.05, 0.95, wb) * clamp((rise - 0.4) / wr, 0.0, 1.0) * clamp((3.3 - rise) / wr, 0.0, 1.0);
+          window = mix(window, front, shop);
+          random = mix(random, cityHash(vec2(floor(bay), number)), shop);
+        }
+        surface = mix(wall, glass * untint, window);
+
+        // The sky, or the city below the horizon, mirrored in the glass by day;
+        // panes are never quite parallel.
+        vec3 mirrored = reflect(view, facing);
+        float rise = dot(mirrored, upEye) + (random - 0.5) * 0.10 * near;
+        vec3 sky = mix(vec3(0.55, 0.65, 0.74), vec3(0.10, 0.24, 0.50), smoothstep(0.0, 0.7, rise));
+        sky = mix(vec3(0.13, 0.135, 0.13), sky, smoothstep(-0.16, 0.06, rise));
+        float glint = pow(max(0.0, dot(mirrored, normalize(czm_viewRotation * u_sun))), 220.0) * step(0.001, sun);
+        float fresnel = (curtain ? 0.30 : 0.10) + 0.65 * pow(1.0 - clamp(-dot(view, facing), 0.0, 1.0), 4.0);
+        vec3 metal = !curtain || kind < 0.85 ? vec3(1.0) : vec3(1.0, 0.80, 0.58);
+        glow += (sky * metal * fresnel + vec3(1.0, 0.9, 0.72) * glint * (curtain ? 1.6 : 0.5)) * untint * window * (1.0 - u_night);
+
+        // Night: offices light whole stretches of a floor, homes single windows.
+        float share = 0.14 + 0.24 * cityHash(vec2(number, 11.0));
+        float lot = curtain ? cityHash(vec2(floor(q.x / 6.0), pane.y) + 5.0 * number) : random;
+        // Lights stay distinct farther out than window frames do; beyond that, a dim glow.
+        float apart = 1.0 - smoothstep(0.7, 1.8, max(curtain ? w.x / 6.0 : w.x, w.y));
+        float lit = mix(0.35 * share, step(1.0 - share, lot) * mix(0.8, 0.6 + 0.4 * random, near), apart);
+        lit = mix(lit, step(0.45, random), shop);
+        vec3 lamp = curtain ? vec3(1.0, 0.86, 0.66) : mix(vec3(1.0, 0.66, 0.34), vec3(1.0, 0.82, 0.58), random);
+        glow += lamp * untint * window * lit * mix(1.15, 0.40 + 0.55 * fract(q.y), near) * u_night;
       }
 
-      // Walls: metres along the wall and up it.
-      bool curtain = tint.b > tint.r + 0.015;
-      float along = dot(p.xy, normalize(vec2(-n.y, n.x) + vec2(1e-5, 0.0)));
-      vec2 module = curtain ? vec2(1.6, 3.9) : vec2(2.6 + 1.2 * seed, 3.2);
-      vec2 q = vec2(along, p.z) / module;
-      vec2 w = max(fwidth(q), vec2(1e-4));
-      vec4 opening = curtain
-        ? (seed < 0.4 ? vec4(0.0, 1.0, 0.24, 0.97) : vec4(0.07, 0.93, 0.10, 0.96))
-        : (seed < 0.25 ? vec4(0.03, 0.97, 0.34, 0.82) : vec4(0.27, 0.73, 0.26, 0.80));
-      float window = cityBand(q.x, opening.x, opening.y, w.x) * cityBand(q.y, opening.z, opening.w, w.y);
-      vec2 pane = floor(q);
-      float near = 1.0 - smoothstep(0.35, 1.0, max(w.x, w.y));
-      float random = cityHash(pane + 17.0 * number);
-
-      vec3 wall = vec3(0.92) * shade;
-      // A string course every few storeys breaks up tall masonry.
-      if (!curtain) wall *= 1.0 - 0.16 * cityBand(q.y / 4.0, 0.0, 0.05, max(w.y / 4.0, 1e-4));
-      vec3 glass = curtain ? mix(vec3(0.07, 0.13, 0.18), vec3(0.16, 0.25, 0.31), seed) : vec3(0.07, 0.085, 0.10);
-      glass *= mix(1.0, 0.7 + 0.6 * random, near);
-      material.diffuse = mix(wall, glass * untint, window);
-      material.specular = mix(vec3(0.03), vec3(curtain ? 0.22 : 0.10), window);
-      material.roughness = mix(0.92, curtain ? 0.12 : 0.25, window);
-      material.emissive += cityFill(material.diffuse, 0.0);
-
-      // The sky, or the city below the horizon, mirrored in the glass by day.
-      vec3 view = normalize(fsInput.attributes.positionEC);
-      vec3 facing = normalize(fsInput.attributes.normalEC);
-      vec3 mirrored = reflect(view, facing);
-      float rise = dot(mirrored, normalize(czm_viewRotation * u_siteUp));
-      vec3 sky = mix(vec3(0.66, 0.74, 0.80), vec3(0.20, 0.38, 0.62), smoothstep(0.0, 0.7, rise));
-      sky = mix(vec3(0.20, 0.21, 0.21), sky, smoothstep(-0.12, 0.06, rise));
-      float fresnel = (curtain ? 0.24 : 0.10) + 0.7 * pow(1.0 - clamp(-dot(view, facing), 0.0, 1.0), 4.0);
-      material.emissive += sky * untint * fresnel * window * mix(1.0, 0.8 + 0.4 * random, near) * (1.0 - u_night);
-
-      // Night: offices light whole stretches of a floor, homes single windows.
-      float share = 0.14 + 0.24 * cityHash(vec2(number, 11.0));
-      float lot = curtain ? cityHash(vec2(floor(q.x / 6.0), pane.y) + 5.0 * number) : random;
-      // Lights stay distinct farther out than window frames do; beyond that, a dim glow.
-      float apart = 1.0 - smoothstep(0.7, 1.8, max(curtain ? w.x / 6.0 : w.x, w.y));
-      float lit = mix(0.35 * share, step(1.0 - share, lot) * mix(0.8, 0.6 + 0.4 * random, near), apart);
-      vec3 lamp = curtain ? vec3(1.0, 0.86, 0.66) : mix(vec3(1.0, 0.66, 0.34), vec3(1.0, 0.82, 0.58), random);
-      material.emissive += lamp * untint * window * lit * mix(0.75, 0.45 + 0.5 * fract(q.y), near) * u_night;
-      cityUnlit(material);
+      vec3 color = surface * light + glow;
+      material.diffuse = mix(color, pow(cityHaze(u_night), vec3(2.2)) * untint, cityHazeAmount(length(eye)) * u_haze);
     }`,
   });
 }

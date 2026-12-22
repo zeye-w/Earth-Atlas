@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Viewer } from "cesium";
 import { FireworksOverlay, type FireworkSite } from "./FireworksOverlay";
+import type { CitySite } from "./cityContext";
 import type { FireworkStyle } from "./physics";
 import { getExperience } from "./experience";
 import { SpaceShow } from "./SpaceShow";
@@ -46,7 +47,7 @@ export function useFireworks(viewer: Viewer | null) {
     space.current?.stop();
     return overlay.current?.launch(site, style, getExperience().mode) ?? false;
   }, []);
-  const viewCity = useCallback((site: FireworkSite) => {
+  const viewCity = useCallback((site: CitySite) => {
     track("show", "city");
     space.current?.stop();
     return overlay.current?.viewCity(site) ?? false;

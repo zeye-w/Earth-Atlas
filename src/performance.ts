@@ -56,6 +56,20 @@ export function renderSettings(quality: RenderQuality, devicePixelRatio: number,
     tileCacheSize: profile.tileCacheSize,
   };
 }
+let current: RenderQuality = "balanced";
+/** The quality in use, for scenery outside React (set by useRenderQuality). */
+export const currentRenderQuality = (): RenderQuality => current;
+export function setCurrentRenderQuality(quality: RenderQuality): void { current = quality; }
+
+/**
+ * The 3D city: one steady resolution, since changing it at the start and end
+ * of every move is itself a visible hitch, and up to 60 frames a second in any
+ * quality, since the city is far cheaper to draw than the globe.
+ */
+export function cityRenderSettings(quality: RenderQuality, devicePixelRatio: number): RenderSettings {
+  const settings = renderSettings(quality, devicePixelRatio);
+  return { ...settings, targetFrameRate: 60, fxaa: true };
+}
 export const RENDER_QUALITY_LABELS: Readonly<Record<RenderQuality, string>> = {
   eco: "省电",
   balanced: "均衡",

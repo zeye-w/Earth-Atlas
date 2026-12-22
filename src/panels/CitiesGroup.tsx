@@ -2,7 +2,7 @@ import { t } from "../i18n";
 import { useSyncExternalStore } from "react";
 import { ArrowUpRight, Building2, LocateFixed } from "lucide-react";
 import { CITY_VIEWS, REGIONS, type CityView, type Region } from "../cityViews";
-import { canLoadCity, getCityStatus, subscribeCityStatus } from "../fireworks/cityContext";
+import { canLoadCity, getCityStatus, prepareCities, subscribeCityStatus } from "../fireworks/cityContext";
 import { LayerGroup, Segmented } from "../ui/controls";
 
 const VIEW_LABELS: Record<CityView, string> = { overview: "区域俯瞰", model: "城市模型" };
@@ -21,6 +21,7 @@ export function CitiesGroup({ view, onView, onFlyTo }: Props) {
   const Mark = model ? Building2 : LocateFixed;
   return (
     <LayerGroup title="CITIES" subtitle={t("城市快速定位")}>
+      <div onPointerEnter={prepareCities} onFocus={prepareCities}>
       {available && <div className="city-view"><Segmented label={t("城市视图")} options={CITY_VIEWS} value={view} onChange={onView} format={(v) => VIEW_LABELS[v]} /></div>}
       <div className="regions">
         {REGIONS.map((region) => (
@@ -32,8 +33,9 @@ export function CitiesGroup({ view, onView, onFlyTo }: Props) {
         ))}
       </div>
       {model && <p className="city-view-note" role="status">
-        {t(status === "loading" ? "正在加载三维建筑…" : status === "failed" ? "城市模型加载失败，可再次点击城市重试" : "建筑位置与轮廓来自 OpenStreetMap；外墙、屋顶、白天光照与夜间窗灯均为示意，不代表真实外观或当地此刻的情况")}
+        {t(status === "loading" ? "正在加载三维建筑…" : status === "failed" ? "城市模型加载失败，可再次点击城市重试" : "建筑、道路、水面和绿地来自 OpenStreetMap；外墙、屋顶、树木、天空、白天光照与夜间灯光均为示意，不代表真实外观或当地此刻的情况")}
       </p>}
+      </div>
     </LayerGroup>
   );
 }

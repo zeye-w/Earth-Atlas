@@ -1,0 +1,27 @@
+import { checkPlan, drawLight, drawPlan, plantTrees, roofLevels, type CityPlan, type Tree } from "./cityPlan.ts";
+
+/** Loads a city's plan, then draws its ground, and its light again whenever the Sun has moved. */
+export type PlanRequest = { type: "plan"; url: string; size: number; trees: number; reach: number } | { type: "light"; shadow: readonly [number, number] | null };
+export type PlanReply = { type: "plan"; half: number; ground: ImageBitmap; trees: Tree[]; roofs: Uint8Array } | { type: "light"; light: ImageBitmap } | { type: "error"; message: string };
+
+const post = (reply: PlanReply, transfer: Transferable[] = []) => (self as unknown as { postMessage(message: PlanReply, transfer: Transferable[]): void }).postMessage(reply, transfer);
+let plan: CityPlan | null = null, size = 4096;
+
+self.onmessage = async (event: MessageEvent<PlanRequest>) => {
+  const request = event.data;
+  try {
+    if (request.type === "plan") {
+      const response = await fetch(request.url);
+      if (!response.ok) throw new Error("City plan HTTP " + response.status);
+      plan = checkPlan(await response.json() as CityPlan);
+      size = request.size;
+      const ground = drawPlan(plan, size).transferToImageBitmap(), roofs = roofLevels(plan);
+      post({ type: "plan", half: plan.half, ground, trees: plantTrees(plan, request.trees, request.reach), roofs }, [ground, roofs.buffer as ArrayBuffer]);
+    } else if (plan) {
+      const light = drawLight(plan, size, request.shadow).transferToImageBitmap();
+      post({ type: "light", light }, [light]);
+    }
+  } catch (error) {
+    post({ type: "error", message: String(error) });
+  }
+};

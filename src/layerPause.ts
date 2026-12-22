@@ -9,6 +9,9 @@ import { isFarView, onFarView } from "./farView.ts";
 let city = false;
 const listeners = new Set<(paused: boolean) => void>();
 
+/** The 3D city view is on screen, or being flown to. */
+export const cityFocused = (): boolean => city;
+
 export const layersPaused = (): boolean => city || isFarView();
 
 export function setCityFocus(value: boolean): void {

@@ -3,7 +3,8 @@ import {
   PointPrimitiveCollection, PolylineCollection, Transforms, type Billboard, type PointPrimitive, type Polyline, type Viewer,
 } from "cesium";
 import { createFireworkShow, particleAt, type FireworkShow, type FireworkStyle } from "./physics.ts";
-import { CityContext, retainCity } from "./cityContext.ts";
+import { CityContext, retainCity, type CitySite } from "./cityContext.ts";
+import { CITY_START, orbitPose } from "./cityCamera.ts";
 import { RocketOverlay } from "./RocketOverlay.ts";
 import type { ExperienceMode } from "./experience.ts";
 import { EFFECT_BLEND, effectTexture } from "./visualTextures.ts";
@@ -12,8 +13,6 @@ import { sparkWake } from "./showVisuals.ts";
 
 /** City buildings this close to a launch pad are hidden: the launch complex stands there. */
 const PAD_CLEARING_M = 320;
-/** The city view looks out from higher up than a show, so its detailed imagery reaches farther (degrees; about 6.5 km), twice as far as its buildings. */
-const CITY_IMAGERY_SPAN = 0.06;
 
 export interface FireworkSite { longitude: number; latitude: number; label: string }
 
@@ -106,33 +105,33 @@ export class FireworksOverlay {
     return true;
   }
 
-  /** The city backdrop on its own: fly down to a site's 3D buildings, without a show. */
-  viewCity(site: FireworkSite): boolean {
+  /** The city by itself, without a show: loads during the flight down to it. */
+  viewCity(site: CitySite): boolean {
     if (this.disposed || this.viewer.isDestroyed()) return false;
     this.stop();
-    // Another city's buildings must not stream on during the flight.
     this.clearBackdrop();
     const token = ++this.generation;
-    this.previousMinimumZoom = this.restoreMinimumZoom();
-    this.viewer.scene.screenSpaceCameraController.minimumZoomDistance = 100;
     this.pendingFlight = true;
+    void this.cityContext.view(site);
+    const frame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(site.longitude, site.latitude));
+    const { position, direction, up } = orbitPose(CITY_START);
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    this.viewer.camera.flyToBoundingSphere(new BoundingSphere(Cartesian3.fromDegrees(site.longitude, site.latitude, 80), 500), {
-      offset: new HeadingPitchRange(0, CesiumMath.toRadians(-16), 2600),
+    this.viewer.camera.flyTo({
+      destination: Matrix4.multiplyByPoint(frame, position, new Cartesian3()),
+      orientation: { direction: Matrix4.multiplyByPointAsVector(frame, direction, new Cartesian3()), up: Matrix4.multiplyByPointAsVector(frame, up, new Cartesian3()) },
       duration: reducedMotion ? 0 : 2.4,
       complete: () => {
         if (this.generation !== token || this.disposed) return;
-        this.viewer.camera.lookAtTransform(Matrix4.IDENTITY);
         this.pendingFlight = false;
-        void this.cityContext.show(site, 0, CITY_IMAGERY_SPAN, true);
-        // As after a show: both are undone once the camera climbs away.
-        this.deferMinimumZoomRestore();
+        this.cityContext.arrive();
+        // As after a show: hidden once the camera climbs away.
         this.deferCityHide();
       },
       cancel: () => {
         if (this.generation !== token) return;
         this.pendingFlight = false; // Already being cancelled: stop() must not cancel it again.
         this.stop();
+        this.clearBackdrop();
       },
     });
     return true;
