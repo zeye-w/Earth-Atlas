@@ -69,7 +69,7 @@ test("every launch site has its surroundings, nearby pads share them, and others
     assert.equal(launchPlace(site).id, site.id);
   }
   // SLC-41 at Cape Canaveral.
-  assert.equal(launchPlace({ latitude: 28.5834, longitude: -80.583 }).id, "ksc");
+  assert.equal(launchPlace({ latitude: 28.5834, longitude: -80.583 }).id, "ccsfs");
   const lost = launchPlace({ latitude: -30, longitude: 20 });
   assert.equal(lost.id, null); assert.equal(lost.longitude, 20);
   assert.ok(checkPlan(emptyPlan()).ground);
