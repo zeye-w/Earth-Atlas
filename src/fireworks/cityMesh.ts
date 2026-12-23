@@ -2,6 +2,8 @@ import { eiffelTower } from "./eiffelTower.ts";
 import { orientalPearl } from "./orientalPearl.ts";
 import earcut from "earcut";
 import { unpackLine, type CityPlan } from "./cityPlan.ts";
+import { landmarksOf, placed, replaces } from "./landmarks/index.ts";
+import { MATERIALS, type ModelFace, type Surface } from "./landmarks/shape.ts";
 import { onRoof, roofFittings, type Point3 } from "./cityRoofs.ts";
 export type { Point3 };
 
@@ -22,10 +24,16 @@ export const TINTS = {
   pearl: ["#a34b68", "#c4c3c0"],
   /** On the roofs (cityRoofs.ts): metal and concrete, wood, a warning light. */
   fittings: ["#c3c4c2", "#8a6248", "#e0453a"],
+  /** Surfaces of the landmark models (landmarks/shape.ts), in the order of MATERIALS. */
+  landmarks: Object.values(MATERIALS),
 } as const;
 const GLASS = 0, MASONRY = TINTS.glass.length, PLAIN = MASONRY + TINTS.masonry.length;
 /** Tints from here on are not facades. */
 export const FITTINGS = PLAIN + 1 + TINTS.pearl.length;
+/** Tints from here on are the landmarks'. */
+export const LANDMARK_TINTS = FITTINGS + TINTS.fittings.length;
+const WINDOWED = { glass: GLASS, paleGlass: GLASS + 2, stoneWindows: MASONRY, brickWindows: MASONRY + 1 } as const;
+const surfaceTint = (surface: Surface): number => surface in WINDOWED ? WINDOWED[surface as keyof typeof WINDOWED] : LANDMARK_TINTS + Object.keys(MATERIALS).indexOf(surface);
 const FITTING_TINT = { metal: FITTINGS, wood: FITTINGS + 1, beacon: FITTINGS + 2 } as const;
 
 const scatter = (n: number) => (Math.imul(n ^ (n >>> 7), 2654435761) >>> 16) & 0xffff;
@@ -191,14 +199,30 @@ function stoodOn(plan: CityPlan): Set<number> {
   return out;
 }
 
+/** Mapped buildings that a landmark's model stands in for. */
+export function landmarkBlocks(plan: CityPlan): ReadonlySet<number> {
+  const landmarks = landmarksOf(plan), gone = new Set<number>();
+  if (landmarks.length) plan.buildings.forEach(([, , kind, , , [outer]], index) => {
+    if (kind === 5) return;
+    const points = unpackLine(outer, plan.unit), count = points.length / 2;
+    let x = 0, y = 0;
+    for (let i = 0; i < points.length; i += 2) { x += points[i] / count; y += points[i + 1] / count; }
+    if (landmarks.some((landmark) => replaces(landmark, x, y))) gone.add(index);
+  });
+  return gone;
+}
+/** All landmark faces of a city, where they stand. */
+export const landmarkFaces = (plan: CityPlan): ModelFace[] => landmarksOf(plan).flatMap(placed);
+
 /** All buildings within `reach` metres as meshes ready for the graphics card; `details` adds what stands on their roofs. */
 export function buildMesh(plan: CityPlan, reach: number, details = false): MeshChunk[] {
   const chunks = new Map<string, ChunkBuilder>(), fittings = new Map<string, ChunkBuilder>();
   const looks = looksOf(plan), carrying = details ? stoodOn(plan) : new Set<number>();
   const { longitude = 0, latitude = 0 } = plan as CityPlan & { longitude?: number; latitude?: number };
   const tanks = Math.hypot(longitude + 74, latitude - 40.75) < 0.5;
+  const gone = landmarkBlocks(plan);
   plan.buildings.forEach(([topUnits, baseUnits, kind, roof, riseUnits, packed], index) => {
-    if (kind === 5) return;
+    if (kind === 5 || gone.has(index)) return;
     const { number, tint } = looks[index];
     const rings = packed.map((ring, i) => {
       const points = unpackLine(ring, plan.unit), counterClockwise = signedArea(points) > 0;
@@ -254,6 +278,12 @@ export function buildMesh(plan: CityPlan, reach: number, details = false): MeshC
     for (const { face, rose } of orientalPearl()) tower.face(face.map((point): Point3 => [point[0] + x, point[1] + y, point[2]]), 0, PLAIN + (rose ? 1 : 2));
     chunks.set("landmark", tower);
   }
+  // One piece each: they are few, and seen from afar.
+  landmarksOf(plan).forEach((landmark, i) => {
+    const model = new ChunkBuilder(1 << 16);
+    for (const { points, surface, look } of placed(landmark)) model.face(points, look, surfaceTint(surface));
+    chunks.set("landmark-" + i, model);
+  });
   const finish = (builders: Map<string, ChunkBuilder>) => [...builders.values()].filter((chunk) => chunk.indices.length > 0).map((chunk) => chunk.finish());
   return [...finish(chunks), ...finish(fittings).map((chunk) => ({ ...chunk, reach: FITTINGS_SEEN_M }))];
 }

@@ -364,13 +364,21 @@ export function drawLight(plan: CityPlan, size: number, shadow: readonly [number
 }
 
 /** Roof heights without margins, for the shader (cityFacade.ts: HEIGHTS_GLSL): red, 2.5 m a step. */
-export function drawHeights(plan: CityPlan, size: number): OffscreenCanvas {
+export function drawHeights(plan: CityPlan, size: number, gone: ReadonlySet<number> = new Set(), faces: readonly { points: readonly (readonly [number, number, number])[] }[] = []): OffscreenCanvas {
   const [canvas, context] = planCanvas(wholePlan(plan), size, "#000");
-  for (const [top, , , , , rings] of [...plan.buildings].sort((a, b) => a[0] - b[0])) {
+  for (const [top, , , , , rings] of plan.buildings.filter((_, index) => !gone.has(index)).sort((a, b) => a[0] - b[0])) {
     context.fillStyle = `rgb(${Math.min(255, Math.round(top * plan.unit / ROOF_STEP_M))},0,0)`;
     context.beginPath();
     for (const ring of rings) trace(context, unpackLine(ring, plan.unit), true);
     context.fill("evenodd");
+  }
+  // Landmark models, seen from above, their highest parts last.
+  const lids = faces.map(({ points }) => ({ points, high: points.reduce((sum, point) => sum + point[2], 0) / points.length })).sort((a, b) => a.high - b.high);
+  for (const { points, high } of lids) {
+    context.fillStyle = `rgb(${Math.min(255, Math.max(0, Math.round(high / ROOF_STEP_M)))},0,0)`;
+    context.beginPath();
+    trace(context, points.flatMap(([x, y]) => [x, y]), true);
+    context.fill();
   }
   return canvas;
 }

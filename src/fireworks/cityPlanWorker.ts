@@ -1,7 +1,7 @@
 import { boatPlaces, lampPlaces } from "./cityFurniture.ts";
 import { buildNet } from "./cityTraffic.ts";
 import type { StreetThings } from "./cityStreets.ts";
-import { buildMesh, type MeshChunk } from "./cityMesh.ts";
+import { buildMesh, landmarkBlocks, landmarkFaces, type MeshChunk } from "./cityMesh.ts";
 import { checkPlan, drawHeights, drawLight, drawPlan, emptyPlan, plantTrees, roofLevels, type CityPlan, type PlanWindow, type Tree } from "./cityPlan.ts";
 
 /** Loads a city's plan, builds its buildings, then draws its ground, its light again whenever the Sun has moved, and a finer piece of both around the point looked at. */
@@ -28,7 +28,7 @@ self.onmessage = async (event: MessageEvent<PlanRequest>) => {
       size = request.size;
       const chunks = buildMesh(plan, request.reach, true);
       post({ type: "buildings", chunks }, chunks.flatMap((chunk) => [chunk.vertices, chunk.indices.buffer as ArrayBuffer]));
-      const ground = drawPlan(plan, size).transferToImageBitmap(), roofs = roofLevels(plan), heights = drawHeights(plan, size / 2).transferToImageBitmap();
+      const ground = drawPlan(plan, size).transferToImageBitmap(), roofs = roofLevels(plan), heights = drawHeights(plan, size / 2, landmarkBlocks(plan), landmarkFaces(plan)).transferToImageBitmap();
       trees = plantTrees(plan, request.trees, request.reach);
       post({ type: "plan", half: plan.half, base: plan.ground ?? null, ground, heights, trees, roofs }, [ground, heights, roofs.buffer as ArrayBuffer]);
       if (!plan.ground) {

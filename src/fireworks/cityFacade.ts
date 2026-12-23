@@ -1,3 +1,6 @@
+import { MATERIALS } from "./landmarks/shape.ts";
+const GLAZE = Object.keys(MATERIALS).indexOf("glaze"), LAMP = Object.keys(MATERIALS).indexOf("lamp");
+
 /**
  * The air between the eye and the city: the colour everything fades to, and how
  * far it has faded (display values). `air` names a vec4 uniform: dusk, a grey sky
@@ -185,6 +188,28 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         if (at.z > u_top && m.z > 0.0) break;
       }
       return vec4(sky, 0.0);
+    }
+    // Landmark models (landmarks/shape.ts): solid surfaces, floodlit from below at night; mirroring roofs and shining lamps.
+    vec3 cityLandmark(vec3 p, vec3 n, vec3 ray, float far, vec3 tint, float material, float night, float march) {
+      vec3 untint = pow(1.0 / max(tint, vec3(0.2)), vec3(2.2));
+      float sunlit = night < 1.0 && march > 0.5 && dot(n, u_sunLocal) > 0.0 ? citySunlit(p, n) : 1.0, lamps = max(night, min(1.0, 1.7 * night * u_air.x));
+      vec3 color;
+      if (material > ${(LAMP - 0.5).toFixed(1)}) color = vec3(0.60) * mix(cityDaylight(n, sunlit, 1.0), vec3(1.7), lamps);
+      else if (material > ${(GLAZE - 0.5).toFixed(1)}) {
+        vec3 m = reflect(ray, n);
+        vec4 met = cityMirror(p + n * 4.0, m, night);
+        float fresnel = 0.34 + 0.60 * pow(1.0 - clamp(-dot(ray, n), 0.0, 1.0), 4.0);
+        color = mix(cityMirroredSky(m, night), met.rgb, met.w) * fresnel * untint * 0.9 + vec3(0.05) * cityDaylight(n, sunlit, 1.0) * (1.0 - night);
+        color += vec3(0.16, 0.12, 0.07) * lamps * untint;
+      } else {
+        // Weathered a little; rain has run down the walls.
+        float stain = 0.86 + 0.16 * cityNoise(vec2(dot(p.xy, vec2(0.8, 0.6)) * 0.6, p.z * 0.06)) + 0.08 * (cityNoise(p.xy * 0.7 + p.z * 0.5) - 0.5);
+        color = vec3(0.80) * stain * mix(cityDaylight(n, sunlit, citySky(p, n)), vec3(0.026, 0.031, 0.052), night);
+        color = citySnow(color, p, smoothstep(0.55, 0.85, n.z), untint);
+        // Floodlights stand around its foot and on its ledges: faces turned up stay dark.
+        color += vec3(0.62, 0.46, 0.27) * stain * lamps * (0.35 + 0.65 * max(0.0, -dot(n, ray))) * mix(1.0, 0.45, smoothstep(0.2, 0.9, n.z));
+      }
+      return mix(color, pow(cityHaze(night), vec3(2.2)) * untint, cityHazeAmount(far));
     }
     vec3 cityFacade(vec3 p, vec3 n, vec3 ray, float far, vec3 tint, float number, float night, float march) {
       // The tint multiplies display values, this shader works in linear ones.
