@@ -89,7 +89,7 @@ void main() {
   if (a_spread.x != 0.0) {
     // Lights are round and turned to the eye, and stay visible as sparks from far off.
     bool street = a_normalPart.w == ${LAMP}.0;
-    float size = street ? max(0.24 + 0.16 * u_night, far * 0.0021 * u_night) : max(0.12 + 0.05 * u_night, far * 0.0016 * u_night);
+    float size = street ? max(0.24 + 0.16 * u_night, far * 0.0015 * u_night) : max(0.12 + 0.05 * u_night, far * 0.00115 * u_night);
     vec3 way = normalize(czm_normal * v_normal);
     // Not through the car: only from where it shines to.
     if (!street && dot(way, v_positionEC) > 0.0) size = 0.0;
