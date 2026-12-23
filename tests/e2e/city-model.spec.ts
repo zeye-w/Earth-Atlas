@@ -73,13 +73,13 @@ test("cinema mode plays the whole site as one film and gives the page back", asy
   await page.getByRole("button", { name: "电影模式" }).click();
   const cinema = page.locator(".cinema"), curtain = page.locator(".cinema-curtain");
   const skipTo = async (scene: number) => {
-    while (await page.locator(".cinema-reel .seen").count() < scene) { await page.keyboard.press("ArrowRight"); await page.waitForTimeout(1_500); }
+    while (await page.locator(".cinema-reel .seen").count() < scene) await page.keyboard.press("ArrowRight");
   };
   await expect(cinema).toContainText("此刻的地球", { timeout: 60_000 });
   await expect(page.locator("#earth-layer-panel")).toBeHidden();
   // One view of the globe to another, then from the globe to a launch pad and out into space.
   await skipTo(4);
-  await expect(cinema).toContainText("环太平洋火环");
+  await expect(cinema).toContainText("环太平洋火环", { timeout: 60_000 });
   await skipTo(9);
   await expect(cinema).toContainText("文昌");
   await expect(cinema.locator(".cinema-count")).toBeVisible({ timeout: 90_000 });

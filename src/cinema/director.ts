@@ -23,7 +23,7 @@ function publish(patch: Partial<CinemaState>) { state = { ...state, ...patch }; 
 export interface FilmSet {
   /** Remembers the page as it is and clears it for the film. */
   open(): void;
-  /** Only this scene's layers; none of them for a city, launch or fireworks. */
+  /** Only this scene's layers. */
   dress(scene: Scene): void;
   /** "missing": there is nothing to show (no storm right now, a source that is down). */
   ready(scene: Scene): "ready" | "loading" | "missing";
@@ -151,6 +151,8 @@ export class Cinema {
 
   private open(first: boolean): void {
     const run = ++this.run, stage = this.scene.shot === "stage";
+    // The reel moves on at once; the caption follows with the picture.
+    publish({ index: this.index });
     cancelAnimationFrame(this.frame);
     window.clearTimeout(this.timer);
     // From one view of the globe to another: through the last picture. A scene skipped before it was seen has none.
@@ -185,8 +187,10 @@ export class Cinema {
       this.wait(run);
       return;
     }
-    if (!this.onStage) this.set?.dress(scene);
-    else if (this.take === 0) this.overlay.steer(null);
+    if (this.take === 0) {
+      this.set?.dress(scene);
+      if (this.onStage) this.overlay.steer(null);
+    }
     this.onStage = true;
     this.dissolve?.clear();
     if (scene.topic === "launch") {
@@ -212,7 +216,7 @@ export class Cinema {
 
   private caption(title: string, note: string): void {
     const { topic, label, credit } = this.scene;
-    publish({ topic, label, title, note, credit: credit ?? "", index: this.index });
+    publish({ topic, label, title, note, credit: credit ?? "" });
   }
 
   /** The next city or launch site comes over the network while something else is on. */

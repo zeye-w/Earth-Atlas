@@ -56,7 +56,7 @@ export function CinemaView({ onNext, onExit }: { onNext: () => void; onExit: () 
   return (
     <section className={"cinema" + (awake ? "" : " asleep")} aria-label={t("电影模式")}>
       <div className="cinema-bar top" /><div className="cinema-bar bottom" />
-      {cinema.title && <div className="cinema-caption" key={cinema.index + cinema.title}>
+      {cinema.title && <div className="cinema-caption" key={cinema.topic + cinema.title}>
         <small>{t(cinema.label)}</small>
         <strong>{t(cinema.title)}</strong>
         <p>{t(cinema.note)}</p>
@@ -73,7 +73,7 @@ export function CinemaView({ onNext, onExit }: { onNext: () => void; onExit: () 
         <button type="button" onClick={onNext}><SkipForward size={14} aria-hidden="true" />{t("下一个场景")}</button>
         <button type="button" onClick={onExit}><X size={14} aria-hidden="true" />{t("退出电影模式")}</button>
       </div>
-      <p className="cinema-credit">{cinema.credit && <>{cinema.credit} · </>}{FILM[cinema.index].shot === "stage" && <>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors · <a href="https://overturemaps.org/" target="_blank" rel="noreferrer">Overture Maps</a> · </>}NASA GIBS · Natural Earth · CesiumJS</p>
+      <p className="cinema-credit">{cinema.credit && <>{cinema.credit} · </>}{["city", "launch", "fireworks"].includes(cinema.topic) && <>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors · <a href="https://overturemaps.org/" target="_blank" rel="noreferrer">Overture Maps</a> · </>}NASA GIBS · Natural Earth · CesiumJS</p>
     </section>
   );
 }

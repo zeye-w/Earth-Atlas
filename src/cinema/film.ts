@@ -57,7 +57,8 @@ export const FILM: readonly Scene[] = [
     seconds: 12, layers: { ...DAY, cables: true },
     shot: { kind: "look", from: "map", start: look(-58, 26, 8_200, 0, -78), end: look(-22, 42, 6_000, 22, -58) } },
   { topic: "city", title: "", note: "", label: ART, seconds: 0, layers: {}, shot: "stage" },
-  { topic: "launch", title: "", note: "", label: ART, seconds: 0, layers: {}, shot: "stage" },
+  // Over a pad the layers are out of sight, but their data come in: the satellites are ready when the rocket has gone.
+  { topic: "launch", title: "", note: "", label: ART, seconds: 0, layers: { lights: true, starlink: true }, shot: "stage" },
   { topic: "satellites", title: "近地轨道上的星群", note: "数千颗星链卫星，每 95 分钟左右绕地球一圈", label: MODEL, credit: "CelesTrak",
     seconds: 13, layers: { dayNight: true, lights: true, starlink: true },
     shot: { kind: "look", from: "sun", start: look(66, 8, 9_000, 0, -90), end: look(112, 24, 15_000, 0, -90) } },
