@@ -29,7 +29,7 @@ from shapely.ops import transform
 # A level's edges must lie on nodes of the first one.
 SITES = {"zermatt": (46.0207, 7.7491, [(0, 0, 1025, 32), (0, 0, 1025, 8), (-7040, -4928, 513, 8)])}
 UNIT = 0.25
-CLASSES = {"barren": 0, "forest": 1, "grass": 2, "crop": 2, "moss": 2, "wetland": 2, "shrub": 3, "snow": 4, "urban": 0}
+CLASSES = {"barren": 0, "forest": 1, "grass": 2, "crop": 2, "moss": 2, "wetland": 2, "shrub": 3, "snow": 4, "urban": 5}
 OUT = Path(__file__).resolve().parents[2] / "public" / "data" / "cities"
 GLO30 = "/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N{0:02d}_00_E{1:03d}_00_DEM/Copernicus_DSM_COG_10_N{0:02d}_00_E{1:03d}_00_DEM.tif"
 STAC = "https://data.geo.admin.ch/api/stac/v0.9/collections/ch.swisstopo.swissalti3d/items"
