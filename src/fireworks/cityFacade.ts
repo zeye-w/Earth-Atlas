@@ -1,5 +1,6 @@
 import { MATERIALS } from "./landmarks/shape.ts";
 const GLAZE = Object.keys(MATERIALS).indexOf("glaze"), LAMP = Object.keys(MATERIALS).indexOf("lamp");
+const STEEL = Object.keys(MATERIALS).indexOf("steel");
 
 /**
  * The air between the eye and the city: the colour everything fades to, and how
@@ -206,7 +207,8 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         float stain = 0.86 + 0.16 * cityNoise(vec2(dot(p.xy, vec2(0.8, 0.6)) * 0.6, p.z * 0.06)) + 0.08 * (cityNoise(p.xy * 0.7 + p.z * 0.5) - 0.5);
         color = vec3(0.80) * stain * mix(cityDaylight(n, sunlit, citySky(p, n)), vec3(0.026, 0.031, 0.052), night);
         color = citySnow(color, p, smoothstep(0.55, 0.85, n.z), untint);
-        // Floodlights stand around its foot and on its ledges: faces turned up stay dark.
+        // Floodlights stand around its foot and on its ledges: faces turned up stay dark, and the metal ribs of a skyscraper are hardly reached.
+        lamps *= 1.0 - 0.82 * smoothstep(40.0, 130.0, p.z) * (1.0 - step(0.5, abs(material - ${STEEL.toFixed(1)})));
         color += vec3(0.62, 0.46, 0.27) * stain * lamps * (0.35 + 0.65 * max(0.0, -dot(n, ray))) * mix(1.0, 0.45, smoothstep(0.2, 0.9, n.z));
       }
       return mix(color, pow(cityHaze(night), vec3(2.2)) * untint, cityHazeAmount(far));
