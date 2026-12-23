@@ -283,7 +283,14 @@ h1.compact em { margin-left:.25em; }
 /* In the bottom left corner, clear of the skyline: beside the open side card, above the centred dock and hint where the screen is too narrow for both in one row. */
 .city-bar { position:absolute; left:clamp(12px,2vw,28px); bottom:var(--city-bar-bottom, 172px); display:flex; align-items:center; gap:9px; max-width:calc(100% - 32px); padding:4px; border-radius:999px; font-size:12px; color:var(--text); background:var(--glass-sheen), var(--glass-tint-solid); border:1px solid var(--line); box-shadow:var(--glass-shadow); white-space:nowrap; }
 .city-bar .segmented { width:min(264px, 52vw); border-radius:999px; }
+.city-bar .segmented { grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:1fr; }
 .city-bar .segmented button { border-radius:999px; }
+.city-weather { display:flex; gap:2px; }
+.city-weather button { display:grid; place-items:center; width:32px; height:30px; border:0; border-radius:999px; background:transparent; color:var(--text-2); }
+.city-weather button:hover { background:var(--fill-hover); color:var(--text); }
+.city-weather button[aria-checked="true"] { background:var(--fill-strong); color:var(--text); }
+.city-weather button:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
+@media(max-width:600px) { .city-bar { gap:4px; } .city-bar .segmented { width:auto; } .city-weather button { width:28px; } .city-leave { padding:8px 9px; } }
 .city-view .segmented { grid-template-columns:repeat(2,1fr); }
 .city-leave { display:flex; align-items:center; gap:6px; padding:8px 13px; border:0; border-radius:999px; background:transparent; color:var(--text-2); font-size:11px; }
 .city-leave:hover { background:var(--fill-hover); color:var(--text); }

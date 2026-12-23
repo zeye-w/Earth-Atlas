@@ -1,5 +1,5 @@
 import {
-  Cartesian3, Cartographic, DirectionalLight, Ellipsoid, Matrix3, Matrix4,
+  Cartesian3, Cartographic, Color, DirectionalLight, Ellipsoid, Matrix3, Matrix4,
   Simon1994PlanetaryPositions, Transforms, type Light, type SkyBox, type Viewer,
 } from "cesium";
 import { currentRenderQuality } from "../performance.ts";
@@ -40,13 +40,22 @@ function publish(next: CityStatus) {
   listeners.forEach(listener => listener());
 }
 
-/** The city view's light: "day" is an illustrative afternoon sun, "night" a dark sky with the lights on, "live" the real one at the scene's time. */
-export type CityLight = "day" | "night" | "live";
-export const CITY_LIGHTS: readonly CityLight[] = ["day", "night", "live"];
+/** The city view's light: "day" is an illustrative afternoon sun, "dusk" one just above the horizon, "night" a dark sky with the lights on, "live" the real one at the scene's time. */
+export type CityLight = "day" | "dusk" | "night" | "live";
+export const CITY_LIGHTS: readonly CityLight[] = ["day", "dusk", "night", "live"];
 let light: CityLight = "day";
 export const getCityLight = () => light;
 export function setCityLight(next: CityLight) {
   light = next;
+  listeners.forEach(listener => listener());
+}
+/** The city's weather, illustrative like its light; launch sites keep a clear sky. */
+export type CityWeather = "clear" | "rain" | "fog";
+export const CITY_WEATHERS: readonly CityWeather[] = ["clear", "rain", "fog"];
+let weather: CityWeather = "clear";
+export const getCityWeather = () => weather;
+export function setCityWeather(next: CityWeather) {
+  weather = next;
   listeners.forEach(listener => listener());
 }
 // The city view (not a show) is on screen: the globe then shows its loading note and light switch.
@@ -75,6 +84,14 @@ export function prepareCity(id: string): void {
 
 /** 0 by day, 1 by night, in between at dusk; `rise` is the sine of the Sun's height. */
 export const nightAt = (rise: number): number => 1 - Math.min(1, Math.max(0, (rise + 0.1) / 0.13));
+
+/** How much of the glow around sunrise and sunset there is. */
+export const duskAt = (rise: number): number => {
+  const ease = (from: number, to: number) => { const t = Math.min(1, Math.max(0, (rise - from) / (to - from))); return t * t * (3 - 2 * t); };
+  return ease(-0.20, -0.03) * (1 - ease(0.07, 0.32));
+};
+/** Dusk: the Sun low in the west-south-west, windows and street lamps coming on. */
+const DUSK_NIGHT = 0.46, DUSK_SUN = Cartesian3.normalize(new Cartesian3(-0.90, -0.42, 0.10), new Cartesian3());
 
 /** Metres east and north that a building's shadow reaches per metre of height, or null when the Sun is (nearly) down. `sun`: unit vector, east-north-up. */
 export function shadowReach(sun: Cartesian3): [number, number] | null {
@@ -107,6 +124,7 @@ export class CityContext {
   private arrived = false;
   private viewedId: string | null = null;
   private lightBefore: CityLight | null = null;
+  private weatherBefore: CityWeather | null = null;
   private veil: SkyVeil | null = null;
   /** A show moves the camera itself. */
   guided = false;
@@ -136,6 +154,8 @@ export class CityContext {
     const camera = this.camera = new CityCamera(this.viewer, frame, CITY_RADIUS_M * CAMERA_REACH, start);
     const toSite = Matrix4.inverseTransformation(frame, new Matrix4());
     const dayLight = new DirectionalLight({ direction: dayLightDirection(site), intensity: 2 });
+    const duskSun = Matrix4.multiplyByPointAsVector(frame, DUSK_SUN, new Cartesian3());
+    const duskLight = new DirectionalLight({ direction: Cartesian3.negate(duskSun, new Cartesian3()), color: Color.fromCssColorString("#ffb070"), intensity: 1.6 });
     const daySun = Cartesian3.negate(dayLight.direction, new Cartesian3());
     this.pacer = new FramePacer(this.viewer);
     this.photo = new CityLook(this.viewer);
@@ -143,6 +163,7 @@ export class CityContext {
     // Floodlights below the clouds; above them the globe's night side.
     const floodlight = new DirectionalLight({ direction: dayLight.direction, intensity: 0.55 });
     const nightSide = new DirectionalLight({ direction: Ellipsoid.WGS84.geodeticSurfaceNormalCartographic(Cartographic.fromDegrees(site.longitude, site.latitude), new Cartesian3()), intensity: 2 });
+    const up = Matrix4.multiplyByPointAsVector(frame, Cartesian3.UNIT_Z, new Cartesian3());
     let grounded = false;
     const stillLife = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const scenery = this.scenery = new CityScenery(this.viewer, frame, {
@@ -166,20 +187,26 @@ export class CityContext {
       if (holding) scene.screenSpaceCameraController.enableInputs = false;
       this.useScenery(near);
       if (this.pacer) this.pacer.measuring = (holding || this.guided) && status === "ready";
-      if (this.pacer) this.pacer.living = holding && status === "ready" && scenery.lively && !stillLife;
-      const day = light === "day";
+      const raining = !launch && weather === "rain", foggy = !launch && weather === "fog";
+      if (this.pacer) this.pacer.living = holding && status === "ready" && (scenery.lively || raining) && !stillLife;
+      // There is no dusk at a launch site: a rocket and its smoke know only day and night.
+      const dusky = light === "dusk" && !launch, day = light === "day" || (light === "dusk" && launch);
       if (launch) this.useLight(day ? dayLight : light === "live" ? null : near ? floodlight : nightSide);
-      else this.useLight(day && near ? dayLight : null);
+      else this.useLight(!near ? null : day ? dayLight : dusky ? duskLight : null);
       this.veil?.set(this.guided ? veilAt(this.viewer.camera.positionCartographic.height) : 0, day ? 0 : 1);
       if (near) {
-        const sun = day ? daySun : this.sunDirection(), local = Matrix4.multiplyByPointAsVector(toSite, sun, new Cartesian3());
-        const night = day ? 0 : light === "night" ? 1 : nightAt(local.z);
+        const sun = day ? daySun : dusky ? duskSun : this.sunDirection(), local = Matrix4.multiplyByPointAsVector(toSite, sun, new Cartesian3());
+        let night = day ? 0 : dusky ? DUSK_NIGHT : light === "night" ? 1 : nightAt(local.z);
+        const dusk = launch || day || light === "night" ? 0 : dusky ? 1 : duskAt(local.z);
+        // A rainy day is dim enough for some lamps.
+        night = Math.max(night, raining ? 0.20 : 0);
         // Real shadows, on each other too, only where the graphics card has room; painted ones on the ground otherwise.
         const cast = currentRenderQuality() === "high";
         this.useShadows(cast && night < 1);
         this.liveNight = night;
-        scenery.setSun(sun, night, cast);
-        this.photo?.set(true, night);
+        scenery.setSun(sun, night, cast, dusk, raining ? 1 : 0, foggy ? 1 : 0);
+        const down = this.viewer.camera.directionWC;
+        this.photo?.set(true, night, raining ? 1 : 0, Math.max(0.25, Math.sqrt(Math.max(0, 1 - Cartesian3.dot(down, up) ** 2))));
         scenery.setFocus(camera.view.east, camera.view.north, camera.view.distance);
         scenery.setShadow(cast || night === 1 ? null : shadowReach(local));
       } else { this.useShadows(false); this.photo?.set(false, 0); }
@@ -197,13 +224,15 @@ export class CityContext {
   get open(): string | null { return this.arrived && this.sceneryOn ? this.viewedId : null; }
 
   /** 0 by day, 1 by night, for what a show adds to the scenery. */
-  get night(): number { return light === "day" ? 0 : light === "night" ? 1 : this.liveNight; }
+  get night(): number { return light === "day" ? 0 : light === "dusk" ? DUSK_NIGHT : light === "night" ? 1 : this.liveNight; }
 
   /** Whether a roof reaches above `height` metres at a place (metres east and north). */
   blocked(east: number, north: number, height: number): boolean { return (this.camera?.roofAt(east, north) ?? 0) > height; }
 
   /** Night for a show; the light chosen before comes back when the city is left. */
   darken(): void {
+    // Sparks do not fade in fog or rain: the sky clears for them.
+    if (weather !== "clear") { this.weatherBefore = weather; setCityWeather("clear"); }
     if (light === "night") return;
     this.lightBefore = light;
     setCityLight("night");
@@ -341,6 +370,8 @@ export class CityContext {
     this.viewedId = null;
     if (this.lightBefore && light === "night") light = this.lightBefore;
     this.lightBefore = null;
+    if (this.weatherBefore && weather === "clear") weather = this.weatherBefore;
+    this.weatherBefore = null;
     setViewing(false);
     publish("idle");
   }

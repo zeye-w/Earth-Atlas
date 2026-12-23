@@ -1,8 +1,38 @@
-/** The colour everything fades to towards the horizon, by day and by night (display values). */
-export const HAZE_GLSL = `
-  vec3 cityHaze(float night) { return mix(vec3(0.74, 0.81, 0.87), vec3(0.105, 0.105, 0.135), night); }
-  float cityHazeAmount(float metres) { return 1.0 - exp(-pow(metres / 8500.0, 1.5)); }
+/**
+ * The air between the eye and the city: the colour everything fades to, and how
+ * far it has faded (display values). `air` names a vec4 uniform: dusk, rain and
+ * fog from 0 to 1, and the eye's height in metres.
+ */
+export const hazeGlsl = (air: string) => `
+  // Set before use: how far the line of sight points towards the Sun (-1 to 1, level), and the height of what is looked at.
+  float cityToward = 0.0;
+  float cityAt = 0.0;
+  // Near the ground fog is dense; towers stand out of it.
+  const float FOG_TOP = 95.0;
+  vec3 cityHaze(float night) {
+    vec3 color = mix(vec3(0.74, 0.81, 0.87), vec3(0.105, 0.105, 0.135), night);
+    vec3 dusk = mix(vec3(0.42, 0.38, 0.49), vec3(0.93, 0.58, 0.36), smoothstep(-0.35, 1.0, cityToward));
+    color = mix(color, dusk, ${air}.x);
+    float grey = dot(color, vec3(0.3, 0.5, 0.2));
+    color = mix(color, vec3(grey) * vec3(0.76, 0.80, 0.84), 0.85 * ${air}.y);
+    return mix(color, mix(vec3(0.80, 0.82, 0.83), vec3(0.200, 0.165, 0.140), night) * mix(vec3(1.0), vec3(1.25, 0.98, 0.85), ${air}.x), 0.75 * ${air}.z);
+  }
+  float cityHazeAmount(float metres) {
+    float clear = 1.0 - exp(-pow(metres / mix(8500.0, 4300.0, ${air}.y), 1.5));
+    if (${air}.z <= 0.0) return clear;
+    float a = max(${air}.w, 0.0), b = max(cityAt, 0.0);
+    float dense = abs(a - b) < 2.0 ? exp(-a / FOG_TOP) : FOG_TOP * (exp(-b / FOG_TOP) - exp(-a / FOG_TOP)) / (a - b);
+    return 1.0 - (1.0 - clear) * exp(-${air}.z * metres * (dense / 330.0 + 1.0 / 9000.0));
+  }
+  // Sunlight reaching the city, and the light of the sky.
+  vec3 citySunColor() { return mix(vec3(1.32, 1.15, 0.92), vec3(3.4, 1.45, 0.52), ${air}.x) * (1.0 - 0.93 * max(${air}.y, 0.8 * ${air}.z)); }
+  vec3 citySkyColor(float up) {
+    vec3 color = mix(vec3(0.17, 0.17, 0.17), vec3(0.30, 0.37, 0.48), up);
+    color = mix(color, mix(vec3(0.22, 0.15, 0.14), vec3(0.34, 0.33, 0.50), up), ${air}.x);
+    return mix(color, vec3(mix(0.20, 0.42, up)) * vec3(0.96, 1.0, 1.05), max(${air}.y, ${air}.z));
+  }
 `;
+export const HAZE_GLSL = hazeGlsl("u_air");
 
 /**
  * Light of a bursting firework on a surface at `p` with normal `n` (metres in
@@ -82,7 +112,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
       return mix(clamp((area.y - area.x) / w, 0.0, 1.0), b - a, smoothstep(0.45, 0.95, w));
     }
     vec3 cityDaylight(vec3 n, float sunlit, float sky) {
-      return vec3(1.32, 1.15, 0.92) * max(0.0, dot(n, u_sunLocal)) * sunlit + mix(vec3(0.17, 0.17, 0.17), vec3(0.30, 0.37, 0.48), 0.5 + 0.5 * n.z) * sky;
+      return citySunColor() * max(0.0, dot(n, u_sunLocal)) * sunlit + citySkyColor(0.5 + 0.5 * n.z) * sky;
     }
     // What stands on the roofs: plain surfaces in the same light. lamp: 1 for a warning light.
     vec3 cityFitting(vec3 p, vec3 n, float far, vec3 tint, float number, float lamp, float night, float march) {
@@ -121,9 +151,17 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
       }
       return color;
     }
+    vec3 cityMirroredSky(vec3 m, float night) {
+      vec3 low = mix(vec3(0.44, 0.53, 0.62), vec3(0.024, 0.024, 0.032), night), high = mix(vec3(0.09, 0.20, 0.42), vec3(0.004, 0.006, 0.014), night);
+      float toward = dot(normalize(m.xy + 1e-5), normalize(u_sunLocal.xy + 1e-5));
+      low = mix(low, mix(vec3(0.17, 0.13, 0.22), vec3(1.15, 0.42, 0.13), smoothstep(-0.2, 1.0, toward)), u_air.x);
+      high = mix(high, vec3(0.045, 0.060, 0.15), u_air.x);
+      vec3 sky = mix(low, high, smoothstep(0.0, 0.65, m.z));
+      return mix(sky, vec3(mix(0.36, 0.030, night)), max(u_air.y, u_air.z) * 0.85);
+    }
     // What a ray from p meets: the sky, or a building it is mirrored from (w: 1).
     vec4 cityMirror(vec3 p, vec3 m, float night) {
-      vec3 sky = mix(mix(vec3(0.44, 0.53, 0.62), vec3(0.09, 0.20, 0.42), smoothstep(0.0, 0.65, m.z)), mix(vec3(0.024, 0.024, 0.032), vec3(0.004, 0.006, 0.014), smoothstep(0.0, 0.5, m.z)), night);
+      vec3 sky = cityMirroredSky(m, night);
       if (u_half <= 0.0) return vec4(m.z > 0.0 ? sky : sky * 0.3, 0.0);
       float t = 9.0;
       for (int i = 0; i < (u_lean ? 7 : 12); i++) {
@@ -144,7 +182,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
     vec3 cityFacade(vec3 p, vec3 n, vec3 ray, float far, vec3 tint, float number, float night, float march) {
       // The tint multiplies display values, this shader works in linear ones.
       vec3 untint = pow(1.0 / max(tint, vec3(0.2)), vec3(2.2));
-      float seed = cityHash(vec2(number, 7.0)), height = p.z;
+      float seed = cityHash(vec2(number, 7.0)), height = p.z, lamps = max(night, min(1.0, 1.7 * night * u_air.x));
       float sunlit = night < 1.0 && march > 0.5 && dot(n, u_sunLocal) > 0.0 ? citySunlit(p, n) : 1.0, sky = citySky(p, n);
       // Streets glow at night, and the feet of the walls with them.
       vec3 light = mix(cityDaylight(n, sunlit, sky), vec3(0.026, 0.031, 0.052) + vec3(0.13, 0.075, 0.032) * exp(-height / 14.0) * step(abs(n.z), 0.5), night);
@@ -163,6 +201,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
           if (seed < 0.10) felt = vec3(0.47);
           float stains = 0.5 * cityNoise(p.xy / 11.0 + number) + 0.3 * cityNoise(p.xy / 3.1) + 0.2 * cityNoise(p.xy / 0.8) * (1.0 - smoothstep(200.0, 700.0, far));
           vec2 seam = vec2(cityBand(p.x / 6.0, 0.0, 0.02, max(fwidth(p.x / 6.0), 1e-4)), cityBand(p.y / 6.0, 0.0, 0.02, max(fwidth(p.y / 6.0), 1e-4)));
+          felt *= 1.0 - 0.38 * u_air.y;
           surface = felt * (0.72 + 0.56 * stains) * (1.0 - 0.25 * max(seam.x, seam.y)) * untint;
         } else {
           float course = cityBand(p.z / 0.35, 0.0, 0.8, max(fwidth(p.z / 0.35), 1e-4));
@@ -227,9 +266,9 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         vec3 mirrored = vec3(0.0);
         if (window * fresnel > 0.03) {
           vec4 met = cityMirror(p + n * 4.0, m, night);
-          vec3 above = mix(mix(vec3(0.44, 0.53, 0.62), vec3(0.09, 0.20, 0.42), smoothstep(0.0, 0.65, m.z)), vec3(0.014, 0.015, 0.022), night);
+          vec3 above = cityMirroredSky(m, night);
           mirrored = mix(above, met.rgb, met.w);
-          mirrored += vec3(1.0, 0.88, 0.68) * pow(max(0.0, dot(m, u_sunLocal)), 260.0) * sunlit * (1.0 - night) * (1.0 - met.w) * (curtain ? 5.0 : 1.5);
+          mirrored += mix(vec3(1.0, 0.88, 0.68), vec3(1.3, 0.62, 0.25), u_air.x) * (1.0 - max(u_air.y, u_air.z)) * pow(max(0.0, dot(m, u_sunLocal)), 260.0) * sunlit * (1.0 - night * night) * (1.0 - met.w) * (curtain ? 5.0 : 1.5);
         }
 
         // At night every room has its own lamp: some bright, most subdued, colder in offices.
@@ -239,7 +278,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         float lit = mix(chance, 1.0 - smoothstep(chance - 0.02, chance + 0.02, mood), apart);
         float power = mix(0.42, 0.16 + 0.95 * who * who, apart);
         vec3 lamp = curtain || shop > 0.5 ? mix(vec3(1.0, 0.80, 0.55), vec3(0.93, 0.95, 1.0), smoothstep(0.45, 1.0, mood / max(chance, 0.05))) : mix(vec3(1.0, 0.56, 0.24), vec3(1.0, 0.80, 0.56), who);
-        vec3 room_light = mix(vec3(0.16, 0.17, 0.18) * (0.4 + 0.6 * sky), lamp * power * lit * 1.9 + 0.005, night);
+        vec3 room_light = mix(vec3(0.16, 0.17, 0.18) * (0.4 + 0.6 * sky), lamp * power * lit * 1.9 + 0.005, lamps);
         vec3 pane_color = seen * room_light * mix(metal, vec3(1.0), night) * (1.0 - fresnel) + mirrored * metal * fresnel;
 
         // The wall's thickness: the head and one side of an opening lie in shade.

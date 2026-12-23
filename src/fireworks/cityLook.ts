@@ -32,10 +32,27 @@ uniform sampler2D colorTexture;
 uniform sampler2D closeGlare;
 uniform sampler2D wideGlare;
 uniform float night;
+uniform float rain;
+uniform float seconds;
+uniform float slant;
+float dropHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+// One sheet of falling rain: thin streaks, each in a cell of its own.
+float sheet(vec2 at, float cells, float speed) {
+  at.x += at.y * 0.06;
+  float column = floor(at.x * cells), fall = at.y * cells * 0.055 * slant + seconds * speed + dropHash(vec2(column, cells)) * 17.0;
+  float drop = dropHash(vec2(column, floor(fall))), along = fract(fall), across = abs(fract(at.x * cells) - 0.2 - 0.6 * drop);
+  return step(0.62, drop) * smoothstep(0.055, 0.01, across) * smoothstep(0.0, 0.25, along) * smoothstep(0.75, 0.45, along);
+}
 in vec2 v_textureCoordinates;
 void main() {
   vec3 c = texture(colorTexture, v_textureCoordinates).rgb;
   vec3 glare = texture(closeGlare, v_textureCoordinates).rgb * mix(0.10, 0.34, night) + texture(wideGlare, v_textureCoordinates).rgb * mix(0.10, 0.42, night);
+  if (rain > 0.0) {
+    vec2 at = v_textureCoordinates * vec2(float(textureSize(colorTexture, 0).x) / float(textureSize(colorTexture, 0).y), 1.0);
+    float drops = 0.34 * sheet(at, 46.0, 3.0) + 0.32 * sheet(at + 3.7, 84.0, 4.0) + 0.28 * sheet(at + 9.1, 150.0, 5.4);
+    // Drops pass on the light behind them.
+    c += rain * drops * (0.35 * c + mix(0.16, 0.05, night));
+  }
   c = 1.0 - (1.0 - min(c, 1.0)) * (1.0 - min(glare, 1.0));
   c = mix(c, c * c * (3.0 - 2.0 * c), mix(0.34, 0.18, night));
   float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -49,6 +66,8 @@ export class CityLook {
   private readonly viewer: Viewer;
   private readonly stage: PostProcessStageComposite;
   private night = 0;
+  private rain = 0;
+  private slant = 1;
 
   constructor(viewer: Viewer) {
     this.viewer = viewer;
@@ -61,12 +80,13 @@ export class CityLook {
       small("city_wide_x", BLUR, { way: across }, 0.0625), small("city_wide_y", BLUR, { way: up }, 0.0625)] });
     this.stage = new PostProcessStageComposite({ name: "city_look", inputPreviousStageTexture: false, stages: [
       new PostProcessStageComposite({ name: "city_glare", stages: [close, wide] }),
-      new PostProcessStage({ name: "city_develop", fragmentShader: DEVELOP, uniforms: { closeGlare: "city_close_glare", wideGlare: "city_wide_glare", night } }),
+      new PostProcessStage({ name: "city_develop", fragmentShader: DEVELOP, uniforms: { closeGlare: "city_close_glare", wideGlare: "city_wide_glare", night, rain: () => this.rain, slant: () => this.slant, seconds: () => performance.now() / 1000 % 600 } }),
     ] });
     viewer.scene.postProcessStages.add(this.stage);
   }
 
-  set(on: boolean, night: number): void { this.stage.enabled = on; this.night = night; }
+  /** `slant`: shorter streaks when looking down, along the fall. */
+  set(on: boolean, night: number, rain = 0, slant = 1): void { this.stage.enabled = on; this.night = night; this.rain = rain; this.slant = slant; }
 
   dispose(): void { if (!this.viewer.isDestroyed()) this.viewer.scene.postProcessStages.remove(this.stage); }
 }

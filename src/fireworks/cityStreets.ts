@@ -1,4 +1,4 @@
-import { BoundingSphere, Cartesian3, ComponentDatatype, IndexDatatype, Matrix4, PrimitiveType } from "cesium";
+import { BoundingSphere, Cartesian3, Cartesian4, ComponentDatatype, IndexDatatype, Matrix4, PrimitiveType } from "cesium";
 import { Buffer, BufferUsage, DrawCommand, Pass, RenderState, ShaderProgram, VertexArray, type CesiumCommand, type Destroyable } from "../stars/cesiumRenderer.ts";
 import { BURST_GLSL, HAZE_GLSL } from "./cityFacade.ts";
 import { BODY, Traffic, type StreetNet } from "./cityTraffic.ts";
@@ -105,7 +105,8 @@ void main() {
   if (a_spread.x != 0.0) {
     // Lights are round and turned to the eye, and stay visible as sparks from far off.
     bool street = a_normalPart.w == ${LAMP}.0;
-    float size = street ? max(0.24 + 0.16 * u_night, far * 0.0015 * u_night) : max(0.12 + 0.05 * u_night, far * 0.00115 * u_night);
+    float lamps = min(1.0, 1.7 * u_night);
+    float size = street ? max(0.24 + 0.16 * lamps, far * 0.0015 * lamps) : max(0.12 + 0.05 * lamps, far * 0.00115 * lamps);
     vec3 way = normalize(czm_normal * v_normal);
     // Not through the car: only from where it shines to.
     if (!street && dot(way, v_positionEC) > 0.0) size = 0.0;
@@ -127,6 +128,7 @@ uniform float u_night;
 uniform vec3 u_burst;
 uniform vec3 u_burstColor;
 uniform vec3 u_eye;
+uniform vec4 u_air;
 uniform vec3 u_sunLocal;
 float leafHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
 float leafNoise(vec3 p) {
@@ -137,12 +139,17 @@ float leafNoise(vec3 p) {
 }
 ${HAZE_GLSL}
 ${BURST_GLSL}
+// Mixed as light, as the facades are: otherwise dark trees stand out of the fog in front of pale houses.
+vec3 behindAir(vec3 color, float hidden) { return pow(mix(pow(color, vec3(2.2)), pow(cityHaze(u_night), vec3(2.2)), hidden), vec3(1.0 / 2.2)); }
 const vec3 PAINTS[8] = vec3[8](vec3(0.90, 0.91, 0.91), vec3(0.72, 0.74, 0.76), vec3(0.16, 0.17, 0.19), vec3(0.42, 0.44, 0.47), vec3(0.88, 0.89, 0.88), vec3(0.17, 0.28, 0.46), vec3(0.62, 0.13, 0.12), vec3(0.86, 0.66, 0.16));
 void main() {
   int part = int(v_part + 0.5);
   if (dot(v_spread, v_spread) > 1.0) discard;
   float far = length(v_positionEC);
-  vec3 n = normalize(v_normal);
+  vec3 n = normalize(v_normal), ray = v_place - u_eye;
+  cityAt = v_place.z;
+  cityToward = dot(normalize(ray.xy + 1e-5), normalize(u_sunLocal.xy + 1e-5));
+  float lamps = max(u_night, min(1.0, 1.7 * u_night * u_air.x)), overcast = max(u_air.y, u_air.z);
   if (part >= ${LEAVES}) {
     vec3 leaf = vec3(0.20, 0.16, 0.12);
     float dense = 1.0;
@@ -156,22 +163,24 @@ void main() {
       n = normalize(n + 0.9 * (vec3(clump, fine, (detail > 0.0 ? leafNoise(v_place * 1.3 + 9.0) : clump)) - 0.5));
     }
     float top = max(0.0, dot(n, u_sunLocal));
-    vec3 shade = mix(vec3(0.52, 0.60, 0.70) * (0.75 + 0.45 * n.z) + vec3(1.45, 1.30, 0.95) * top, vec3(0.13, 0.12, 0.13), u_night);
+    vec3 shade = mix(vec3(0.52, 0.60, 0.70) * (0.75 + 0.45 * n.z) + mix(vec3(1.45, 1.30, 0.95), vec3(2.6, 1.25, 0.50), u_air.x) * top * (1.0 - 0.9 * overcast), vec3(0.13, 0.12, 0.13), u_night);
     vec3 crown = leaf * shade * dense;
     if (u_burstColor.r + u_burstColor.g + u_burstColor.b > 0.002) crown += leaf * cityBurst(v_place, n, u_burst, u_burstColor);
-    out_FragColor = vec4(mix(crown, cityHaze(u_night), cityHazeAmount(far)), 1.0);
+    out_FragColor = vec4(behindAir(crown, cityHazeAmount(far)), 1.0);
     return;
   }
   vec3 color = part == ${PAINT} ? PAINTS[clamp(int(v_paint + 0.5), 0, 7)] : part == ${WINDOW} ? vec3(0.13, 0.16, 0.19) : part == ${SHADE} ? vec3(0.24, 0.25, 0.27) : vec3(0.42, 0.43, 0.44);
   // u_sun is Earth-fixed; the normal is in the city's frame.
   float sun = max(0.0, dot(normalize(czm_normal * n), normalize(czm_viewRotation * u_sun)));
-  vec3 lit = color * mix(0.50 + 0.20 * n.z + 0.50 * sun, 0.10, u_night);
+  vec3 lit = color * mix(0.50 + 0.20 * n.z + 0.50 * sun * (1.0 - 0.9 * overcast), 0.10, u_night);
   if (part == ${SHADE}) lit = color * mix(1.0, 0.22, u_night);
-  if (part == ${WHITE_LIGHT}) lit = mix(vec3(0.92), vec3(1.0, 0.95, 0.82), u_night);
-  if (part == ${RED_LIGHT}) lit = mix(vec3(0.55, 0.08, 0.07), vec3(1.0, 0.13, 0.08), u_night);
-  if (part == ${LAMP}) lit = mix(vec3(0.85), vec3(1.0, 0.80, 0.50), u_night);
+  if (part == ${WHITE_LIGHT}) lit = mix(vec3(0.92), vec3(1.0, 0.95, 0.82), lamps);
+  if (part == ${RED_LIGHT}) lit = mix(vec3(0.55, 0.08, 0.07), vec3(1.0, 0.13, 0.08), lamps);
+  if (part == ${LAMP}) lit = mix(vec3(0.85), vec3(1.0, 0.80, 0.50), lamps);
   if (u_burstColor.r + u_burstColor.g + u_burstColor.b > 0.002) lit += color * cityBurst(v_place, n, u_burst, u_burstColor);
-  out_FragColor = vec4(mix(lit, cityHaze(u_night), cityHazeAmount(far)), 1.0);
+  float hidden = cityHazeAmount(far);
+  if (part == ${WHITE_LIGHT} || part == ${RED_LIGHT} || part == ${LAMP}) hidden *= 1.0 - 0.45 * lamps;
+  out_FragColor = vec4(behindAir(lit, hidden), 1.0);
 }`;
 
 const LOCATIONS = { a_corner: 0, a_normalPart: 1, a_spread: 2, a_place: 3, a_body: 4 };
@@ -182,6 +191,7 @@ interface FrameState { context: unknown; camera: { positionWC: Cartesian3 }; pas
 export class CityStreets {
   show = true;
   night = 0;
+  air = new Cartesian4();
   readonly sun = new Cartesian3(0, 0, 1);
   readonly burst = new Cartesian3(0, 0, 300);
   readonly burstColor = new Cartesian3();
@@ -234,7 +244,7 @@ export class CityStreets {
         vertexArray, shaderProgram: shader, owner: this, primitiveType: PrimitiveType.TRIANGLES, count: model.indices.length, instanceCount: places.length / 4,
         boundingVolume: new BoundingSphere(Matrix4.getTranslation(this.frame, new Cartesian3()), 4_500), modelMatrix: this.frame, pass: Pass.OPAQUE, castShadows,
         renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
-        uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_sunLocal: () => this.sunLocal },
+        uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_sunLocal: () => this.sunLocal },
       }), where];
     };
     const commands: CesiumCommand[] = [];

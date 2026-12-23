@@ -1,12 +1,12 @@
 import {
-  BoundingSphere, Cartesian3, Color, ComponentDatatype, Geometry, GeometryAttribute, GeometryAttributes, GeometryInstance, Material,
+  BoundingSphere, Cartesian3, Cartesian4, Color, ComponentDatatype, Geometry, GeometryAttribute, GeometryAttributes, GeometryInstance, Material,
   MaterialAppearance, Matrix4, Primitive, PrimitiveType, ShadowMode, TextureMagnificationFilter, TextureMinificationFilter, type Viewer,
 } from "cesium";
 // @ts-expect-error -- exported by Cesium, not in its type definitions (see src/stars/cesiumRenderer.ts)
 import { Sampler as CesiumSampler, Texture as CesiumTexture } from "cesium";
 import { CityBuildings } from "./cityBuildings.ts";
 import { CityStreets } from "./cityStreets.ts";
-import { BURST_GLSL, HAZE_GLSL } from "./cityFacade.ts";
+import { BURST_GLSL, hazeGlsl } from "./cityFacade.ts";
 import { GROUND_COLOR, type PlanWindow } from "./cityPlan.ts";
 import type { PlanReply, PlanRequest } from "./cityPlanWorker.ts";
 
@@ -75,6 +75,8 @@ export class CityScenery {
   /** The Sun in the city's frame, for the ground and the sky. */
   private readonly sunLocal = new Cartesian3(0, 0, 1);
   private readonly toCity: Matrix4;
+  /** Dusk, rain, fog and the eye's height (cityFacade.ts: hazeGlsl). */
+  private readonly air = new Cartesian4();
   private drawn = false;
   private visible = false;
   private readonly primitives: Primitive[] = [];
@@ -94,8 +96,8 @@ export class CityScenery {
     this.options = options;
     this.ground = new Material({ translucent: false, fabric: {
       type: "TerraScopeCityGround",
-      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, wild: 0, night: 0, sun: new Cartesian3(0, 0, 1), heights: Material.DefaultImageId, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3() },
-      source: `${HAZE_GLSL}${BURST_GLSL}
+      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, wild: 0, night: 0, cityAir: new Cartesian4(), sun: new Cartesian3(0, 0, 1), heights: Material.DefaultImageId, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3() },
+      source: `${hazeGlsl("cityAir")}${BURST_GLSL}
       float groundHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float groundNoise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -137,12 +139,20 @@ export class CityScenery {
         color *= 1.0 + bare * ((groundNoise(metres / 38.0) - 0.5) * 0.20 + (groundNoise(metres / 310.0) - 0.5) * 0.26 + (groundNoise(metres / 9.0) - 0.5) * 0.10 * (1.0 - smoothstep(400.0, 2500.0, far)));
         vec3 toEye = normalize(materialInput.positionToEyeEC);
         float glance = pow(1.0 - clamp(dot(toEye, materialInput.normalEC), 0.0, 1.0), 4.0);
-        if (water > 0.0) {
+        vec3 sight = (vec4(-toEye, 0.0) * czm_modelView).xyz;
+        cityToward = dot(normalize(sight.xy + 1e-5), normalize(sun.xy + 1e-5));
+        // Rain darkens everything and leaves puddles in the hollows of paved ground.
+        float puddle = cityAir.y * paved * (1.0 - water) * (0.30 + 0.70 * smoothstep(0.50, 0.64, groundNoise(metres / 7.0) * 0.6 + groundNoise(metres / 23.0) * 0.4));
+        color *= 1.0 - 0.42 * cityAir.y * (1.0 - water);
+        float mirror = max(water, puddle);
+        vec3 shine = vec3(0.0);
+        if (mirror > 0.0) {
           // Ripples tilt the mirror; it shows the sky, and by day or night the buildings behind.
-          vec2 ripple = (0.05 * waterSlope(metres / 19.0) + 0.035 * waterSlope(metres / 4.3) * (1.0 - smoothstep(300.0, 1800.0, far)));
-          vec3 ray = (vec4(-toEye, 0.0) * czm_modelView).xyz;
+          vec2 ripple = mix(0.25, 1.0, step(0.01, water)) * (0.05 * waterSlope(metres / 19.0) + 0.035 * waterSlope(metres / 4.3) * (1.0 - smoothstep(300.0, 1800.0, far)));
+          vec3 ray = sight;
           vec3 mirrored = normalize(vec3(ray.xy + ripple, abs(ray.z) + 0.01));
-          vec3 seen = mix(cityHaze(night), mix(vec3(0.40, 0.51, 0.64), vec3(0.02, 0.025, 0.05), night), smoothstep(0.0, 0.7, mirrored.z));
+          vec3 zenith = mix(mix(vec3(0.40, 0.51, 0.64), vec3(0.02, 0.025, 0.05), night), vec3(0.27, 0.27, 0.42), cityAir.x);
+          vec3 seen = mix(cityHaze(night), mix(zenith, cityHaze(night) * 0.9, max(cityAir.y, cityAir.z)), smoothstep(0.0, 0.7, mirrored.z));
           float t = 12.0;
           for (int i = 0; i < 18; i++) {
             vec3 at_mirror = vec3(metres, 0.0) + mirrored * t;
@@ -153,12 +163,15 @@ export class CityScenery {
             }
             t *= 1.25;
           }
-          color = mix(color * mix(1.0, 0.35, night), seen, water * (0.16 + 0.72 * glance));
+          color = mix(color * mix(1.0, 0.35, night * water), seen, water * (0.16 + 0.72 * glance));
+          shine = seen * puddle * (0.14 + 0.80 * glance);
         }
         // Shade is lit by the blue sky alone.
-        vec3 day = color * mix(vec3(1.05, 1.03, 0.99), vec3(0.43, 0.48, 0.57), min(1.0, lit.r) * (1.0 - 0.75 * water)) * (1.0 - 0.45 * lit.g);
-        vec3 dark = color * mix(vec3(0.10, 0.115, 0.16) * (1.0 - 0.4 * lit.g), vec3(1.0), water) + color * vec3(1.55, 0.98, 0.50) * lit.b * (0.8 + 0.4 * wear);
-        m.diffuse = mix(mix(day, dark, night), cityHaze(night), cityHazeAmount(far));
+        vec3 day = color * mix(mix(vec3(1.05, 1.03, 0.99), vec3(1.10, 0.80, 0.62), cityAir.x), mix(vec3(0.43, 0.48, 0.57), vec3(0.42, 0.38, 0.50), cityAir.x), min(1.0, lit.r) * (1.0 - 0.75 * water) * (1.0 - 0.85 * max(cityAir.y, cityAir.z))) * (1.0 - 0.45 * lit.g);
+        vec3 dark = color * mix(vec3(0.10, 0.115, 0.16) * (1.0 - 0.4 * lit.g), vec3(1.0), water) + color * vec3(1.55, 0.98, 0.50) * lit.b * (0.8 + 0.4 * wear) * (1.0 + 1.3 * puddle);
+        // Under a dusk sky the street lamps are already on.
+        dark += color * vec3(1.55, 0.98, 0.50) * lit.b * 0.7 * cityAir.x;
+        m.diffuse = mix(mix(day, dark, night) * (1.0 - puddle * (0.10 + 0.5 * glance)) + shine, cityHaze(night), cityHazeAmount(far));
         if (burstColor.r + burstColor.g + burstColor.b > 0.002) {
           vec3 place = vec3(metres, 0.0);
           m.diffuse += color * cityBurst(place, vec3(0.0, 0.0, 1.0), burst, burstColor);
@@ -172,8 +185,8 @@ export class CityScenery {
       }`,
     } });
     const sky = new Material({ translucent: false, fabric: {
-      type: "TerraScopeCitySky", uniforms: { night: 0, sun: new Cartesian3(0, 0, 1) },
-      source: `${HAZE_GLSL}
+      type: "TerraScopeCitySky", uniforms: { night: 0, cityAir: new Cartesian4(), sun: new Cartesian3(0, 0, 1) },
+      source: `${hazeGlsl("cityAir")}
       float skyHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float skyNoise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -183,15 +196,23 @@ export class CityScenery {
         czm_material m = czm_getDefaultMaterial(materialInput);
         float angle = -0.35 + 1.9208 * materialInput.st.y, up = sin(max(angle, 0.0));
         float turn = materialInput.st.x * 6.2831853;
-        vec3 high = mix(vec3(0.27, 0.49, 0.76), vec3(0.012, 0.018, 0.045), night);
+        cityToward = cos(turn - atan(sun.y, sun.x));
+        vec3 high = mix(mix(vec3(0.27, 0.49, 0.76), vec3(0.012, 0.018, 0.045), night), vec3(0.15, 0.19, 0.38), cityAir.x);
         vec3 color = mix(cityHaze(night), high, pow(smoothstep(0.0, 0.75, up), 0.6));
         vec2 p = vec2(cos(turn), sin(turn)) * cos(angle) / (up + 0.12);
         float cloud = 0.5 * skyNoise(p * 1.7 + 3.0) + 0.27 * skyNoise(p * 3.9) + 0.15 * skyNoise(p * 8.3) + 0.08 * skyNoise(p * 17.0);
-        color = mix(color, mix(vec3(0.96, 0.97, 0.98), vec3(0.05, 0.055, 0.08), night), smoothstep(0.52, 0.78, cloud) * smoothstep(0.02, 0.20, up) * 0.75);
+        color = mix(color, mix(vec3(0.96, 0.97, 0.98), vec3(0.05, 0.055, 0.08), night), smoothstep(0.52, 0.78, cloud) * smoothstep(0.02, 0.20, up) * 0.75 * (1.0 - cityAir.x));
+        // Clouds catch the low Sun from below.
+        color = mix(color, mix(vec3(0.44, 0.33, 0.46), vec3(1.0, 0.52, 0.34), smoothstep(-0.5, 0.9, cityToward) * (1.0 - 0.6 * up)), cityAir.x * smoothstep(0.46, 0.74, cloud) * smoothstep(0.01, 0.14, up) * 0.8);
         // The air is bright around the Sun.
         vec3 way = vec3(cos(turn) * cos(angle), sin(turn) * cos(angle), sin(angle));
         float toSun = max(0.0, dot(way, sun));
-        color += (vec3(1.0, 0.85, 0.60) * (0.16 * pow(toSun, 6.0) + 0.35 * pow(toSun, 90.0)) + vec3(1.0) * smoothstep(0.9994, 0.9998, toSun)) * (1.0 - night);
+        color += (vec3(1.0, 0.85, 0.60) * (0.16 * pow(toSun, 6.0) + 0.35 * pow(toSun, 90.0)) + vec3(1.0) * smoothstep(0.9994, 0.9998, toSun)) * (1.0 - max(cityAir.y, cityAir.z)) * mix(1.0 - night, 1.0, cityAir.x) * mix(vec3(1.0), vec3(1.0, 0.72, 0.45), cityAir.x);
+        // Rain falls from one low sheet of cloud.
+        vec3 sheet = cityHaze(night) * (0.72 + 0.45 * cloud);
+        color = mix(color, mix(cityHaze(night), sheet, smoothstep(0.0, 0.22, up)), cityAir.y);
+        float depth = FOG_TOP * exp(-max(cityAir.w, 0.0) / FOG_TOP) / max(up, 0.004);
+        color = mix(color, cityHaze(night), cityAir.z * (1.0 - exp(-depth / 330.0 - 0.10 / (up + 0.10))));
         m.diffuse = color;
         m.alpha = 1.0;
         return m;
@@ -320,10 +341,12 @@ export class CityScenery {
   get complete(): boolean { return this.buildings?.complete ?? false; }
 
   /** `sun`: towards it, Earth-fixed; `cast`: the scene's shadow map does the shadows. */
-  setSun(sun: Cartesian3, night: number, cast = false): void {
-    for (const things of [this.buildings, this.streets, this.trees]) if (things) { Cartesian3.clone(sun, things.sun); things.night = night; }
+  setSun(sun: Cartesian3, night: number, cast = false, dusk = 0, rain = 0, fog = 0): void {
+    const eye = Matrix4.multiplyByPoint(this.toCity, this.viewer.camera.positionWC, new Cartesian3());
+    Cartesian4.fromElements(dusk, rain, fog, eye.z, this.air);
+    for (const things of [this.buildings, this.streets, this.trees]) if (things) { Cartesian3.clone(sun, things.sun); things.night = night; things.air = this.air; }
     Matrix4.multiplyByPointAsVector(this.toCity, sun, this.sunLocal);
-    for (const material of this.materials) { material.uniforms.night = night; material.uniforms.sun = this.sunLocal; }
+    for (const material of this.materials) { material.uniforms.night = night; material.uniforms.sun = this.sunLocal; material.uniforms.cityAir = this.air; }
     if (this.buildings) { this.buildings.heights = this.heights; this.buildings.half = this.half; this.buildings.march = !cast; }
   }
 
