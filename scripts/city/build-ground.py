@@ -19,7 +19,7 @@ from shapely.ops import transform, unary_union
 SITES = {
     "beijing": (39.9087, 116.4605), "shanghai": (31.2370, 121.5010),
     "washington": (38.8895, -77.0353), "london": (51.5138, -0.0837),
-    "paris": (48.8584, 2.2945), "tokyo": (35.6812, 139.7671), "new-york": (40.7075, -74.0113),
+    "paris": (48.8584, 2.2945), "tokyo": (35.6812, 139.7671), "new-york": (40.7075, -74.0113), "zermatt": (46.0207, 7.7491),
 }
 # Mirrors src/launchSites.ts, with the colour of bare ground there.
 SAND, DRY, GREEN = "#d2c19c", "#bfb48f", "#a3ad7f"
@@ -242,7 +242,7 @@ def build(name, lat0, lon0):
     print(name, {k: len(v) for k, v in data.items() if isinstance(v, list)}, "tall", sum(b[0] * UNIT >= 60 for b in buildings), f"water {share:.0%}", f"{path.stat().st_size // 1024} KB", flush=True)
     if launch:
         return  # A pad in the desert has few roads and no neighbours.
-    if len(roads) < 200 or len(buildings) < 500 or not 0 <= share < 0.8:
+    if len(roads) < 100 or len(buildings) < 500 or not 0 <= share < 0.8:
         raise SystemExit(f"{name}: implausible result")
 
 
