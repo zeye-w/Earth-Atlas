@@ -75,6 +75,8 @@ const CITY_STILL_PIXELS: Readonly<Record<RenderQuality, number>> = { eco: 5e6, b
 const CITY_FRAME_RATE = 75;
 /** `scale`: share of the resolution in movement; null when the city stands still. */
 export function setCityMotionScale(scale: number | null): void { cityStill = scale === null; cityMotionScale = scale ?? 1; }
+/** The city moves on a card that cannot keep up: shadows and reflections are then worked out in coarser steps. */
+export const cityLean = (): boolean => !cityStill && cityMotionScale < 0.9;
 export function cityRenderSettings(quality: RenderQuality, devicePixelRatio: number, cssPixels = typeof window === "undefined" ? 2e6 : window.innerWidth * window.innerHeight): RenderSettings {
   const settings = renderSettings(quality, devicePixelRatio);
   const resolutionScale = cityStill

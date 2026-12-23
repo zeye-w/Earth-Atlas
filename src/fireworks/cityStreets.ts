@@ -4,10 +4,10 @@ import { BURST_GLSL, HAZE_GLSL } from "./cityFacade.ts";
 import { BODY, Traffic, type StreetNet } from "./cityTraffic.ts";
 
 /** What stands and moves in the streets, from the worker: lamps as x, y, heading; boats as x, y, heading, length. */
-export interface StreetThings { net: StreetNet; lamps: Float32Array; boats: Float32Array }
+export interface StreetThings { net?: StreetNet; lamps?: Float32Array; boats?: Float32Array; /** x, y, height, tone from 0 to 1. */ trees?: Float32Array }
 
 /** Surfaces, told apart in the shader. */
-const PAINT = 0, WINDOW = 1, WHITE_LIGHT = 2, RED_LIGHT = 3, METAL = 4, LAMP = 5, SHADE = 6;
+const PAINT = 0, WINDOW = 1, WHITE_LIGHT = 2, RED_LIGHT = 3, METAL = 4, LAMP = 5, SHADE = 6, LEAVES = 7, BARK = 8;
 type Corner = readonly [number, number, number];
 
 /** A small model: x to the right, y ahead, z up, in shares of the instance's width, length and height. */
@@ -55,6 +55,22 @@ const boat = () => {
   for (let i = 0; i < 5; i++) { const j = (i + 1) % 5; model.face([low[i], low[j], high[j], high[i]], PAINT); }
   return model.face(high, METAL).block([-0.36, 0.36, -0.38, 0.12, 0.42], [-0.34, 0.34, -0.37, 0.08, 0.82], WINDOW, PAINT).block([-0.2, 0.2, -0.12, 0.05, 0.82], [-0.18, 0.18, -0.1, 0.02, 1.05], PAINT)
     .light(0, 0.1, 1.1, 1, WHITE_LIGHT).light(0, -0.4, 0.7, -1, WHITE_LIGHT);
+};
+
+/** A round, uneven crown on a stem: 1 wide and 1 high. The shader breaks its outline up into leaves. */
+const tree = () => {
+  const COLUMNS = 9, ROWS = 6, model = new Model().block([-0.035, 0.035, -0.035, 0.035, 0], [-0.02, 0.02, -0.02, 0.02, 0.4], BARK), first = model.vertices.length / 9;
+  for (let row = 0; row <= ROWS; row++) {
+    const angle = -Math.PI / 2 + Math.PI * row / ROWS;
+    for (let column = 0; column <= COLUMNS; column++) {
+      const turn = column % COLUMNS / COLUMNS * 2 * Math.PI, bump = 1 + 0.16 * Math.sin(turn * 3 + row * 2.1) * Math.cos(angle) + 0.09 * Math.sin(turn * 5 - row * 1.7) * Math.cos(angle);
+      const x = Math.cos(turn) * Math.cos(angle), y = Math.sin(turn) * Math.cos(angle), z = Math.sin(angle);
+      // Widest below the middle, drawn in towards the top.
+      model.vertices.push(x * bump * 0.5 * (1.04 - 0.16 * z), y * bump * 0.5 * (1.04 - 0.16 * z), 0.60 + z * 0.40 * (0.94 + 0.06 * bump), x, y, z, LEAVES, 0, 0);
+      if (row < ROWS && column < COLUMNS) { const a = first + row * (COLUMNS + 1) + column, b = a + COLUMNS + 1; model.indices.push(a, a + 1, b + 1, a, b + 1, b); }
+    }
+  }
+  return model;
 };
 
 const VS = `
@@ -110,6 +126,15 @@ uniform vec3 u_sun;
 uniform float u_night;
 uniform vec3 u_burst;
 uniform vec3 u_burstColor;
+uniform vec3 u_eye;
+uniform vec3 u_sunLocal;
+float leafHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+float leafNoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  vec4 low = vec4(leafHash(i), leafHash(i + vec3(1, 0, 0)), leafHash(i + vec3(0, 1, 0)), leafHash(i + vec3(1, 1, 0)));
+  vec4 high = vec4(leafHash(i + vec3(0, 0, 1)), leafHash(i + vec3(1, 0, 1)), leafHash(i + vec3(0, 1, 1)), leafHash(i + vec3(1, 1, 1)));
+  vec4 m = mix(low, high, f.z); vec2 k = mix(m.xz, m.yw, f.x); return mix(k.x, k.y, f.y);
+}
 ${HAZE_GLSL}
 ${BURST_GLSL}
 const vec3 PAINTS[8] = vec3[8](vec3(0.90, 0.91, 0.91), vec3(0.72, 0.74, 0.76), vec3(0.16, 0.17, 0.19), vec3(0.42, 0.44, 0.47), vec3(0.88, 0.89, 0.88), vec3(0.17, 0.28, 0.46), vec3(0.62, 0.13, 0.12), vec3(0.86, 0.66, 0.16));
@@ -118,6 +143,25 @@ void main() {
   if (dot(v_spread, v_spread) > 1.0) discard;
   float far = length(v_positionEC);
   vec3 n = normalize(v_normal);
+  if (part >= ${LEAVES}) {
+    vec3 leaf = vec3(0.20, 0.16, 0.12);
+    float dense = 1.0;
+    if (part == ${LEAVES}) {
+      float detail = 1.0 - smoothstep(500.0, 1300.0, far), clump = leafNoise(v_place * 0.85), fine = mix(0.5, leafNoise(v_place * 2.9), detail);
+      // Gaps where the crown is seen edge-on.
+      float facing = abs(dot(n, normalize(v_place - u_eye)));
+      if (facing < 0.42 * (0.55 * clump + 0.75 * fine) * detail + 0.02) discard;
+      leaf = mix(mix(vec3(0.17, 0.25, 0.10), vec3(0.30, 0.36, 0.15), v_paint), vec3(0.24, 0.27, 0.11), 0.5 * clump);
+      dense = 0.45 + 0.55 * clump + 0.45 * (fine - 0.5);
+      n = normalize(n + 0.9 * (vec3(clump, fine, leafNoise(v_place * 1.3 + 9.0)) - 0.5));
+    }
+    float top = max(0.0, dot(n, u_sunLocal));
+    vec3 shade = mix(vec3(0.52, 0.60, 0.70) * (0.75 + 0.45 * n.z) + vec3(1.45, 1.30, 0.95) * top, vec3(0.13, 0.12, 0.13), u_night);
+    vec3 crown = leaf * shade * dense;
+    if (u_burstColor.r + u_burstColor.g + u_burstColor.b > 0.002) crown += leaf * cityBurst(v_place, n, u_burst, u_burstColor);
+    out_FragColor = vec4(mix(crown, cityHaze(u_night), cityHazeAmount(far)), 1.0);
+    return;
+  }
   vec3 color = part == ${PAINT} ? PAINTS[clamp(int(v_paint + 0.5), 0, 7)] : part == ${WINDOW} ? vec3(0.13, 0.16, 0.19) : part == ${SHADE} ? vec3(0.24, 0.25, 0.27) : vec3(0.42, 0.43, 0.44);
   // u_sun is Earth-fixed; the normal is in the city's frame.
   float sun = max(0.0, dot(normalize(czm_normal * n), normalize(czm_viewRotation * u_sun)));
@@ -132,28 +176,32 @@ void main() {
 
 const LOCATIONS = { a_corner: 0, a_normalPart: 1, a_spread: 2, a_place: 3, a_body: 4 };
 type Moving = Destroyable & { copyFromArrayView(view: Float32Array, offset?: number): void };
-interface FrameState { context: unknown; passes: { render: boolean }; commandList: CesiumCommand[] }
+interface FrameState { context: unknown; camera: { positionWC: Cartesian3 }; passes: { render: boolean }; commandList: CesiumCommand[] }
 
-/** Cars, street lamps and boats (a Cesium scene primitive). Cars drive on while pictures are drawn; it never asks for one itself. */
+/** Cars, street lamps, boats and trees (a Cesium scene primitive). Cars drive on while pictures are drawn; it never asks for one itself. */
 export class CityStreets {
   show = true;
   night = 0;
   readonly sun = new Cartesian3(0, 0, 1);
   readonly burst = new Cartesian3(0, 0, 300);
   readonly burstColor = new Cartesian3();
-  readonly traffic: Traffic;
+  readonly traffic: Traffic | null;
   private readonly things: StreetThings;
   private readonly frame: Matrix4;
   private commands: CesiumCommand[] | null = null;
   private moving: Moving | null = null;
   private resources: Destroyable[] = [];
   private last = 0;
+  private readonly sunLocal = new Cartesian3(0, 0, 1);
+  private readonly eye = new Cartesian3();
+  private readonly toCity: Matrix4;
   private destroyed = false;
 
   constructor(things: StreetThings, cars: number, frame: Matrix4) {
     this.things = things;
     this.frame = frame;
-    this.traffic = new Traffic(things.net, cars);
+    this.toCity = Matrix4.inverseTransformation(frame, new Matrix4());
+    this.traffic = things.net ? new Traffic(things.net, cars) : null;
   }
 
   update(frameState: FrameState): void {
@@ -161,16 +209,18 @@ export class CityStreets {
     this.commands ??= this.build(frameState.context);
     const now = performance.now();
     // After a rest they go on from where they stood.
-    if (this.moving && this.last) { this.traffic.advance(Math.min(0.12, (now - this.last) / 1000)); this.moving.copyFromArrayView(this.traffic.places); }
+    if (this.traffic && this.moving && this.last) { this.traffic.advance(Math.min(0.12, (now - this.last) / 1000)); this.moving.copyFromArrayView(this.traffic.places); }
     this.last = now;
+    Matrix4.multiplyByPointAsVector(this.toCity, this.sun, this.sunLocal);
+    Matrix4.multiplyByPoint(this.toCity, frameState.camera.positionWC, this.eye);
     frameState.commandList.push(...this.commands);
   }
 
   private build(context: unknown): CesiumCommand[] {
-    const { lamps, boats } = this.things, { traffic } = this;
+    const { lamps = new Float32Array(0), boats = new Float32Array(0), trees } = this.things, { traffic } = this;
     const shader = ShaderProgram.fromCache({ context, vertexShaderSource: VS, fragmentShaderSource: FS, attributeLocations: LOCATIONS });
     this.resources.push(shader);
-    const command = (model: Model, places: Float32Array, bodies: Float32Array, reach: number, usage: unknown): [CesiumCommand, Destroyable] => {
+    const command = (model: Model, places: Float32Array, bodies: Float32Array, reach: number, usage: unknown, castShadows = false): [CesiumCommand, Destroyable] => {
       const shape = Buffer.createVertexBuffer({ context, typedArray: Float32Array.from(model.vertices), usage: BufferUsage.STATIC_DRAW });
       const where = Buffer.createVertexBuffer({ context, typedArray: places, usage }), what = Buffer.createVertexBuffer({ context, typedArray: bodies, usage: BufferUsage.STATIC_DRAW });
       const indexBuffer = Buffer.createIndexBuffer({ context, typedArray: Uint32Array.from(model.indices), usage: BufferUsage.STATIC_DRAW, indexDatatype: IndexDatatype.UNSIGNED_INT });
@@ -182,13 +232,13 @@ export class CityStreets {
       this.resources.push(vertexArray);
       return [new DrawCommand({
         vertexArray, shaderProgram: shader, owner: this, primitiveType: PrimitiveType.TRIANGLES, count: model.indices.length, instanceCount: places.length / 4,
-        boundingVolume: new BoundingSphere(Matrix4.getTranslation(this.frame, new Cartesian3()), 4_500), modelMatrix: this.frame, pass: Pass.OPAQUE,
+        boundingVolume: new BoundingSphere(Matrix4.getTranslation(this.frame, new Cartesian3()), 4_500), modelMatrix: this.frame, pass: Pass.OPAQUE, castShadows,
         renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
-        uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach },
+        uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_sunLocal: () => this.sunLocal },
       }), where];
     };
     const commands: CesiumCommand[] = [];
-    if (traffic.count) {
+    if (traffic?.count) {
       const [drawn, places] = command(car(), traffic.places, traffic.bodies, 3_200, BufferUsage.STREAM_DRAW);
       commands.push(drawn);
       this.moving = places as Moving;
@@ -206,6 +256,15 @@ export class CityStreets {
         bodies.set([long * 0.24, long, 4 + long * 0.12, [0, 4, 5, 0, 6][i % 5]], i * BODY);
       }
       commands.push(command(boat(), places, bodies, 5_000, BufferUsage.STATIC_DRAW)[0]);
+    }
+    if (trees?.length) {
+      const places = new Float32Array(trees.length), bodies = new Float32Array(trees.length);
+      for (let i = 0; i < trees.length; i += 4) {
+        const [x, y, height, tone] = trees.subarray(i, i + 4), wide = height * (0.62 + 0.2 * tone);
+        places.set([x, y, Math.sin(i * 2.4), Math.cos(i * 2.4)], i);
+        bodies.set([wide, wide * 0.94, height, tone], i);
+      }
+      commands.push(command(tree(), places, bodies, 1e6, BufferUsage.STATIC_DRAW, true)[0]);
     }
     return commands;
   }

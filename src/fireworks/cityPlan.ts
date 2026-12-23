@@ -115,7 +115,7 @@ function strokeRoads(context: Canvas2D, plan: CityPlan, kinds: readonly number[]
 /** No trees this near a launch pad (metres). */
 const PAD_OPEN_M = 480;
 
-export const GROUND_COLOR = "#cbc7bd";
+export const GROUND_COLOR = "#9b9b98";
 
 /** Open country for a launch pad without mapped surroundings. */
 export const emptyPlan = (): CityPlan => ({ source: "", half: 3_300, unit: 0.5, ground: "#a3ad7f", water: [], wooded: [], grass: [], roads: [], rails: [], buildings: [] } as unknown as CityPlan);
@@ -237,7 +237,7 @@ export function findJunctions(plan: CityPlan): { junctions: Junction[]; crossing
 }
 
 const junctionsOf = new WeakMap<CityPlan, ReturnType<typeof findJunctions>>();
-const ASPHALT = ["#74787d", "#7a7e82", "#7f8387", "#868a8d", "#8e9194"];
+const ASPHALT = ["#55585c", "#595c60", "#5d6063", "#626568", "#6a6c6e"];
 
 /** Lane and edge lines, then zebra crossings with their stop lines. */
 function drawMarkings(context: Canvas2D, plan: CityPlan, window: PlanWindow) {
@@ -294,9 +294,9 @@ const wholePlan = (plan: CityPlan): PlanWindow => ({ x: 0, y: 0, half: plan.half
 /** Streets, water and green in plain colours; of a small window, with finer road markings. */
 export function drawPlan(plan: CityPlan, size: number, window = wholePlan(plan)): OffscreenCanvas {
   const [canvas, context] = planCanvas(window, size, plan.ground ?? GROUND_COLOR), fine = 2 * window.half / size < 1;
-  fillAreas(context, plan.grass, plan.unit, "#a5b586", window);
-  fillAreas(context, plan.wooded, plan.unit, "#8ea473", window);
-  fillAreas(context, plan.water, plan.unit, "#5f8aa3", window);
+  fillAreas(context, plan.grass, plan.unit, "#6e7c57", window);
+  fillAreas(context, plan.wooded, plan.unit, "#6c8052", window);
+  fillAreas(context, plan.water, plan.unit, "#3f5a6a", window);
   context.strokeStyle = "#a59d92"; context.lineWidth = 4;
   for (const rail of plan.rails) {
     const points = unpackLine(rail, plan.unit);
@@ -304,10 +304,10 @@ export function drawPlan(plan: CityPlan, size: number, window = wholePlan(plan))
     context.beginPath(); trace(context, points, false); context.stroke();
   }
   // Pavements first, all of them, so that crossings stay open.
-  strokeRoads(context, plan, [5], "#bcb8ae", window, roadWidth);
+  strokeRoads(context, plan, [5], "#8b8b88", window, roadWidth);
   // A kerb, then the pavement inside it.
-  if (fine) strokeRoads(context, plan, [4, 3, 2, 1, 0], "#c2beb4", window, (kind, lanes) => roadWidth(kind, lanes) + 5.8);
-  strokeRoads(context, plan, [4, 3, 2, 1, 0], "#dedad1", window, (kind, lanes) => roadWidth(kind, lanes) + 5);
+  if (fine) strokeRoads(context, plan, [4, 3, 2, 1, 0], "#868683", window, (kind, lanes) => roadWidth(kind, lanes) + 5.8);
+  strokeRoads(context, plan, [4, 3, 2, 1, 0], "#b0afac", window, (kind, lanes) => roadWidth(kind, lanes) + 5);
   for (const kind of [4, 3, 2, 1, 0]) strokeRoads(context, plan, [kind], ASPHALT[kind], window, roadWidth);
   if (fine && !plan.ground) drawMarkings(context, plan, window);
   else strokeRoads(context, plan, [0, 1, 2], fine ? "rgba(255,255,255,.8)" : "rgba(255,255,255,.55)", window, () => fine ? 0.35 : 0.7, [6, 9]);
@@ -320,7 +320,7 @@ export function drawPlan(plan: CityPlan, size: number, window = wholePlan(plan))
  * shadows (`shadow`: metres east and north per metre of height; null for
  * none); green, the dimmer ground at their feet; blue, street lighting.
  */
-export function drawLight(plan: CityPlan, size: number, shadow: readonly [number, number] | null, window = wholePlan(plan)): OffscreenCanvas {
+export function drawLight(plan: CityPlan, size: number, shadow: readonly [number, number] | null, window = wholePlan(plan), trees: readonly Tree[] = []): OffscreenCanvas {
   const [canvas, context] = planCanvas(window, size, "#000");
   context.globalCompositeOperation = "lighter";
   strokeRoads(context, plan, [4, 3, 2, 1, 0], "rgb(0,0,26)", window, (kind, lanes) => roadWidth(kind, lanes) * 3.2);
@@ -331,6 +331,13 @@ export function drawLight(plan: CityPlan, size: number, shadow: readonly [number
     context.strokeStyle = `rgb(0,${level},0)`; context.lineWidth = width;
     // One path each: a single path of them all takes minutes to stroke.
     outlines.forEach((outline, index) => { if (plan.buildings[index][1] < 6 && inWindow(outline, window, 16)) { context.beginPath(); trace(context, outline, true); context.stroke(); } });
+  }
+  // The dim ground under a tree, and its shadow.
+  for (const { x, y, height } of trees) {
+    if (!inWindow([x, y], window, height * 2)) continue;
+    const spot = (style: string, dx: number, dy: number, radius: number) => { context.fillStyle = style; context.beginPath(); context.arc(x + dx, y + dy, radius, 0, 2 * Math.PI); context.fill(); };
+    spot("rgb(0,90,0)", 0, 0, height * 0.24);
+    if (shadow) for (const [up, radius] of [[0.45, 0.30], [0.75, 0.24]]) spot("rgb(130,0,0)", shadow[0] * height * up, shadow[1] * height * up, height * radius);
   }
   if (shadow) {
     context.fillStyle = "rgb(255,0,0)";
@@ -352,6 +359,18 @@ export function drawLight(plan: CityPlan, size: number, shadow: readonly [number
       }
       context.fill();
     });
+  }
+  return canvas;
+}
+
+/** Roof heights without margins, for the shader (cityFacade.ts: HEIGHTS_GLSL): red, 2.5 m a step. */
+export function drawHeights(plan: CityPlan, size: number): OffscreenCanvas {
+  const [canvas, context] = planCanvas(wholePlan(plan), size, "#000");
+  for (const [top, , , , , rings] of [...plan.buildings].sort((a, b) => a[0] - b[0])) {
+    context.fillStyle = `rgb(${Math.min(255, Math.round(top * plan.unit / ROOF_STEP_M))},0,0)`;
+    context.beginPath();
+    for (const ring of rings) trace(context, unpackLine(ring, plan.unit), true);
+    context.fill("evenodd");
   }
   return canvas;
 }

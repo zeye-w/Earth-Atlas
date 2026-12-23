@@ -7,6 +7,7 @@ import { setCityFocus } from "../layerPause.ts";
 import { CITY_START, CityCamera, orbitPose, type CityOrbit } from "./cityCamera.ts";
 import { roofLookup } from "./cityPlan.ts";
 import { skipBlending } from "./cityBlending.ts";
+import { CityLook } from "./cityLook.ts";
 import { FramePacer } from "./framePacer.ts";
 import { CLOUD_M, SkyVeil, veilAt } from "./skyVeil.ts";
 import { CityScenery } from "./cityScenery.ts";
@@ -98,6 +99,7 @@ export class CityContext {
   private scenery: CityScenery | null = null;
   private sceneryOn = false;
   private pacer: FramePacer | null = null;
+  private photo: CityLook | null = null;
   private readonly hiddenSkies: SkyBox[] = [];
   private airShown = true;
   private liveNight = 0;
@@ -132,6 +134,7 @@ export class CityContext {
     const dayLight = new DirectionalLight({ direction: dayLightDirection(site), intensity: 2 });
     const daySun = Cartesian3.negate(dayLight.direction, new Cartesian3());
     this.pacer = new FramePacer(this.viewer);
+    this.photo = new CityLook(this.viewer);
     if (launch) this.veil = new SkyVeil(this.viewer.container);
     // Floodlights below the clouds; above them the globe's night side.
     const floodlight = new DirectionalLight({ direction: dayLight.direction, intensity: 0.55 });
@@ -171,10 +174,11 @@ export class CityContext {
         const cast = currentRenderQuality() === "high";
         this.useShadows(cast && night < 1);
         this.liveNight = night;
-        scenery.setSun(sun, night);
+        scenery.setSun(sun, night, cast);
+        this.photo?.set(true, night);
         scenery.setFocus(camera.view.east, camera.view.north, camera.view.distance);
         scenery.setShadow(cast || night === 1 ? null : shadowReach(local));
-      } else this.useShadows(false);
+      } else { this.useShadows(false); this.photo?.set(false, 0); }
       if (status === "loading" && (holding || this.arrived && this.guided) && grounded && scenery.complete) publish("ready");
     });
   }
@@ -317,6 +321,8 @@ export class CityContext {
       this.viewer.scene.requestRender();
     }
     this.pacer?.dispose();
+    this.photo?.dispose();
+    this.photo = null;
     this.pacer = null;
     this.camera = null;
     this.scenery = null;

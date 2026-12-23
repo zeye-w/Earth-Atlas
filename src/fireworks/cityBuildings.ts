@@ -1,5 +1,6 @@
 import { BoundingSphere, Cartesian3, Color, ComponentDatatype, IndexDatatype, Matrix4, PrimitiveType } from "cesium";
 import { Buffer, BufferUsage, DrawCommand, Pass, RenderState, ShaderProgram, VertexArray, type CesiumCommand, type Destroyable } from "../stars/cesiumRenderer.ts";
+import { cityLean } from "../performance.ts";
 import { BURST_GLSL, FACADE_GLSL } from "./cityFacade.ts";
 import { FITTINGS, TINTS, VERTEX_BYTES, type MeshChunk } from "./cityMesh.ts";
 
@@ -35,7 +36,12 @@ in vec3 v_normalEC;
 flat in vec3 v_facing;
 flat in float v_number;
 flat in float v_tint;
-uniform vec3 u_sun;
+uniform vec3 u_sunLocal;
+uniform vec3 u_eye;
+uniform sampler2D u_heights;
+uniform float u_half;
+uniform float u_march;
+uniform bool u_lean;
 uniform float u_night;
 uniform vec3 u_burst;
 uniform vec3 u_burstColor;
@@ -44,10 +50,11 @@ ${FACADE_GLSL}
 ${BURST_GLSL}
 void main() {
   vec3 tint = CITY_TINTS[clamp(int(v_tint + 0.5), 0, ${tintList.length - 1})];
-  vec3 sunEC = normalize(czm_viewRotation * u_sun);
+  vec3 n = normalize(v_facing), ray = v_place - u_eye;
+  float far = length(ray);
   vec3 color = v_tint > ${(FITTINGS - 0.5).toFixed(1)}
-    ? cityFitting(v_place, normalize(v_facing), v_positionEC, normalize(v_normalEC), tint, v_number, sunEC, step(${(FITTINGS + 1.5).toFixed(1)}, v_tint), u_night)
-    : cityFacade(v_place, normalize(v_facing), v_positionEC, normalize(v_normalEC), tint, v_number, v_place.z, normalize(czm_normal * vec3(0.0, 0.0, 1.0)), sunEC, u_night, 1.0);
+    ? cityFitting(v_place, n, far, tint, v_number, step(${(FITTINGS + 1.5).toFixed(1)}, v_tint), u_night, u_march)
+    : cityFacade(v_place, n, ray / far, far, tint, v_number, u_night, u_march);
   if (u_burstColor.r + u_burstColor.g + u_burstColor.b > 0.002) {
     color += cityBurst(v_place, normalize(v_facing), u_burst, u_burstColor) * 0.8;
     // Curtain walls mirror it.
@@ -69,6 +76,13 @@ export class CityBuildings {
   night = 0;
   /** Towards the Sun, Earth-fixed. */
   readonly sun = new Cartesian3(0, 0, 1);
+  /** Roof heights around (cityFacade.ts: HEIGHTS_GLSL), over a square of this half side; and whether shadows are worked out from them. */
+  heights: unknown = null;
+  half = 0;
+  march = true;
+  private readonly sunLocal = new Cartesian3(0, 0, 1);
+  private readonly eye = new Cartesian3();
+  private readonly toCity: Matrix4;
   /** A bursting firework, in the city's frame, and its light. */
   readonly burst = new Cartesian3(0, 0, 300);
   readonly burstColor = new Cartesian3();
@@ -84,6 +98,7 @@ export class CityBuildings {
     // The buildings before what is on their roofs, the middle first.
     this.waiting = [...chunks].sort((a, b) => Number(Boolean(a.reach)) - Number(Boolean(b.reach)) || Math.hypot(a.center[0], a.center[1]) - Math.hypot(b.center[0], b.center[1]));
     this.frame = frame;
+    this.toCity = Matrix4.inverseTransformation(frame, new Matrix4());
   }
 
   /** All buildings are on the graphics card. */
@@ -94,6 +109,8 @@ export class CityBuildings {
     for (const chunk of this.waiting.splice(0, this.complete ? FITTING_UPLOADS_PER_FRAME : UPLOADS_PER_FRAME)) this.upload(chunk, frameState.context);
     // More to come: ask for another frame.
     if (this.waiting.length) frameState.afterRender.push(() => true);
+    Matrix4.multiplyByPointAsVector(this.toCity, this.sun, this.sunLocal);
+    Matrix4.multiplyByPoint(this.toCity, frameState.camera.positionWC, this.eye);
     // Nearest first, so what stands behind is mostly skipped before its facade is worked out.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const eye = frameState.camera.positionWC, away = ({ boundingVolume }: Record<string, any>) => Cartesian3.distance(eye, boundingVolume.center) - boundingVolume.radius;
@@ -117,7 +134,7 @@ export class CityBuildings {
       boundingVolume: new BoundingSphere(center, chunk.radius), modelMatrix: this.frame, pass: Pass.OPAQUE,
       castShadows: true, receiveShadows: true,
       renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
-      uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor },
+      uniformMap: { u_sunLocal: () => this.sunLocal, u_eye: () => this.eye, u_heights: () => this.heights ?? (context as { defaultTexture: unknown }).defaultTexture, u_half: () => this.heights ? this.half : 0, u_march: () => this.march ? 1 : 0, u_lean: cityLean, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor },
     });
     this.commands.push(command);
     if (chunk.reach) this.reach.set(command, chunk.reach);
