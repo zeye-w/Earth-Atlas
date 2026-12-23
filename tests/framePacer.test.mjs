@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FramePacer, MotionScale } from "../src/fireworks/framePacer.ts";
+import { FramePacer, LifePace, MotionScale } from "../src/fireworks/framePacer.ts";
 import { cityRenderSettings, setCityMotionScale } from "../src/performance.ts";
 
 const feed = (motion, ms, held, frames = 12) => { for (let i = 0; i < frames; i++) motion.add(ms, held); return motion.scale; };
@@ -47,4 +47,11 @@ test("standing still, the city is drawn finer than the screen, within a budget",
   setCityMotionScale(0.6);
   assert.equal(cityRenderSettings("eco", 1.25, 2048 * 983).resolutionScale, 0.6);
   setCityMotionScale(1);
+});
+
+test("a resting view goes on moving at up to 30 pictures a second, on half a card at most, or not at all", () => {
+  const quick = new LifePace(), middling = new LifePace(), slow = new LifePace();
+  for (let i = 0; i < 30; i++) { assert.equal(quick.next(8), 25); assert.ok(middling.next(40) > 40); }
+  const answers = Array.from({ length: 8 }, () => slow.next(90));
+  assert.ok(answers.slice(0, 6).every((next) => next > 0)); assert.equal(answers[6], null);
 });
