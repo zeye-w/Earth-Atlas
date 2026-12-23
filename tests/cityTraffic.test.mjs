@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { buildNet, drivesLeft, Traffic } from "../src/fireworks/cityTraffic.ts";
+import { drivesOnLeft } from "../src/fireworks/cityPlan.ts";
+import { buildNet, Traffic } from "../src/fireworks/cityTraffic.ts";
 
 const load = (id) => JSON.parse(readFileSync(new URL(`../public/data/cities/${id}.json`, import.meta.url), "utf8"));
 
@@ -26,7 +27,7 @@ test("cars keep to their side of the street, turn off at crossings and turn back
 for (const [id, left] of [["tokyo", true], ["london", true], ["paris", false], ["shanghai", false], ["new-york", false]]) {
   test(id + ": its streets join up and the traffic is quick to move", () => {
     const plan = load(id), net = buildNet(plan, 2600);
-    assert.equal(drivesLeft(plan.longitude, plan.latitude), left);
+    assert.equal(drivesOnLeft(plan), left);
     const oneWay = net.oneWay.reduce((sum, value) => sum + value, 0) / net.oneWay.length;
     assert.ok(oneWay > 0.01 && oneWay < 0.7, "one-way share " + oneWay);
     const traffic = new Traffic(net, 2400);

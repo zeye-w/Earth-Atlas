@@ -1,4 +1,4 @@
-import { roadWidth, unpackLine, type CityPlan } from "./cityPlan.ts";
+import { drivesOnLeft, roadWidth, unpackLine, type CityPlan } from "./cityPlan.ts";
 
 /**
  * Illustrative traffic on the city's mapped streets: `buildNet` (in the
@@ -15,12 +15,8 @@ export interface StreetNet {
   side: number;
 }
 
-/** Britain, Ireland and Japan, as far as the listed cities go. */
-export const drivesLeft = (longitude: number, latitude: number): boolean =>
-  (longitude > -11 && longitude < 1.8 && latitude > 49.8 && latitude < 61) || (longitude > 128 && longitude < 146 && latitude > 30 && latitude < 46);
-
 /** Streets of kinds 0 to 4 within `reach`, joined where they share a corner. */
-export function buildNet(plan: CityPlan & { longitude?: number; latitude?: number }, reach: number): StreetNet {
+export function buildNet(plan: CityPlan, reach: number): StreetNet {
   const streets: { kind: number; width: number; points: number[]; keys: string[] }[] = [];
   for (const [kind, lanes, line] of plan.ground ? [] : plan.roads) {
     if (kind > 4 || line.length < 4) continue;
@@ -45,7 +41,7 @@ export function buildNet(plan: CityPlan & { longitude?: number; latitude?: numbe
   return {
     points, starts, kinds: Uint8Array.from(streets, ({ kind }) => kind), widths: Float32Array.from(streets, ({ width }) => width), oneWay: carriageways(streets),
     linkStarts, linkStreets: Uint32Array.from(linkStreets), linkCorners: Uint32Array.from(linkCorners),
-    side: drivesLeft(plan.longitude ?? 0, plan.latitude ?? 0) ? -1 : 1,
+    side: drivesOnLeft(plan) ? -1 : 1,
   };
 }
 

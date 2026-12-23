@@ -5,6 +5,7 @@ import {
 // @ts-expect-error -- exported by Cesium, not in its type definitions (see src/stars/cesiumRenderer.ts)
 import { Sampler as CesiumSampler, Texture as CesiumTexture } from "cesium";
 import { CityBuildings } from "./cityBuildings.ts";
+import { CityStreets } from "./cityStreets.ts";
 import { BURST_GLSL, HAZE_GLSL } from "./cityFacade.ts";
 import { GROUND_COLOR, type PlanWindow, type Tree } from "./cityPlan.ts";
 import type { PlanReply, PlanRequest } from "./cityPlanWorker.ts";
@@ -88,7 +89,7 @@ export function detailWindow(east: number, north: number, distance: number): Pla
 
 export interface SceneryOptions {
   /** Ground plan's address, and how much to make of it. */
-  url: string | null; trees: number; textureSize: number; detailSize: number; reach: number;
+  url: string | null; trees: number; textureSize: number; detailSize: number; reach: number; cars: number; lamps: number;
   /** The ground is drawn (roof heights: roofLookup in cityPlan.ts), or cannot be (null): it then stays plain. */
   onGround: (roofs: { levels: Uint8Array; half: number } | null) => void;
 }
@@ -100,6 +101,7 @@ export class CityScenery {
   private readonly options: SceneryOptions;
   private worker: Worker | null = null;
   private buildings: CityBuildings | null = null;
+  private streets: CityStreets | null = null;
   private drawn = false;
   private visible = false;
   private readonly primitives: Primitive[] = [];
@@ -237,6 +239,10 @@ export class CityScenery {
         this.buildings = this.viewer.scene.primitives.add(new CityBuildings(reply.chunks, this.frame)) as CityBuildings;
         this.buildings.show = this.visible;
         this.behind();
+      } else if (reply.type === "streets") {
+        this.streets = this.viewer.scene.primitives.add(new CityStreets(reply.things, this.options.cars, this.frame)) as CityStreets;
+        this.streets.show = this.visible;
+        this.behind();
       } else if (reply.type === "light") {
         this.ground.uniforms.light = this.texture(reply.light);
       } else if (reply.type === "detail") {
@@ -261,7 +267,7 @@ export class CityScenery {
       }
       this.viewer.scene.requestRender();
     };
-    this.send({ type: "plan", url: url && new URL(url, location.href).href, size: textureSize, trees, reach });
+    this.send({ type: "plan", url: url && new URL(url, location.href).href, size: textureSize, trees, reach, lamps: this.options.lamps });
   }
 
   /** Ground and sky are drawn last, only where nothing stands in front of them. */
@@ -307,12 +313,15 @@ export class CityScenery {
     this.send({ type: "detail", window: wanted, size: this.options.detailSize, shadow: this.shadow ?? null });
   }
 
+  /** Cars are on the streets. */
+  get lively(): boolean { return (this.streets?.traffic.count ?? 0) > 0; }
+
   /** All buildings are drawn. */
   get complete(): boolean { return this.buildings?.complete ?? false; }
 
   /** `sun`: towards it, Earth-fixed. */
   setSun(sun: Cartesian3, night: number): void {
-    if (this.buildings) { Cartesian3.clone(sun, this.buildings.sun); this.buildings.night = night; }
+    for (const things of [this.buildings, this.streets]) if (things) { Cartesian3.clone(sun, things.sun); things.night = night; }
     for (const material of this.materials) material.uniforms.night = night;
   }
 
@@ -320,14 +329,13 @@ export class CityScenery {
   setBurst(at: Cartesian3, color: Cartesian3): void {
     Cartesian3.clone(at, this.ground.uniforms.burst);
     Cartesian3.clone(color, this.ground.uniforms.burstColor);
-    if (!this.buildings) return;
-    Cartesian3.clone(at, this.buildings.burst);
-    Cartesian3.clone(color, this.buildings.burstColor);
+    for (const things of [this.buildings, this.streets]) if (things) { Cartesian3.clone(at, things.burst); Cartesian3.clone(color, things.burstColor); }
   }
 
   setVisible(visible: boolean): void {
     this.visible = visible;
     if (this.buildings) this.buildings.show = visible;
+    if (this.streets) this.streets.show = visible;
     for (const primitive of this.primitives) primitive.show = visible;
   }
 
@@ -338,6 +346,8 @@ export class CityScenery {
     if (this.viewer.isDestroyed()) return;
     if (this.buildings) this.viewer.scene.primitives.remove(this.buildings);
     this.buildings = null;
+    if (this.streets) this.viewer.scene.primitives.remove(this.streets);
+    this.streets = null;
     for (const primitive of this.primitives.splice(0)) this.viewer.scene.primitives.remove(primitive);
     // A primitive leaves its material, and so the plan's textures, to its owner.
     for (const material of this.materials.splice(0)) if (!material.isDestroyed()) material.destroy();

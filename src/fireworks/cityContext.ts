@@ -137,8 +137,9 @@ export class CityContext {
     const floodlight = new DirectionalLight({ direction: dayLight.direction, intensity: 0.55 });
     const nightSide = new DirectionalLight({ direction: Ellipsoid.WGS84.geodeticSurfaceNormalCartographic(Cartographic.fromDegrees(site.longitude, site.latitude), new Cartesian3()), intensity: 2 });
     let grounded = false;
+    const stillLife = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const scenery = this.scenery = new CityScenery(this.viewer, frame, {
-      url: launch ? site.id && `/data/launch-sites/${site.id}.json` : planUrl(site.id), trees: small ? 5_000 : 14_000, textureSize: small ? 2048 : 4096, detailSize: small ? 1536 : 3072, reach: CITY_RADIUS_M,
+      url: launch ? site.id && `/data/launch-sites/${site.id}.json` : planUrl(site.id), trees: small ? 5_000 : 14_000, cars: small ? 700 : 2_400, lamps: small ? 1_000 : 3_500, textureSize: small ? 2048 : 4096, detailSize: small ? 1536 : 3072, reach: CITY_RADIUS_M,
       onGround: (roofs) => {
         if (!active()) return;
         grounded = true;
@@ -158,6 +159,7 @@ export class CityContext {
       if (holding) scene.screenSpaceCameraController.enableInputs = false;
       this.useScenery(near);
       if (this.pacer) this.pacer.measuring = (holding || this.guided) && status === "ready";
+      if (this.pacer) this.pacer.living = holding && status === "ready" && scenery.lively && !stillLife;
       const day = light === "day";
       if (launch) this.useLight(day ? dayLight : light === "live" ? null : near ? floodlight : nightSide);
       else this.useLight(day && near ? dayLight : null);

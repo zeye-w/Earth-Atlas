@@ -79,7 +79,7 @@ void main() {
   vec3 middle = (czm_modelView * vec4(a_place.xy, 1.0, 1.0)).xyz;
   float far = length(middle);
   // Lights stay visible as sparks from far off.
-  float size = a_normalPart.w == ${LAMP}.0 ? max(0.30, far * 0.0011) : max(0.13, far * 0.00085);
+  float size = a_normalPart.w == ${LAMP}.0 ? max(0.34, far * 0.0016) : max(0.15, far * 0.0012);
   at += (vec3(right, 0.0) * a_spread.x + vec3(0.0, 0.0, 1.0) * a_spread.y) * size;
   v_place = at;
   v_normal = vec3(right * a_normalPart.x + ahead * a_normalPart.y, a_normalPart.z);
