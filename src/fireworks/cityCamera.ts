@@ -7,18 +7,19 @@ export const CITY_START: Readonly<CityOrbit> = { east: 0, north: 0, distance: 2_
 /** The point looked at stands a little above the ground, so towers sit in the middle of the view. */
 export const CITY_FOCUS_HEIGHT_M = 90;
 const MIN_DISTANCE_M = 220, MAX_DISTANCE_M = 4_200;
-const MIN_PITCH = 0.07, MAX_PITCH = 1.5;
+/** Among mountains one may look up at them. */
+const MIN_PITCH = 0.07, ALPINE_PITCH = -0.22, MAX_PITCH = 1.5;
 const ROOF_CLEARANCE_M = 35;
 /** How fast the view catches up with the hand: about 90% of the way in a quarter of a second. */
 const FOLLOW_PER_S = 9;
 
 /** Keeps an orbit inside the city: the point looked at within `reach` metres of the centre. */
-export function limitOrbit(orbit: CityOrbit, reach: number): CityOrbit {
+export function limitOrbit(orbit: CityOrbit, reach: number, lowest = MIN_PITCH): CityOrbit {
   const scale = Math.min(1, reach / Math.max(1, Math.hypot(orbit.east, orbit.north)));
   return {
     east: orbit.east * scale, north: orbit.north * scale, heading: orbit.heading,
     distance: Math.min(MAX_DISTANCE_M, Math.max(MIN_DISTANCE_M, orbit.distance)),
-    pitch: Math.min(MAX_PITCH, Math.max(MIN_PITCH, orbit.pitch)),
+    pitch: Math.min(MAX_PITCH, Math.max(lowest, orbit.pitch)),
   };
 }
 
@@ -53,14 +54,14 @@ export function orbitSettled(a: CityOrbit, b: CityOrbit): boolean {
     Math.abs(a.pitch - b.pitch) < 2e-4 && Math.abs(a.distance / b.distance - 1) < 3e-4;
 }
 
-/** Camera position, view direction and up vector in the site's east-north-up frame. */
-export function orbitPose(orbit: CityOrbit): { position: Cartesian3; direction: Cartesian3; up: Cartesian3 } {
+/** Camera position, view direction and up vector in the site's east-north-up frame; the point looked at stands on ground this high. */
+export function orbitPose(orbit: CityOrbit, ground = 0): { position: Cartesian3; direction: Cartesian3; up: Cartesian3 } {
   const { heading, pitch, distance } = orbit;
   const flat = Math.cos(pitch), direction = new Cartesian3(Math.sin(heading) * flat, Math.cos(heading) * flat, -Math.sin(pitch));
   return {
     direction,
     up: new Cartesian3(Math.sin(heading) * Math.sin(pitch), Math.cos(heading) * Math.sin(pitch), flat),
-    position: new Cartesian3(orbit.east - direction.x * distance, orbit.north - direction.y * distance, CITY_FOCUS_HEIGHT_M - direction.z * distance),
+    position: new Cartesian3(orbit.east - direction.x * distance, orbit.north - direction.y * distance, ground + CITY_FOCUS_HEIGHT_M - direction.z * distance),
   };
 }
 
@@ -81,6 +82,7 @@ export class CityCamera {
   private readonly viewer: Viewer;
   private readonly frame: Matrix4;
   private readonly reach: number;
+  private readonly lowest: number;
   private goal: CityOrbit;
   private now: CityOrbit;
   private pointers = new Map<number, Pointer>();
@@ -88,11 +90,14 @@ export class CityCamera {
   private raf = 0;
   private lift = 0;
   private roofs: ((x: number, y: number) => number) | null = null;
+  private ground: { at: (x: number, y: number) => number; gentle: (x: number, y: number) => number } | null = null;
+  private shown = 0;
   private last = 0;
   private active = false;
   private removers: Array<() => void> = [];
 
-  constructor(viewer: Viewer, frame: Matrix4, reach: number, start: CityOrbit = CITY_START) {
+  constructor(viewer: Viewer, frame: Matrix4, reach: number, start: CityOrbit = CITY_START, alpine = false) {
+    this.lowest = alpine ? ALPINE_PITCH : MIN_PITCH;
     this.goal = { ...start };
     this.now = { ...start };
     this.viewer = viewer;
@@ -132,7 +137,24 @@ export class CityCamera {
     });
   }
 
-  roofAt(east: number, north: number): number { return this.roofs?.(east, north) ?? 0; }
+  /** Highest roof or ground at a place, above the city's middle. */
+  roofAt(east: number, north: number): number { return (this.roofs?.(east, north) ?? 0) + (this.ground?.at(east, north) ?? 0); }
+
+  /** Mountains, once known. */
+  setGround(ground: { at: (x: number, y: number) => number; gentle: (x: number, y: number) => number }): void {
+    this.ground = ground;
+    this.lift = this.missing(this.now);
+    this.aim(this.goal);
+  }
+
+  /** An orbit's camera over the ground of the point looked at. */
+  poseOf(orbit: CityOrbit): ReturnType<typeof orbitPose> { return orbitPose(orbit, this.ground?.gentle(orbit.east, orbit.north)); }
+
+  /** Metres the camera is too low there to clear roofs and slopes. */
+  private missing(orbit: CityOrbit): number {
+    const { x, y, z } = this.poseOf(orbit).position;
+    return Math.max(0, (this.roofs?.(x, y) ?? 0) + (this.ground?.gentle(x, y) ?? 0) + ROOF_CLEARANCE_M - z);
+  }
 
   /** Roof heights to stay above, once known. */
   setRoofs(roofs: (x: number, y: number) => number): void {
@@ -159,7 +181,7 @@ export class CityCamera {
   }
 
   private aim(goal: CityOrbit): void {
-    this.goal = limitOrbit(goal, this.reach);
+    this.goal = limitOrbit(goal, this.reach, this.lowest);
     if (!this.raf && this.active) { this.last = 0; this.raf = requestAnimationFrame(this.step); }
   }
 
@@ -172,23 +194,31 @@ export class CityCamera {
     let settled = orbitSettled(this.now, this.goal);
     if (settled) this.now = { ...this.goal };
     // Rise over a roof in the way, still looking at the same point.
-    const free = orbitPose(this.now).position;
-    const lift = Math.max(0, (this.roofs?.(free.x, free.y) ?? 0) + ROOF_CLEARANCE_M - free.z);
+    const lift = this.missing(this.now);
     this.lift += (lift - this.lift) * (1 - Math.exp(-7 * seconds));
     if (Math.abs(lift - this.lift) < 0.3) this.lift = lift; else settled = false;
-    this.apply(liftOrbit(this.now, this.lift));
+    if (this.ground) this.lift = Math.max(this.lift, lift - ROOF_CLEARANCE_M * 0.6);
+    // Over a slope it rises as it is: turning down to the point looked at would lose the peaks.
+    if (this.ground) this.apply(this.now, this.lift); else this.apply(liftOrbit(this.now, this.lift));
     if (!settled) this.raf = requestAnimationFrame(this.step);
   };
 
   /** Straight to a view, for a camera steered from outside; the visitor's own handling goes on from there. */
   show(orbit: CityOrbit): void {
+    const cut = Math.hypot(orbit.east - this.now.east, orbit.north - this.now.north) + 1_000 * Math.abs(orbit.heading - this.now.heading) > 150;
     this.goal = { ...orbit };
     this.now = { ...orbit };
-    this.apply(orbit);
+    if (!this.ground) { this.apply(orbit); return; }
+    // Slopes pass under a moving camera: it follows them softly, but never into the ground.
+    const time = performance.now(), lift = this.missing(orbit), part = cut || !this.shown ? 1 : 1 - Math.exp(-1.6 * Math.min(0.2, (time - this.shown) / 1000));
+    this.shown = time;
+    this.lift = Math.max(this.lift + (lift - this.lift) * part, lift - ROOF_CLEARANCE_M * 0.6);
+    this.apply(orbit, this.lift);
   }
 
-  private apply(orbit: CityOrbit): void {
-    const { position, direction, up } = orbitPose(orbit);
+  private apply(orbit: CityOrbit, raise = 0): void {
+    const { position, direction, up } = this.poseOf(orbit);
+    position.z += raise;
     this.viewer.camera.setView({
       destination: Matrix4.multiplyByPoint(this.frame, position, new Cartesian3()),
       orientation: { direction: Matrix4.multiplyByPointAsVector(this.frame, direction, new Cartesian3()), up: Matrix4.multiplyByPointAsVector(this.frame, up, new Cartesian3()) },
@@ -231,9 +261,19 @@ export class CityCamera {
     const canvas = this.viewer.canvas, box = canvas.getBoundingClientRect();
     const fovy = (this.viewer.camera.frustum as unknown as { fovy?: number }).fovy ?? 0.6, tan = Math.tan(fovy / 2);
     const sx = ((clientX - box.left) / box.width * 2 - 1) * tan * box.width / box.height, sy = (1 - (clientY - box.top) / box.height * 2) * tan;
-    const { position, direction, up } = orbitPose(this.now);
+    const { position, direction, up } = this.poseOf(this.now);
+    if (this.ground) position.z += this.lift;
     const right = Cartesian3.cross(direction, up, new Cartesian3());
     const ray = new Cartesian3(direction.x + right.x * sx + up.x * sy, direction.y + right.y * sx + up.y * sy, direction.z + right.z * sx + up.z * sy);
+    if (this.ground) {
+      // Down the ray to the first slope it meets, but no farther than one may go.
+      for (let near = 0, far = 40; near < 9_000; near = far, far *= 1.08) {
+        if (this.ground.at(position.x + ray.x * far, position.y + ray.y * far) < position.z + ray.z * far) continue;
+        for (let i = 0; i < 12; i++) { const half = (near + far) / 2; if (this.ground.at(position.x + ray.x * half, position.y + ray.y * half) < position.z + ray.z * half) near = half; else far = half; }
+        return { x: position.x + ray.x * far, y: position.y + ray.y * far };
+      }
+      return null;
+    }
     if (ray.z > -0.02) return null;
     const t = -position.z / ray.z;
     return { x: position.x + ray.x * t, y: position.y + ray.y * t };

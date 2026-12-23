@@ -22,6 +22,7 @@ export const REGIONS: readonly Region[] = [
   { label: "巴黎", subtitle: "Paris · 法国", lat: 48.8566, lon: 2.3522, model: { id: "paris", label: "埃菲尔铁塔", lat: 48.8584, lon: 2.2945 } },
   { label: "东京", subtitle: "Tokyo · 日本", lat: 35.6762, lon: 139.6503, model: { id: "tokyo", label: "东京站 · 丸之内", lat: 35.6812, lon: 139.7671 } },
   { label: "纽约", subtitle: "New York · 美国", lat: 40.7128, lon: -74.0060, model: { id: "new-york", label: "曼哈顿下城", lat: 40.7075, lon: -74.0113 } },
+  { label: "采尔马特", subtitle: "Zermatt · 瑞士", lat: 46.0207, lon: 7.7491, model: { id: "zermatt", label: "马特洪峰", lat: 46.0207, lon: 7.7491 } },
 ];
 
 /** Great-circle distance in km. */

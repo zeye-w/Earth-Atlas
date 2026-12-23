@@ -5,6 +5,8 @@ import {
 // @ts-expect-error -- exported by Cesium, not in its type definitions (see src/stars/cesiumRenderer.ts)
 import { Sampler as CesiumSampler, Texture as CesiumTexture } from "cesium";
 import { CityBuildings } from "./cityBuildings.ts";
+import { CityTerrain, LEVEL } from "./cityTerrain.ts";
+import { gentleGround, groundAt, type Terrain } from "./terrain.ts";
 import { CityStreets } from "./cityStreets.ts";
 import { BURST_GLSL, hazeGlsl } from "./cityFacade.ts";
 import { CLEAR, type Conditions, type Season } from "./cityWeather.ts";
@@ -57,7 +59,7 @@ export function detailWindow(east: number, north: number, distance: number): Pla
 
 export interface SceneryOptions {
   /** Ground plan's address, and how much to make of it. */
-  url: string | null; trees: number; textureSize: number; detailSize: number; reach: number; cars: number; lamps: number;
+  url: string | null; /** The mountains around, if any. */ terrain?: string; onTerrain?: (ground: { at: (x: number, y: number) => number; gentle: (x: number, y: number) => number }) => void; trees: number; textureSize: number; detailSize: number; reach: number; cars: number; lamps: number;
   /** The ground is drawn (roof heights: roofLookup in cityPlan.ts), or cannot be (null): it then stays plain. */
   onGround: (roofs: { levels: Uint8Array; half: number } | null) => void;
 }
@@ -71,6 +73,9 @@ export class CityScenery {
   private buildings: CityBuildings | null = null;
   private streets: CityStreets | null = null;
   private trees: CityStreets | null = null;
+  private mountains: CityTerrain | null = null;
+  private terrain: Terrain | null = null;
+  private shaded: readonly [number, number, number] | null = null;
   private heights: ReturnType<CityScenery["texture"]> | null = null;
   private half = 0;
   /** The Sun in the city's frame, for the ground and the sky. */
@@ -247,7 +252,7 @@ export class CityScenery {
 
   private add(shape: Geometry, material: Material, shadows: ShadowMode): void {
     this.primitives.push(this.viewer.scene.primitives.add(new Primitive({
-      geometryInstances: new GeometryInstance({ geometry: shape }), modelMatrix: this.frame, asynchronous: false, allowPicking: false, shadows, show: this.visible,
+      geometryInstances: new GeometryInstance({ geometry: shape }), modelMatrix: this.frame, asynchronous: false, allowPicking: false, shadows, show: this.visible && !(shadows === ShadowMode.RECEIVE_ONLY && this.options.terrain),
       appearance: new MaterialAppearance({ material, flat: true, translucent: false, closed: false, materialSupport: MaterialAppearance.MaterialSupport.TEXTURED,
         renderState: { depthTest: { enabled: true }, depthMask: true, cull: { enabled: false } } }),
     })));
@@ -273,9 +278,20 @@ export class CityScenery {
         this.buildings.show = this.visible;
         this.behind();
       } else if (reply.type === "streets") {
-        this.streets = this.viewer.scene.primitives.add(new CityStreets(reply.things, this.options.cars, this.frame)) as CityStreets;
+        this.streets = this.viewer.scene.primitives.add(new CityStreets(reply.things, this.options.cars, this.frame, this.standing)) as CityStreets;
         this.streets.show = this.visible;
         this.behind();
+      } else if (reply.type === "terrain") {
+        const { terrain } = reply;
+        this.terrain = terrain;
+        this.mountains = this.viewer.scene.primitives.add(new CityTerrain(reply.chunks, reply, terrain.levels.map(({ x, y, nodes, step }) => [x, y, step * (nodes - 1) / 2]), terrain.base, this.frame)) as CityTerrain;
+        this.mountains.uniforms = this.ground.uniforms;
+        this.mountains.show = this.visible;
+        if (this.shaded) this.send({ type: "sun", sun: this.shaded });
+        this.options.onTerrain?.({ at: (x, y) => groundAt(terrain, x, y), gentle: (x, y) => gentleGround(terrain, x, y) });
+        this.behind();
+      } else if (reply.type === "shade") {
+        this.mountains?.setShades(reply.shades);
       } else if (reply.type === "light") {
         this.ground.uniforms.light = this.texture(reply.light);
       } else if (reply.type === "detail") {
@@ -297,7 +313,7 @@ export class CityScenery {
         this.ground.uniforms.heights = this.heights;
         if (reply.outpost) this.ground.uniforms.outpost = new Cartesian3(...reply.outpost);
         if (reply.trees.length) {
-          this.trees = this.viewer.scene.primitives.add(new CityStreets({ trees: Float32Array.from(reply.trees.flatMap(({ x, y, height, tone }) => [x, y, height, tone])) }, 0, this.frame)) as CityStreets;
+          this.trees = this.viewer.scene.primitives.add(new CityStreets({ trees: Float32Array.from(reply.trees.flatMap(({ x, y, height, tone }) => [x, y, height, tone])) }, 0, this.frame, this.standing)) as CityStreets;
           this.trees.show = this.visible;
         }
         this.behind();
@@ -307,13 +323,17 @@ export class CityScenery {
       }
       this.viewer.scene.requestRender();
     };
-    this.send({ type: "plan", url: url && new URL(url, location.href).href, size: textureSize, trees, reach, lamps: this.options.lamps });
+    this.send({ type: "plan", url: url && new URL(url, location.href).href, terrain: this.options.terrain && new URL(this.options.terrain, location.href).href, size: textureSize, trees, reach, lamps: this.options.lamps });
   }
 
   /** Ground and sky are drawn last, only where nothing stands in front of them. */
   private behind(): void {
+    if (this.mountains) this.viewer.scene.primitives.raiseToTop(this.mountains);
     for (const primitive of this.primitives.slice(0, 2)) this.viewer.scene.primitives.raiseToTop(primitive);
   }
+
+  /** Ground heights for what stands in the streets, or null where it is level. */
+  private get standing(): ((x: number, y: number) => number) | null { const { terrain } = this; return terrain && ((x, y) => groundAt(terrain, x, y)); }
 
   private send(request: PlanRequest): void { this.worker?.postMessage(request); }
 
@@ -357,7 +377,7 @@ export class CityScenery {
   get lively(): boolean { return (this.streets?.traffic?.count ?? 0) > 0; }
 
   /** All buildings are drawn. */
-  get complete(): boolean { return this.buildings?.complete ?? false; }
+  get complete(): boolean { return (this.buildings?.complete ?? false) && (!this.options.terrain || Boolean(this.mountains?.townHalf)); }
 
   /** `sun`: towards it, Earth-fixed; `cast`: the scene's shadow map does the shadows. */
   setSun(sun: Cartesian3, night: number, cast = false, dusk = 0, conditions: Conditions = CLEAR, season: Season = "summer"): void {
@@ -368,6 +388,16 @@ export class CityScenery {
     if (this.buildings) this.buildings.wet = conditions.wet;
     Object.assign(this.ground.uniforms, { season: this.season, wet: conditions.wet });
     Matrix4.multiplyByPointAsVector(this.toCity, sun, this.sunLocal);
+    if (this.options.terrain) {
+      // The mountains' shade is worked out anew for each degree the Sun moves.
+      const { x, y, z } = this.sunLocal, last = this.shaded;
+      if (!last || last[0] * x + last[1] * y + last[2] * z < 0.99985) { this.shaded = [x, y, z]; if (this.terrain) this.send({ type: "sun", sun: this.shaded }); }
+      if (this.mountains) {
+        Cartesian3.clone(this.sunLocal, this.mountains.sunLocal); this.mountains.air = this.air; this.mountains.season = this.season;
+        const footing = this.mountains.townHalf ? { shade: this.mountains.townShade, half: this.mountains.townHalf } : LEVEL;
+        for (const things of [this.buildings, this.streets, this.trees]) if (things) things.footing = footing;
+      }
+    }
     for (const material of this.materials) { material.uniforms.night = night; material.uniforms.sun = this.sunLocal; material.uniforms.cityAir = this.air; }
     if (this.buildings) { this.buildings.heights = this.heights; this.buildings.half = this.half; this.buildings.march = !cast; }
   }
@@ -383,7 +413,9 @@ export class CityScenery {
     this.visible = visible;
     if (this.buildings) this.buildings.show = visible;
     for (const things of [this.streets, this.trees]) if (things) things.show = visible;
-    for (const primitive of this.primitives) primitive.show = visible;
+    if (this.mountains) this.mountains.show = visible;
+    // Among mountains there is no level sheet.
+    this.primitives.forEach((primitive, i) => { primitive.show = visible && !(i === 0 && this.options.terrain); });
   }
 
   dispose(): void {
@@ -394,6 +426,8 @@ export class CityScenery {
     if (this.buildings) this.viewer.scene.primitives.remove(this.buildings);
     this.buildings = null;
     for (const things of [this.streets, this.trees]) if (things) this.viewer.scene.primitives.remove(things);
+    if (this.mountains) this.viewer.scene.primitives.remove(this.mountains);
+    this.mountains = null;
     this.streets = this.trees = null;
     this.heights = null;
     for (const primitive of this.primitives.splice(0)) this.viewer.scene.primitives.remove(primitive);

@@ -1,13 +1,14 @@
 import { BoundingSphere, Cartesian3, Cartesian4, ComponentDatatype, IndexDatatype, Matrix4, PrimitiveType } from "cesium";
 import { Buffer, BufferUsage, DrawCommand, Pass, RenderState, ShaderProgram, VertexArray, type CesiumCommand, type Destroyable } from "../stars/cesiumRenderer.ts";
 import { BURST_GLSL, HAZE_GLSL } from "./cityFacade.ts";
+import { LEVEL, SHADE_GLSL, type Footing } from "./cityTerrain.ts";
 import { BODY, Traffic, type StreetNet } from "./cityTraffic.ts";
 
 /** What stands and moves in the streets, from the worker: lamps as x, y, heading; boats as x, y, heading, length. */
 export interface StreetThings { net?: StreetNet; lamps?: Float32Array; boats?: Float32Array; /** x, y, height, tone from 0 to 1. */ trees?: Float32Array }
 
 /** Surfaces, told apart in the shader. */
-const PAINT = 0, WINDOW = 1, WHITE_LIGHT = 2, RED_LIGHT = 3, METAL = 4, LAMP = 5, SHADE = 6, LEAVES = 7, BARK = 8;
+const PAINT = 0, WINDOW = 1, WHITE_LIGHT = 2, RED_LIGHT = 3, METAL = 4, LAMP = 5, SHADE = 6, LEAVES = 7, BARK = 8, NEEDLES = 9;
 type Corner = readonly [number, number, number];
 
 /** A small model: x to the right, y ahead, z up, in shares of the instance's width, length and height. */
@@ -73,12 +74,29 @@ const tree = () => {
   return model;
 };
 
+/** Spruce, stone pine or larch: three skirts of branches. */
+const fir = () => {
+  const SIDES = 6, model = new Model().block([-0.05, 0.05, -0.05, 0.05, 0], [-0.03, 0.03, -0.03, 0.03, 0.2], BARK);
+  for (const [low, high, wide] of [[0.10, 0.56, 0.5], [0.36, 0.80, 0.37], [0.62, 1, 0.23]]) {
+    const first = model.vertices.length / 9, slope = wide / (high - low), long = Math.hypot(1, slope);
+    for (let i = 0; i <= SIDES; i++) {
+      const turn = i % SIDES / SIDES * 2 * Math.PI + low * 3, x = Math.cos(turn), y = Math.sin(turn), reach = wide * (i % 2 ? 0.86 : 1);
+      model.vertices.push(x * reach, y * reach, low + (i % 2 ? 0.03 : 0), x / long, y / long, slope / long, NEEDLES, 0, 0, x * 0.02, y * 0.02, high, x / long, y / long, slope / long, NEEDLES, 0, 0);
+      if (i < SIDES) { const a = first + i * 2; model.indices.push(a, a + 2, a + 3, a, a + 3, a + 1); }
+    }
+  }
+  return model;
+};
+
 const VS = `
 in vec3 a_corner;
 in vec4 a_normalPart;
 in vec2 a_spread;
 in vec4 a_place;
 in vec4 a_body;
+// Metres the ground lies above the city's middle, and how much it rises per metre ahead.
+in vec2 a_ground;
+out float v_sun;
 uniform float u_reach;
 uniform float u_night;
 out vec3 v_place;
@@ -87,14 +105,16 @@ out vec3 v_positionEC;
 out vec2 v_spread;
 flat out float v_part;
 flat out float v_paint;
+${SHADE_GLSL}
 void main() {
   vec2 ahead = a_place.zw, right = vec2(ahead.y, -ahead.x);
   vec3 p = a_corner;
   // Buses and vans: windows all along.
   if (a_normalPart.w == ${WINDOW}.0 || (a_normalPart.w == ${PAINT}.0 && p.z > 0.9)) { if (a_body.z > 2.2 && a_body.z < 4.0) p.y = sign(p.y + 0.12) * 0.485; }
   p *= a_body.xyz;
-  vec3 at = vec3(a_place.xy + right * p.x + ahead * p.y, p.z);
-  vec3 middle = (czm_modelView * vec4(a_place.xy, 1.0, 1.0)).xyz;
+  vec3 at = vec3(a_place.xy + right * p.x + ahead * p.y, p.z + a_ground.x + a_ground.y * p.y);
+  v_sun = mountainSun(a_place.xy);
+  vec3 middle = (czm_modelView * vec4(a_place.xy, 1.0 + a_ground.x, 1.0)).xyz;
   float far = length(middle);
   v_place = at;
   v_normal = vec3(right * a_normalPart.x + ahead * a_normalPart.y, a_normalPart.z);
@@ -113,6 +133,8 @@ void main() {
     v_positionEC += vec3(-a_normalPart.y * a_spread.x, a_spread.y, 0.0) * size - normalize(v_positionEC) * (size + 0.3);
   }
   gl_Position = czm_projection * vec4(v_positionEC, 1.0);
+  // No tree right in front of the camera on a wooded slope.
+  if (u_shadeHalf > 0.0 && a_normalPart.w > ${LEAVES - 0.5} && far < 130.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   if (far > u_reach) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
@@ -123,6 +145,8 @@ in vec3 v_positionEC;
 in vec2 v_spread;
 flat in float v_part;
 flat in float v_paint;
+in float v_sun;
+uniform float u_thin;
 uniform vec3 u_sun;
 uniform float u_night;
 uniform vec3 u_burst;
@@ -148,13 +172,24 @@ void main() {
   if (dot(v_spread, v_spread) > 1.0) discard;
   float far = length(v_positionEC);
   vec3 n = normalize(v_normal), ray = v_place - u_eye;
-  cityAt = v_place.z;
+  cityAt = v_place.z; cityThin = u_thin;
   cityToward = dot(normalize(ray.xy + 1e-5), normalize(u_sunLocal.xy + 1e-5));
   float lamps = max(u_night, min(1.0, 1.7 * u_night * u_air.x)), overcast = max(u_air.y, u_air.z);
   if (part >= ${LEAVES}) {
     vec3 leaf = vec3(0.20, 0.16, 0.12);
     float dense = 1.0;
-    if (part == ${LEAVES}) {
+    if (part == ${NEEDLES}) {
+      float detail = 1.0 - smoothstep(350.0, 900.0, far), clump = detail > 0.0 ? mix(0.5, leafNoise(v_place * vec3(1.9, 1.9, 1.1)), detail) : 0.5;
+      if (abs(dot(n, normalize(v_place - u_eye))) < 0.55 * clump * detail) discard;
+      float kind = fract(v_paint * 71.7), larch = step(0.58, kind);
+      // Larches drop their needles: only their branches are left.
+      if (larch > 0.5 && u_season.z > 0.5 && leafHash(vec3(gl_FragCoord.xy, 5.0)) < 0.45) discard;
+      leaf = mix(vec3(0.120, 0.165, 0.105), vec3(0.165, 0.205, 0.120), v_paint * 0.7 + 0.3 * clump);
+      leaf = mix(leaf, mix(mix(vec3(0.22, 0.28, 0.13), vec3(0.58, 0.41, 0.13), u_season.y), vec3(0.30, 0.25, 0.20), u_season.z), larch);
+      leaf = mix(leaf, vec3(0.80, 0.84, 0.90), max(u_season.w, 0.32 * u_season.z) * smoothstep(0.25, 0.75, n.z + 0.9 * (clump - 0.5)));
+      dense = 0.62 + 0.75 * (clump - 0.5) + 0.25;
+      n = normalize(n + 0.7 * (vec3(clump, leafHash(floor(v_place * 1.7)), clump) - 0.5) * detail);
+    } else if (part == ${LEAVES}) {
       float detail = 1.0 - smoothstep(500.0, 1300.0, far), clump = leafNoise(v_place * 0.85), fine = detail > 0.0 ? mix(0.5, leafNoise(v_place * 2.9), detail) : 0.5;
       // Gaps where the crown is seen edge-on.
       float facing = abs(dot(n, normalize(v_place - u_eye)));
@@ -178,7 +213,7 @@ void main() {
       n = normalize(n + 0.9 * (vec3(clump, fine, (detail > 0.0 ? leafNoise(v_place * 1.3 + 9.0) : clump)) - 0.5));
     }
     float top = max(0.0, dot(n, u_sunLocal));
-    vec3 shade = mix(vec3(0.52, 0.60, 0.70) * (0.75 + 0.45 * n.z) + mix(vec3(1.45, 1.30, 0.95), vec3(2.6, 1.25, 0.50), u_air.x) * top * (1.0 - 0.9 * overcast), vec3(0.13, 0.12, 0.13), u_night);
+    vec3 shade = mix(vec3(0.52, 0.60, 0.70) * (0.75 + 0.45 * n.z) + mix(vec3(1.45, 1.30, 0.95), vec3(2.6, 1.25, 0.50), u_air.x) * top * v_sun * (1.0 - 0.9 * overcast), vec3(0.13, 0.12, 0.13), u_night);
     vec3 crown = leaf * shade * dense;
     if (u_burstColor.r + u_burstColor.g + u_burstColor.b > 0.002) crown += leaf * cityBurst(v_place, n, u_burst, u_burstColor);
     out_FragColor = vec4(behindAir(crown, cityHazeAmount(far)), 1.0);
@@ -186,7 +221,7 @@ void main() {
   }
   vec3 color = part == ${PAINT} ? PAINTS[clamp(int(v_paint + 0.5), 0, 7)] : part == ${WINDOW} ? vec3(0.13, 0.16, 0.19) : part == ${SHADE} ? vec3(0.24, 0.25, 0.27) : vec3(0.42, 0.43, 0.44);
   // u_sun is Earth-fixed; the normal is in the city's frame.
-  float sun = max(0.0, dot(normalize(czm_normal * n), normalize(czm_viewRotation * u_sun)));
+  float sun = max(0.0, dot(normalize(czm_normal * n), normalize(czm_viewRotation * u_sun))) * v_sun;
   vec3 lit = color * mix(0.50 + 0.20 * n.z + 0.50 * sun * (1.0 - 0.9 * overcast), 0.10, u_night);
   if (part == ${SHADE}) lit = color * mix(1.0, 0.22, u_night);
   if (part == ${WHITE_LIGHT}) lit = mix(vec3(0.92), vec3(1.0, 0.95, 0.82), lamps);
@@ -198,7 +233,7 @@ void main() {
   out_FragColor = vec4(behindAir(lit, hidden), 1.0);
 }`;
 
-const LOCATIONS = { a_corner: 0, a_normalPart: 1, a_spread: 2, a_place: 3, a_body: 4 };
+const LOCATIONS = { a_corner: 0, a_normalPart: 1, a_spread: 2, a_place: 3, a_body: 4, a_ground: 5 };
 type Moving = Destroyable & { copyFromArrayView(view: Float32Array, offset?: number): void };
 interface FrameState { context: unknown; camera: { positionWC: Cartesian3 }; passes: { render: boolean }; commandList: CesiumCommand[] }
 
@@ -212,6 +247,9 @@ export class CityStreets {
   readonly burst = new Cartesian3(0, 0, 300);
   readonly burstColor = new Cartesian3();
   readonly traffic: Traffic | null;
+  footing: Footing = LEVEL;
+  private readonly ground: ((x: number, y: number) => number) | null;
+  private lifts: { data: Float32Array; buffer: Moving } | null = null;
   private readonly things: StreetThings;
   private readonly frame: Matrix4;
   private commands: CesiumCommand[] | null = null;
@@ -223,7 +261,8 @@ export class CityStreets {
   private readonly toCity: Matrix4;
   private destroyed = false;
 
-  constructor(things: StreetThings, cars: number, frame: Matrix4) {
+  constructor(things: StreetThings, cars: number, frame: Matrix4, ground: ((x: number, y: number) => number) | null = null) {
+    this.ground = ground;
     this.things = things;
     this.frame = frame;
     this.toCity = Matrix4.inverseTransformation(frame, new Matrix4());
@@ -235,11 +274,22 @@ export class CityStreets {
     this.commands ??= this.build(frameState.context);
     const now = performance.now();
     // After a rest they go on from where they stood.
-    if (this.traffic && this.moving && this.last) { this.traffic.advance(Math.min(0.12, (now - this.last) / 1000)); this.moving.copyFromArrayView(this.traffic.places); }
+    if (this.traffic && this.moving && this.last) { this.traffic.advance(Math.min(0.12, (now - this.last) / 1000)); this.moving.copyFromArrayView(this.traffic.places); if (this.lifts) { this.lift(this.traffic.places, this.lifts.data); this.lifts.buffer.copyFromArrayView(this.lifts.data); } }
     this.last = now;
     Matrix4.multiplyByPointAsVector(this.toCity, this.sun, this.sunLocal);
     Matrix4.multiplyByPoint(this.toCity, frameState.camera.positionWC, this.eye);
     frameState.commandList.push(...this.commands);
+  }
+
+  /** How high each thing stands, and for those that drive how steep the way ahead is. */
+  private lift(places: Float32Array, out: Float32Array, slopes = true): Float32Array {
+    const { ground } = this;
+    if (ground) for (let i = 0; i < places.length / 4; i++) {
+      const [x, y, sin, cos] = [places[i * 4], places[i * 4 + 1], places[i * 4 + 2], places[i * 4 + 3]];
+      if (slopes) { const ahead = ground(x + sin * 3, y + cos * 3), behind = ground(x - sin * 3, y - cos * 3); out[i * 2] = (ahead + behind) / 2 + 0.12; out[i * 2 + 1] = (ahead - behind) / 6; }
+      else out[i * 2] = ground(x, y) - 0.25;
+    }
+    return out;
   }
 
   private build(context: unknown): CesiumCommand[] {
@@ -251,16 +301,18 @@ export class CityStreets {
       const where = Buffer.createVertexBuffer({ context, typedArray: places, usage }), what = Buffer.createVertexBuffer({ context, typedArray: bodies, usage: BufferUsage.STATIC_DRAW });
       const indexBuffer = Buffer.createIndexBuffer({ context, typedArray: Uint32Array.from(model.indices), usage: BufferUsage.STATIC_DRAW, indexDatatype: IndexDatatype.UNSIGNED_INT });
       const float = { componentDatatype: ComponentDatatype.FLOAT }, vertex = { ...float, vertexBuffer: shape, strideInBytes: 36 }, instance = { ...float, componentsPerAttribute: 4, strideInBytes: 16, offsetInBytes: 0, instanceDivisor: 1 };
+      const lifts = this.lift(places, new Float32Array(places.length / 2), usage === BufferUsage.STREAM_DRAW), raised = Buffer.createVertexBuffer({ context, typedArray: lifts, usage });
+      if (this.ground && usage === BufferUsage.STREAM_DRAW) this.lifts = { data: lifts, buffer: raised as Moving };
       const vertexArray = new VertexArray({ context, indexBuffer, attributes: [
         { ...vertex, index: 0, componentsPerAttribute: 3, offsetInBytes: 0 }, { ...vertex, index: 1, componentsPerAttribute: 4, offsetInBytes: 12 }, { ...vertex, index: 2, componentsPerAttribute: 2, offsetInBytes: 28 },
-        { ...instance, index: 3, vertexBuffer: where }, { ...instance, index: 4, vertexBuffer: what },
+        { ...instance, index: 3, vertexBuffer: where }, { ...instance, index: 4, vertexBuffer: what }, { ...instance, index: 5, vertexBuffer: raised, componentsPerAttribute: 2, strideInBytes: 8 },
       ] });
       this.resources.push(vertexArray);
       return [new DrawCommand({
         vertexArray, shaderProgram: shader, owner: this, primitiveType: PrimitiveType.TRIANGLES, count: model.indices.length, instanceCount: places.length / 4,
         boundingVolume: new BoundingSphere(Matrix4.getTranslation(this.frame, new Cartesian3()), 4_500), modelMatrix: this.frame, pass: Pass.OPAQUE, castShadows,
         renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
-        uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_sunLocal: () => this.sunLocal },
+        uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_sunLocal: () => this.sunLocal, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1 },
       }), where];
     };
     const commands: CesiumCommand[] = [];
@@ -286,11 +338,11 @@ export class CityStreets {
     if (trees?.length) {
       const places = new Float32Array(trees.length), bodies = new Float32Array(trees.length);
       for (let i = 0; i < trees.length; i += 4) {
-        const [x, y, height, tone] = trees.subarray(i, i + 4), wide = height * (0.62 + 0.2 * tone);
+        const [x, y, height, tone] = trees.subarray(i, i + 4), wide = height * (this.ground ? 0.34 + 0.12 * tone : 0.62 + 0.2 * tone);
         places.set([x, y, Math.sin(i * 2.4), Math.cos(i * 2.4)], i);
         bodies.set([wide, wide * 0.94, height, tone], i);
       }
-      commands.push(command(tree(), places, bodies, 1e6, BufferUsage.STATIC_DRAW, true)[0]);
+      commands.push(command(this.ground ? fir() : tree(), places, bodies, 1e6, BufferUsage.STATIC_DRAW, true)[0]);
     }
     return commands;
   }

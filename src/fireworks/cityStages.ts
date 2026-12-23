@@ -17,6 +17,8 @@ export const CITY_STAGES: Readonly<Record<string, CityStage>> = {
   paris: stage(260, -290, 60, -90, 2_000, 135),
   tokyo: stage(-650, 60, -400, 60, 2_250, 78),
   "new-york": stage(-650, -450, -300, -150, 2_450, 40),
+  // Up the valley, against the Matterhorn.
+  zermatt: stage(-420, -520, -300, -380, 1_500, 235, -5),
 };
 
 /** Shells burst higher and wider than in physics.ts, to stand above towers. */

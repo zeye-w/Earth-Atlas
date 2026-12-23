@@ -29,6 +29,8 @@ export interface CityPlan {
   buildings: [number, number, number, number, number, number[][]][];
   /** Colour of bare ground: a launch site in open country, with its concrete pad drawn at the centre. */
   ground?: string;
+  /** Lies among mountains (terrain.ts). Set on loading. */
+  alpine?: boolean;
   /** A building with a model of its own (eiffelTower.ts), at metres east and north. */
   landmark?: { name: string; at: [number, number] };
 }
@@ -116,6 +118,8 @@ function strokeRoads(context: Canvas2D, plan: CityPlan, kinds: readonly number[]
 const PAD_OPEN_M = 480;
 
 export const GROUND_COLOR = "#9b9b98";
+/** Stands for natural ground in the drawing of a town among mountains: cityTerrain.ts puts meadow, forest, rock or snow there. */
+export const MEADOW_KEY = [64, 192, 64] as const;
 
 /** Open country for a launch pad without mapped surroundings. */
 export const emptyPlan = (): CityPlan => ({ source: "", half: 3_300, unit: 0.5, ground: "#a3ad7f", water: [], wooded: [], grass: [], roads: [], rails: [], buildings: [] } as unknown as CityPlan);
@@ -293,9 +297,11 @@ const wholePlan = (plan: CityPlan): PlanWindow => ({ x: 0, y: 0, half: plan.half
 
 /** Streets, water and green in plain colours; of a small window, with finer road markings. */
 export function drawPlan(plan: CityPlan, size: number, window = wholePlan(plan)): OffscreenCanvas {
-  const [canvas, context] = planCanvas(window, size, plan.ground ?? GROUND_COLOR), fine = 2 * window.half / size < 1;
-  fillAreas(context, plan.grass, plan.unit, "#6e7c57", window);
-  fillAreas(context, plan.wooded, plan.unit, "#6c8052", window);
+  const [canvas, context] = planCanvas(window, size, plan.alpine ? `rgb(${MEADOW_KEY.join(",")})` : plan.ground ?? GROUND_COLOR), fine = 2 * window.half / size < 1;
+  if (!plan.alpine) {
+    fillAreas(context, plan.grass, plan.unit, "#6e7c57", window);
+    fillAreas(context, plan.wooded, plan.unit, "#6c8052", window);
+  }
   fillAreas(context, plan.water, plan.unit, "#3f5a6a", window);
   context.strokeStyle = "#a59d92"; context.lineWidth = 4;
   for (const rail of plan.rails) {
@@ -458,7 +464,7 @@ export function plantTrees(plan: CityPlan, limit: number, reach: number): Tree[]
       next -= length;
     }
   }
-  for (let tries = 0; tries < 140_000 && park.length < limit; tries++) {
+  for (let tries = 0; tries < Math.max(140_000, limit * 12) && park.length < limit; tries++) {
     const x = (random() * 2 - 1) * reach, y = (random() * 2 - 1) * reach;
     if (inside(x, y) && at(x, y, 1) > 200 && at(x, y, 0) < 60) park.push({ x, y, height: 8 + random() * 9, tone: random() });
   }

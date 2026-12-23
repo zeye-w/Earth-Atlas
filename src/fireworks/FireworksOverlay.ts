@@ -4,6 +4,7 @@ import {
 } from "cesium";
 import { createFireworkShow, particleAt, type FireworkShow, type FireworkStyle } from "./physics.ts";
 import { CityContext, getCityStatus, isCityViewing, retainCity, subscribeCityStatus, type CitySite, type LaunchPlace } from "./cityContext.ts";
+import { MOUNTAINS } from "./mountains.ts";
 import { CITY_START, orbitPose, type CityOrbit } from "./cityCamera.ts";
 import { CITY_STAGES, onStage, type CityStage } from "./cityStages.ts";
 import { LAUNCH_SITES } from "../launchSites.ts";
@@ -135,7 +136,7 @@ export class FireworksOverlay {
     if (this.disposed || this.viewer.isDestroyed()) return false;
     this.stop();
     this.stagedCity = null;
-    this.enterCity(site, CITY_START, () => undefined, film);
+    this.enterCity(site, MOUNTAINS[site.id]?.start ?? CITY_START, () => undefined, film);
     return true;
   }
 

@@ -18,8 +18,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: pip install overturemaps shapely
+      - run: pip install overturemaps shapely rasterio pyproj scipy requests
       - run: python scripts/city/build-ground.py $CITIES
+        env:
+          CITIES: ${{ inputs.cities }}
+      # Only for the ones among mountains.
+      - run: python scripts/city/build-terrain.py $CITIES
         env:
           CITIES: ${{ inputs.cities }}
       - name: Commit changed plans
