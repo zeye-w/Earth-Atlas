@@ -18,5 +18,11 @@
   // Every 15 minutes: start the data workflows on GitHub (worker/dispatch.ts).
   // Needs the GITHUB_DISPATCH_TOKEN secret; without it the Worker sends nothing.
   "triggers": { "crons": ["*/15 * * * *"] },
+  // Pull-request previews (`npx wrangler preview`) take their bindings only
+  // from this block. It is left empty on purpose: previews get no STATS
+  // database, so they never write test visits or cached data into the
+  // production D1, and the Worker already runs without it (stats collection
+  // and the last-good cache switch off). Cron triggers do not run in previews.
+  "previews": {},
   "observability": { "enabled": true }
 }
