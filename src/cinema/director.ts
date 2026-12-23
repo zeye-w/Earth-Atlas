@@ -99,6 +99,8 @@ export class Cinema {
   private clock = 0;
   private last = 0;
   private shot = -1;
+  /** Where the curtain is or is moving to. */
+  private closing: 0 | 1 = 0;
   private onStage = false;
   private playing = false;
   private light: CityLight = "day";
@@ -116,6 +118,7 @@ export class Cinema {
     this.set = set;
     this.index = this.round = this.take = 0;
     this.onStage = this.playing = false;
+    this.closing = 0;
     this.light = getCityLight();
     this.dissolve = new Dissolve(this.viewer);
     this.viewer.container.append(this.curtain);
@@ -158,8 +161,10 @@ export class Cinema {
   }
 
   private fade(to: 0 | 1): void {
-    const opacity = getComputedStyle(this.curtain).opacity;
-    if (Number(opacity) !== to) this.curtain.animate([{ opacity }, { opacity: to }], { duration: CURTAIN_MS, easing: "ease-in-out", fill: "forwards" });
+    if (to === this.closing) return;
+    this.closing = to;
+    const { opacity } = getComputedStyle(this.curtain);
+    this.curtain.animate([{ opacity }, { opacity: to }], { duration: CURTAIN_MS, easing: "ease-in-out", fill: "forwards" });
   }
 
   private begin(run: number): void {

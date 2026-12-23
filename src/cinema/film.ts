@@ -35,7 +35,7 @@ const DAY: Partial<LayerToggles> = { clouds: false, dayNight: false };
 const look = (lon: number, lat: number, range: number, heading = 0, pitch = -90): Look => ({ lon, lat, range, heading, pitch });
 
 export const FILM: readonly Scene[] = [
-  { topic: "dawn", title: "此刻的地球", note: "晨昏线正扫过大地，夜的一侧亮着城市的灯火", label: REAL, credit: "NASA GIBS",
+  { topic: "dawn", title: "此刻的地球", note: "晨昏线正扫过大地，夜的一侧亮着城市的灯火", label: REAL,
     seconds: 14, layers: { dayNight: true, lights: true, clouds: true },
     shot: { kind: "look", from: "sun", start: look(-128, 12, 17_500), end: look(-72, 24, 13_500) } },
   { topic: "temperature", title: "全球气温", note: "同一时刻，从极地的严寒到赤道的炎热", label: REAL, credit: "NOAA GFS",
@@ -79,7 +79,7 @@ export const FILM: readonly Scene[] = [
   { topic: "solar", title: "太阳系", note: "行星沿着各自的轨道运行，这里每秒走过 10 天", label: MODEL,
     seconds: 16, layers: { dayNight: true, solarSystem: true },
     shot: { kind: "solar", start: 2.2, end: 58 } },
-  { topic: "home", title: "回家", note: "从太空，回到有灯火的地方", label: REAL, credit: "NASA GIBS",
+  { topic: "home", title: "回家", note: "从太空，回到有灯火的地方", label: REAL,
     seconds: 9, layers: { dayNight: true, lights: true, clouds: true },
     shot: { kind: "look", from: "subject", start: look(-50, -6, 62_000), end: look(0, 0, 2_600) } },
   { topic: "fireworks", title: "", note: "", label: ART, seconds: 0, layers: {}, shot: "stage" },

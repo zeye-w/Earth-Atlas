@@ -1,8 +1,9 @@
 /* Cinema mode (director.ts): the picture alone, between two black bars. */
-.app-shell.in-cinema :is(.topbar, .sidebar, .details-panel, .cesium-viewer-bottom), .app-shell.in-cinema .globe-panel > :not(.globe-mount, .cinema, .globe-error) { display:none!important; }
+.app-shell.in-cinema :is(.topbar, .sidebar, .details-panel, .cesium-viewer-bottom), .app-shell.in-cinema .globe-panel > :not(.globe-mount, .cinema, .globe-error), .app-shell.in-cinema .lunar-terrain-status { display:none!important; }
 .cinema { position:absolute; inset:0; z-index:60; pointer-events:none; color:#fff; font-size:12px; text-shadow:0 1px 8px rgba(0,0,0,.65); }
 .cinema.asleep { cursor:none; }
 .app-shell.in-cinema:has(.cinema.asleep) .globe-mount canvas { cursor:none!important; }
+.cinema::before { content:""; position:absolute; left:0; bottom:0; width:min(900px,80vw); height:55vh; background:radial-gradient(ellipse at 0 100%, rgba(0,0,0,.62), rgba(0,0,0,.25) 45%, transparent 70%); }
 .cinema-bar { position:absolute; left:0; right:0; height:clamp(20px, 7.5vh, 90px); background:#000; animation:cinema-bar 1s cubic-bezier(.2,.7,.2,1) both; }
 .cinema-bar.top { top:0; transform-origin:top; }
 .cinema-bar.bottom { bottom:0; transform-origin:bottom; }
