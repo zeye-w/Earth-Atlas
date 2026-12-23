@@ -114,6 +114,8 @@ Recommended Git-connected Worker build/deploy configuration (verify against your
 
 `wrangler.jsonc` also names a small Worker script (`worker/index.ts`) with `run_worker_first: ["/api/*"]`: only `/api/*` requests run it (today just `/api/flights`, see *Live flights*); every other path is served from the assets as before. `npx wrangler deploy` bundles it automatically; `npx wrangler dev` runs both locally (the Vite dev server has no `/api`).
 
+Pull-request previews run `npx wrangler preview`, which refuses to deploy unless `wrangler.jsonc` has a `previews` block and takes every binding from that block only. The block is empty, so a preview has no `STATS` D1 database (no visit statistics, no last-good cache, `/api/stats/summary` answers 503) and no cron triggers; production is unaffected because `npx wrangler deploy` ignores the block. Add a separate preview database under `previews.d1_databases` if a preview ever needs one, never the production one.
+
 If you use the Cloudflare console's default Git integration build flow, ensure its deploy command actually reads the repository's Wrangler configuration and uploads the entire `dist` tree. Avoid upload methods that only publish `index.html` or `dist/assets`.
 
 Browser smoke test after deployment:
