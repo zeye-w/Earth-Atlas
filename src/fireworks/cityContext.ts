@@ -102,6 +102,7 @@ export class CityContext {
   private photo: CityLook | null = null;
   private readonly hiddenSkies: SkyBox[] = [];
   private airShown = true;
+  private logDepth: boolean | null = null;
   private liveNight = 0;
   private arrived = false;
   private viewedId: string | null = null;
@@ -127,6 +128,9 @@ export class CityContext {
     this.viewedId = launch ? null : site.id;
     kind = launch ? "launch" : "city";
     const active = this.begin(true);
+    // The globe's floor for the camera (15 km) could throw it back up in the one frame between the end of the
+    // flight and this scene taking over; the city then never opened. It has bounds of its own (cityCamera.ts).
+    this.viewer.scene.screenSpaceCameraController.enableCollisionDetection = false;
     const small = window.innerWidth < 760;
     const frame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(site.longitude, site.latitude));
     const camera = this.camera = new CityCamera(this.viewer, frame, CITY_RADIUS_M * CAMERA_REACH, start);
@@ -254,6 +258,10 @@ export class CityContext {
   private useLeanFrame(on: boolean): void {
     const { scene } = this.viewer;
     skipBlending(scene, on);
+    // Logarithmic depth is written pixel by pixel, which keeps the card from skipping what stands behind
+    // something else before it is worked out. A few kilometres do well without it.
+    if (this.logDepth === null && on) { this.logDepth = scene.logarithmicDepthBuffer; scene.logarithmicDepthBuffer = false; }
+    else if (this.logDepth !== null && !on) { scene.logarithmicDepthBuffer = this.logDepth; this.logDepth = null; }
     if (!on) {
       for (const sky of this.hiddenSkies.splice(0)) if (!sky.isDestroyed()) sky.show = true;
     } else if (scene.skyBox?.show) {
@@ -316,7 +324,7 @@ export class CityContext {
       this.useShadows(false);
       this.useScenery(false);
       this.camera?.dispose();
-      if (this.camera) this.viewer.scene.screenSpaceCameraController.enableInputs = true;
+      if (this.camera) Object.assign(this.viewer.scene.screenSpaceCameraController, { enableInputs: true, enableCollisionDetection: true });
       this.scenery?.dispose();
       this.viewer.scene.requestRender();
     }

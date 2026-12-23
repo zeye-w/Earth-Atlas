@@ -144,14 +144,14 @@ export class CityScenery {
           vec3 mirrored = normalize(vec3(ray.xy + ripple, abs(ray.z) + 0.01));
           vec3 seen = mix(cityHaze(night), mix(vec3(0.40, 0.51, 0.64), vec3(0.02, 0.025, 0.05), night), smoothstep(0.0, 0.7, mirrored.z));
           float t = 12.0;
-          for (int i = 0; i < 27; i++) {
+          for (int i = 0; i < 18; i++) {
             vec3 at_mirror = vec3(metres, 0.0) + mirrored * t;
-            float roof = texture(heights, clamp(at_mirror.xy / (2.0 * half) + 0.5, 0.0, 1.0)).r * 637.5;
+            float roof = textureLod(heights, at_mirror.xy / (2.0 * half) + 0.5, 0.0).r * 637.5;
             if (roof > at_mirror.z + 1.0) {
               float lit = step(0.70, groundHash(floor(vec2(at_mirror.z / 7.0, (at_mirror.x + at_mirror.y) / 9.0))));
               seen = mix(seen, mix(vec3(0.36, 0.39, 0.41), vec3(0.05, 0.05, 0.06) + vec3(0.75, 0.55, 0.32) * lit, night), smoothstep(1.0, 30.0, roof - at_mirror.z) * 0.85); break;
             }
-            t *= 1.16;
+            t *= 1.25;
           }
           color = mix(color * mix(1.0, 0.35, night), seen, water * (0.16 + 0.72 * glance));
         }
@@ -253,7 +253,7 @@ export class CityScenery {
         if (reply.base) { this.ground.uniforms.base = Color.fromCssColorString(reply.base); this.ground.uniforms.wild = 1; }
         this.ground.uniforms.drawn = 1;
         this.drawn = true;
-        this.heights = this.texture(reply.heights);
+        this.heights = this.texture(reply.heights, false);
         this.half = reply.half;
         this.ground.uniforms.heights = this.heights;
         if (reply.trees.length) {
@@ -277,10 +277,10 @@ export class CityScenery {
 
   private send(request: PlanRequest): void { this.worker?.postMessage(request); }
 
-  private texture(image: ImageBitmap) {
+  private texture(image: ImageBitmap, smaller = true) {
     const texture = new Texture({ context: (this.viewer.scene as any).context, source: image, flipY: false,
-      sampler: new Sampler({ minificationFilter: TextureMinificationFilter.LINEAR_MIPMAP_LINEAR, magnificationFilter: TextureMagnificationFilter.LINEAR, maximumAnisotropy: 8 }) });
-    texture.generateMipmap();
+      sampler: new Sampler({ minificationFilter: smaller ? TextureMinificationFilter.LINEAR_MIPMAP_LINEAR : TextureMinificationFilter.LINEAR, magnificationFilter: TextureMagnificationFilter.LINEAR, maximumAnisotropy: smaller ? 8 : 1 }) });
+    if (smaller) texture.generateMipmap();
     image.close();
     return texture;
   }

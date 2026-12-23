@@ -59,7 +59,7 @@ const boat = () => {
 
 /** A round, uneven crown on a stem: 1 wide and 1 high. The shader breaks its outline up into leaves. */
 const tree = () => {
-  const COLUMNS = 9, ROWS = 6, model = new Model().block([-0.035, 0.035, -0.035, 0.035, 0], [-0.02, 0.02, -0.02, 0.02, 0.4], BARK), first = model.vertices.length / 9;
+  const COLUMNS = 7, ROWS = 5, model = new Model().block([-0.035, 0.035, -0.035, 0.035, 0], [-0.02, 0.02, -0.02, 0.02, 0.4], BARK), first = model.vertices.length / 9;
   for (let row = 0; row <= ROWS; row++) {
     const angle = -Math.PI / 2 + Math.PI * row / ROWS;
     for (let column = 0; column <= COLUMNS; column++) {
@@ -147,13 +147,13 @@ void main() {
     vec3 leaf = vec3(0.20, 0.16, 0.12);
     float dense = 1.0;
     if (part == ${LEAVES}) {
-      float detail = 1.0 - smoothstep(500.0, 1300.0, far), clump = leafNoise(v_place * 0.85), fine = mix(0.5, leafNoise(v_place * 2.9), detail);
+      float detail = 1.0 - smoothstep(500.0, 1300.0, far), clump = leafNoise(v_place * 0.85), fine = detail > 0.0 ? mix(0.5, leafNoise(v_place * 2.9), detail) : 0.5;
       // Gaps where the crown is seen edge-on.
       float facing = abs(dot(n, normalize(v_place - u_eye)));
       if (facing < 0.42 * (0.55 * clump + 0.75 * fine) * detail + 0.02) discard;
       leaf = mix(mix(vec3(0.17, 0.25, 0.10), vec3(0.30, 0.36, 0.15), v_paint), vec3(0.24, 0.27, 0.11), 0.5 * clump);
       dense = 0.45 + 0.55 * clump + 0.45 * (fine - 0.5);
-      n = normalize(n + 0.9 * (vec3(clump, fine, leafNoise(v_place * 1.3 + 9.0)) - 0.5));
+      n = normalize(n + 0.9 * (vec3(clump, fine, (detail > 0.0 ? leafNoise(v_place * 1.3 + 9.0) : clump)) - 0.5));
     }
     float top = max(0.0, dot(n, u_sunLocal));
     vec3 shade = mix(vec3(0.52, 0.60, 0.70) * (0.75 + 0.45 * n.z) + vec3(1.45, 1.30, 0.95) * top, vec3(0.13, 0.12, 0.13), u_night);

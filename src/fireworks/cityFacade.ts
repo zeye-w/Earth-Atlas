@@ -22,21 +22,21 @@ export const BURST_GLSL = `
 /**
  * What stands around a place, from a map of roof heights (cityPlan.ts:
  * drawHeights): whether the Sun reaches it, how much sky it sees, and what is
- * mirrored in a pane. Wants u_lean (coarser steps), u_heights, u_half (half the map's side, 0 for no
+ * mirrored in a pane. Wants u_lean (coarser steps), u_heights, u_top (the highest roof), u_half (half the map's side, 0 for no
  * map) and u_sunLocal (towards the Sun, in the city's frame).
  */
 export const HEIGHTS_GLSL = `
-    float cityRoof(vec2 p) { return texture(u_heights, clamp(p / (2.0 * u_half) + 0.5, 0.0, 1.0)).r * 637.5; }
+    float cityRoof(vec2 p) { return textureLod(u_heights, p / (2.0 * u_half) + 0.5, 0.0).r * 637.5; }
     float citySunlit(vec3 p, vec3 n) {
       if (u_half <= 0.0 || u_sunLocal.z < 0.04) return 1.0;
       vec3 from = p + n * 3.2;
       float open = 1.0, t = 4.0;
-      for (int i = 0; i < (u_lean ? 10 : 18); i++) {
+      for (int i = 0; i < (u_lean ? 8 : 13); i++) {
         vec3 at = from + u_sunLocal * t;
         // The edge of a shadow is softer the farther off it is cast from.
         open = min(open, 1.0 - smoothstep(0.0, 1.0, (cityRoof(at.xy) - at.z) / (2.0 + 0.03 * t)));
-        if (open < 0.01 || at.z > 640.0) break;
-        t *= 1.0 + (u_lean ? 0.55 : 0.27) * (0.75 + 0.25 * u_sunLocal.z);
+        if (open < 0.01 || at.z > u_top) break;
+        t *= 1.0 + (u_lean ? 0.75 : 0.40) * (0.75 + 0.25 * u_sunLocal.z);
       }
       return open;
     }
@@ -126,7 +126,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
       vec3 sky = mix(mix(vec3(0.44, 0.53, 0.62), vec3(0.09, 0.20, 0.42), smoothstep(0.0, 0.65, m.z)), mix(vec3(0.024, 0.024, 0.032), vec3(0.004, 0.006, 0.014), smoothstep(0.0, 0.5, m.z)), night);
       if (u_half <= 0.0) return vec4(m.z > 0.0 ? sky : sky * 0.3, 0.0);
       float t = 9.0;
-      for (int i = 0; i < (u_lean ? 9 : 17); i++) {
+      for (int i = 0; i < (u_lean ? 7 : 12); i++) {
         vec3 at = p + m * t;
         float over = cityRoof(at.xy) - at.z;
         if (at.z < 0.0) return vec4(mix(vec3(0.15, 0.15, 0.145), vec3(0.020, 0.014, 0.008), night), 1.0);
@@ -136,7 +136,8 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
           float lit = step(0.72, cityHash(vec2(floor(at.z / 4.0), floor((at.x + at.y) / 5.0))));
           return vec4(mix(vec3(tone) * vec3(1.02, 1.0, 0.97) * rows * (0.55 + 0.45 * smoothstep(0.0, 60.0, at.z)), vec3(0.16, 0.115, 0.065) * lit + 0.006, night), smoothstep(0.0, 6.0 + 0.10 * t, over));
         }
-        t *= u_lean ? 1.57 : 1.27;
+        t *= u_lean ? 1.80 : 1.40;
+        if (at.z > u_top && m.z > 0.0) break;
       }
       return vec4(sky, 0.0);
     }
@@ -212,7 +213,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         float inside = 1.0 - smoothstep(0.22, 0.75, max(w.x, w.y));
         float who = cityHash(id + 5.7), mood = cityHash(id + 2.9);
         vec3 seen = vec3(0.42);
-        if (inside > 0.0 && window > 0.0) seen = mix(seen, cityRoom(fract(room) * R.xy, d, R, id, curtain || shop > 0.5 ? 1.0 : 0.0), inside);
+        if (inside > 0.02 && window > 0.02) seen = mix(seen, cityRoom(fract(room) * R.xy, d, R, id, curtain || shop > 0.5 ? 1.0 : 0.0), inside);
         // Some have a blind down, part of the way or all of it.
         float hem = 1.0 - 1.4 * cityHash(id + 8.1), blind = inside * step(0.62, who) * step(hem, fract(origin.y)) * (1.0 - step(0.5, shop));
         seen = mix(seen, vec3(0.52, 0.49, 0.44) * (0.9 + 0.1 * sin(fract(origin.y) * 90.0) * near), blind);
@@ -224,7 +225,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         float kind = cityHash(vec2(number, 31.0));
         vec3 metal = !curtain || kind > 0.6 ? vec3(0.93, 0.96, 0.97) : kind < 0.30 ? vec3(0.74, 0.88, 1.0) : kind < 0.48 ? vec3(0.76, 0.95, 0.90) : vec3(1.0, 0.86, 0.70);
         vec3 mirrored = vec3(0.0);
-        if (window > 0.0) {
+        if (window * fresnel > 0.03) {
           vec4 met = cityMirror(p + n * 4.0, m, night);
           vec3 above = mix(mix(vec3(0.44, 0.53, 0.62), vec3(0.09, 0.20, 0.42), smoothstep(0.0, 0.65, m.z)), vec3(0.014, 0.015, 0.022), night);
           mirrored = mix(above, met.rgb, met.w);

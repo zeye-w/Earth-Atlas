@@ -40,6 +40,7 @@ uniform vec3 u_sunLocal;
 uniform vec3 u_eye;
 uniform sampler2D u_heights;
 uniform float u_half;
+uniform float u_top;
 uniform float u_march;
 uniform bool u_lean;
 uniform float u_night;
@@ -79,6 +80,7 @@ export class CityBuildings {
   /** Roof heights around (cityFacade.ts: HEIGHTS_GLSL), over a square of this half side; and whether shadows are worked out from them. */
   heights: unknown = null;
   half = 0;
+  private readonly top: number;
   march = true;
   private readonly sunLocal = new Cartesian3(0, 0, 1);
   private readonly eye = new Cartesian3();
@@ -98,6 +100,7 @@ export class CityBuildings {
     // The buildings before what is on their roofs, the middle first.
     this.waiting = [...chunks].sort((a, b) => Number(Boolean(a.reach)) - Number(Boolean(b.reach)) || Math.hypot(a.center[0], a.center[1]) - Math.hypot(b.center[0], b.center[1]));
     this.frame = frame;
+    this.top = Math.max(0, ...chunks.map(({ center, radius }) => center[2] * 2 || radius)) + 3;
     this.toCity = Matrix4.inverseTransformation(frame, new Matrix4());
   }
 
@@ -134,7 +137,7 @@ export class CityBuildings {
       boundingVolume: new BoundingSphere(center, chunk.radius), modelMatrix: this.frame, pass: Pass.OPAQUE,
       castShadows: true, receiveShadows: true,
       renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
-      uniformMap: { u_sunLocal: () => this.sunLocal, u_eye: () => this.eye, u_heights: () => this.heights ?? (context as { defaultTexture: unknown }).defaultTexture, u_half: () => this.heights ? this.half : 0, u_march: () => this.march ? 1 : 0, u_lean: cityLean, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor },
+      uniformMap: { u_sunLocal: () => this.sunLocal, u_eye: () => this.eye, u_heights: () => this.heights ?? (context as { defaultTexture: unknown }).defaultTexture, u_half: () => this.heights ? this.half : 0, u_top: () => this.top, u_march: () => this.march ? 1 : 0, u_lean: cityLean, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor },
     });
     this.commands.push(command);
     if (chunk.reach) this.reach.set(command, chunk.reach);
