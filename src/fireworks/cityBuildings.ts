@@ -1,9 +1,9 @@
 import { BoundingSphere, Cartesian3, Color, ComponentDatatype, IndexDatatype, Matrix4, PrimitiveType } from "cesium";
 import { Buffer, BufferUsage, DrawCommand, Pass, RenderState, ShaderProgram, VertexArray, type CesiumCommand, type Destroyable } from "../stars/cesiumRenderer.ts";
 import { BURST_GLSL, FACADE_GLSL } from "./cityFacade.ts";
-import { TINTS, VERTEX_BYTES, type MeshChunk } from "./cityMesh.ts";
+import { FITTINGS, TINTS, VERTEX_BYTES, type MeshChunk } from "./cityMesh.ts";
 
-const tintList = [...TINTS.glass, ...TINTS.masonry, TINTS.plain, ...TINTS.pearl].map((css) => {
+const tintList = [...TINTS.glass, ...TINTS.masonry, TINTS.plain, ...TINTS.pearl, ...TINTS.fittings].map((css) => {
   const { red, green, blue } = Color.fromCssColorString(css);
   return `vec3(${red.toFixed(4)}, ${green.toFixed(4)}, ${blue.toFixed(4)})`;
 });
@@ -44,7 +44,10 @@ ${FACADE_GLSL}
 ${BURST_GLSL}
 void main() {
   vec3 tint = CITY_TINTS[clamp(int(v_tint + 0.5), 0, ${tintList.length - 1})];
-  vec3 color = cityFacade(v_place, normalize(v_facing), v_positionEC, normalize(v_normalEC), tint, v_number, v_place.z, normalize(czm_normal * vec3(0.0, 0.0, 1.0)), normalize(czm_viewRotation * u_sun), u_night, 1.0);
+  vec3 sunEC = normalize(czm_viewRotation * u_sun);
+  vec3 color = v_tint > ${(FITTINGS - 0.5).toFixed(1)}
+    ? cityFitting(normalize(v_facing), v_positionEC, normalize(v_normalEC), tint, v_number, sunEC, step(${(FITTINGS + 1.5).toFixed(1)}, v_tint), u_night)
+    : cityFacade(v_place, normalize(v_facing), v_positionEC, normalize(v_normalEC), tint, v_number, v_place.z, normalize(czm_normal * vec3(0.0, 0.0, 1.0)), sunEC, u_night, 1.0);
   if (u_burstColor.r + u_burstColor.g + u_burstColor.b > 0.002) {
     color += cityBurst(v_place, normalize(v_facing), u_burst, u_burstColor) * 0.8;
     // Curtain walls mirror it.
@@ -57,6 +60,8 @@ interface FrameState { context: unknown; camera: { positionWC: Cartesian3 }; pas
 
 /** Squares sent to the graphics card per frame: the city fills in without a hitch. */
 const UPLOADS_PER_FRAME = 3;
+/** What stands on the roofs follows, in smaller pieces. */
+const FITTING_UPLOADS_PER_FRAME = 8;
 
 /** The city's buildings, drawn straight from cityMesh.ts's packed vertices (a Cesium scene primitive). */
 export class CityBuildings {
@@ -70,28 +75,29 @@ export class CityBuildings {
   private waiting: MeshChunk[];
   private readonly frame: Matrix4;
   private commands: Array<CesiumCommand & Record<string, any>> = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+  private readonly reach = new Map<unknown, number>();
   private resources: Destroyable[] = [];
   private shader: Destroyable | null = null;
   private destroyed = false;
 
   constructor(chunks: MeshChunk[], frame: Matrix4) {
-    // The middle first.
-    this.waiting = [...chunks].sort((a, b) => Math.hypot(a.center[0], a.center[1]) - Math.hypot(b.center[0], b.center[1]));
+    // The buildings before what is on their roofs, the middle first.
+    this.waiting = [...chunks].sort((a, b) => Number(Boolean(a.reach)) - Number(Boolean(b.reach)) || Math.hypot(a.center[0], a.center[1]) - Math.hypot(b.center[0], b.center[1]));
     this.frame = frame;
   }
 
-  /** Everything is on the graphics card. */
-  get complete(): boolean { return this.waiting.length === 0; }
+  /** All buildings are on the graphics card. */
+  get complete(): boolean { return !this.waiting.length || Boolean(this.waiting[0].reach); }
 
   update(frameState: FrameState): void {
     if (this.destroyed || !this.show || !frameState.passes.render) return;
-    for (const chunk of this.waiting.splice(0, UPLOADS_PER_FRAME)) this.upload(chunk, frameState.context);
+    for (const chunk of this.waiting.splice(0, this.complete ? FITTING_UPLOADS_PER_FRAME : UPLOADS_PER_FRAME)) this.upload(chunk, frameState.context);
     // More to come: ask for another frame.
     if (this.waiting.length) frameState.afterRender.push(() => true);
     // Nearest first, so what stands behind is mostly skipped before its facade is worked out.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const eye = frameState.camera.positionWC, away = ({ boundingVolume }: Record<string, any>) => Cartesian3.distance(eye, boundingVolume.center) - boundingVolume.radius;
-    for (const command of this.commands.sort((a, b) => away(a) - away(b))) frameState.commandList.push(command);
+    for (const command of this.commands.sort((a, b) => away(a) - away(b))) if (away(command) < (this.reach.get(command) ?? Infinity)) frameState.commandList.push(command);
   }
 
   private upload(chunk: MeshChunk, context: unknown): void {
@@ -106,13 +112,15 @@ export class CityBuildings {
     this.shader ??= ShaderProgram.fromCache({ context, vertexShaderSource: VS, fragmentShaderSource: FS, attributeLocations: { a_across: 0, a_heightNumber: 1, a_normalTint: 2 } });
     this.resources.push(vertexArray);
     const center = Matrix4.multiplyByPoint(this.frame, new Cartesian3(...chunk.center), new Cartesian3());
-    this.commands.push(new DrawCommand({
+    const command = new DrawCommand({
       vertexArray, shaderProgram: this.shader, owner: this, primitiveType: PrimitiveType.TRIANGLES, count: chunk.indices.length,
       boundingVolume: new BoundingSphere(center, chunk.radius), modelMatrix: this.frame, pass: Pass.OPAQUE,
       castShadows: true, receiveShadows: true,
       renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
       uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor },
-    }));
+    });
+    this.commands.push(command);
+    if (chunk.reach) this.reach.set(command, chunk.reach);
   }
 
   isDestroyed(): boolean { return this.destroyed; }
