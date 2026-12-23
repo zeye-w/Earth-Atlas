@@ -2,13 +2,17 @@ import { eiffelTower } from "./eiffelTower.ts";
 import { orientalPearl } from "./orientalPearl.ts";
 import earcut from "earcut";
 import { unpackLine, type CityPlan } from "./cityPlan.ts";
+import { onRoof, roofFittings, type Point3 } from "./cityRoofs.ts";
+export type { Point3 };
 
 /** Bytes per vertex: x, y (0.1 m, signed), z (0.1 m), building number (16 bits each); normal and tint (8 bits each). */
 export const VERTEX_BYTES = 12;
 /** The city is cut into squares of this side, so that those out of view cost nothing. */
 const CHUNK_M = 1_320;
+/** What stands on the roofs comes in smaller squares, seen from this near only, and not at the city's edge. */
+const FITTINGS_CHUNK_M = 500, FITTINGS_SEEN_M = 1_600, FITTINGS_REACH_M = 2_200;
 
-export interface MeshChunk { vertices: ArrayBuffer; indices: Uint32Array; center: [number, number, number]; radius: number }
+export interface MeshChunk { vertices: ArrayBuffer; indices: Uint32Array; center: [number, number, number]; radius: number; /** Drawn only within this distance of the camera, metres. */ reach?: number }
 
 /** Wall tints, by index: curtain walls, masonry, plain towers without windows, and the Oriental Pearl Tower's spheres and concrete. */
 export const TINTS = {
@@ -16,8 +20,13 @@ export const TINTS = {
   masonry: ["#ead9c0", "#d3a48d", "#f2ebdf", "#ddd5c8", "#dfc4a4", "#f7f3ea"],
   plain: "#8f8173",
   pearl: ["#a34b68", "#c4c3c0"],
+  /** On the roofs (cityRoofs.ts): metal and concrete, wood, a warning light. */
+  fittings: ["#c3c4c2", "#8a6248", "#e0453a"],
 } as const;
 const GLASS = 0, MASONRY = TINTS.glass.length, PLAIN = MASONRY + TINTS.masonry.length;
+/** Tints from here on are not facades. */
+export const FITTINGS = PLAIN + 1 + TINTS.pearl.length;
+const FITTING_TINT = { metal: FITTINGS, wood: FITTINGS + 1, beacon: FITTINGS + 2 } as const;
 
 const scatter = (n: number) => (Math.imul(n ^ (n >>> 7), 2654435761) >>> 16) & 0xffff;
 
@@ -30,14 +39,14 @@ export function tintOf(kind: number, height: number, number: number): number {
   return MASONRY + random % TINTS.masonry.length;
 }
 
-export type Point3 = readonly [number, number, number];
-
 class ChunkBuilder {
-  private data = new DataView(new ArrayBuffer(1 << 20));
+  private data: DataView;
   private count = 0;
   readonly indices: number[] = [];
   private low = [Infinity, Infinity, Infinity];
   private high = [-Infinity, -Infinity, -Infinity];
+
+  constructor(bytes = 1 << 20) { this.data = new DataView(new ArrayBuffer(bytes)); }
 
   /** A flat, convex face, counter-clockwise from outside. */
   face(points: readonly Point3[], number: number, tint: number): void {
@@ -126,7 +135,6 @@ function shapedRoof(roof: number, ring: readonly number[], eaves: number, top: n
   return null;
 }
 
-/** All buildings within `reach` metres as meshes ready for the graphics card. */
 /**
  * Number and tint of every building. A part that stands on another one (a
  * skyscraper mapped in stages) looks like the part below it.
@@ -160,9 +168,35 @@ export function looksOf(plan: CityPlan): Array<{ number: number; tint: number }>
   return looks;
 }
 
-export function buildMesh(plan: CityPlan, reach: number): MeshChunk[] {
-  const chunks = new Map<string, ChunkBuilder>();
-  const looks = looksOf(plan);
+/** Buildings that carry another one on their roof (a tower mapped in stages): no fittings there. */
+function stoodOn(plan: CityPlan): Set<number> {
+  const CELL_M = 100, cells = new Map<string, { x: number; y: number; base: number }[]>(), out = new Set<number>();
+  const boxOf = (ring: readonly number[]) => {
+    let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+    for (let i = 0; i < ring.length; i += 2) { west = Math.min(west, ring[i]); east = Math.max(east, ring[i]); south = Math.min(south, ring[i + 1]); north = Math.max(north, ring[i + 1]); }
+    return { west, east, south, north };
+  };
+  for (const [, base, kind, , , rings] of plan.buildings) {
+    if (!base || kind === 5) continue;
+    const { west, east, south, north } = boxOf(unpackLine(rings[0], plan.unit)), x = (west + east) / 2, y = (south + north) / 2;
+    const key = Math.floor(x / CELL_M) + "," + Math.floor(y / CELL_M), cell = cells.get(key);
+    if (cell) cell.push({ x, y, base: base * plan.unit }); else cells.set(key, [{ x, y, base: base * plan.unit }]);
+  }
+  if (cells.size) plan.buildings.forEach(([top, , , , , rings], index) => {
+    const outer = unpackLine(rings[0], plan.unit), { west, east, south, north } = boxOf(outer);
+    for (let cx = Math.floor(west / CELL_M); cx <= Math.floor(east / CELL_M); cx++) for (let cy = Math.floor(south / CELL_M); cy <= Math.floor(north / CELL_M); cy++) {
+      if (cells.get(cx + "," + cy)?.some(({ x, y, base }) => Math.abs(base - top * plan.unit) <= 2 && onRoof([outer], x, y))) { out.add(index); return; }
+    }
+  });
+  return out;
+}
+
+/** All buildings within `reach` metres as meshes ready for the graphics card; `details` adds what stands on their roofs. */
+export function buildMesh(plan: CityPlan, reach: number, details = false): MeshChunk[] {
+  const chunks = new Map<string, ChunkBuilder>(), fittings = new Map<string, ChunkBuilder>();
+  const looks = looksOf(plan), carrying = details ? stoodOn(plan) : new Set<number>();
+  const { longitude = 0, latitude = 0 } = plan as CityPlan & { longitude?: number; latitude?: number };
+  const tanks = Math.hypot(longitude + 74, latitude - 40.75) < 0.5;
   plan.buildings.forEach(([topUnits, baseUnits, kind, roof, riseUnits, packed], index) => {
     if (kind === 5) return;
     const { number, tint } = looks[index];
@@ -202,6 +236,14 @@ export function buildMesh(plan: CityPlan, reach: number): MeshChunk[] {
       const up = (flat[b * 2] - flat[a * 2]) * (flat[c * 2 + 1] - flat[a * 2 + 1]) - (flat[b * 2 + 1] - flat[a * 2 + 1]) * (flat[c * 2] - flat[a * 2]) > 0;
       chunk.indices.push(first + a, first + (up ? b : c), first + (up ? c : b));
     }
+    if (!details || kind === 3 || carrying.has(index) || Math.hypot(x, y) > FITTINGS_REACH_M) return;
+    const area = Math.abs(signedArea(outer)) - rings.slice(1).reduce((sum, ring) => sum + Math.abs(signedArea(ring)), 0);
+    const faces = roofFittings({ rings, top, base, area, glass: tint < MASONRY, masonry: tint >= MASONRY && tint < PLAIN, seed: index, tanks });
+    if (!faces.length) return;
+    const square = Math.floor(x / FITTINGS_CHUNK_M) + "," + Math.floor(y / FITTINGS_CHUNK_M);
+    let builder = fittings.get(square);
+    if (!builder) fittings.set(square, builder = new ChunkBuilder(1 << 16));
+    for (const { points: corners, kind: material } of faces) builder.face(corners, number, FITTING_TINT[material]);
   });
   if (plan.landmark?.name === "eiffel-tower") {
     const [x, y] = plan.landmark.at, tower = new ChunkBuilder();
@@ -212,5 +254,6 @@ export function buildMesh(plan: CityPlan, reach: number): MeshChunk[] {
     for (const { face, rose } of orientalPearl()) tower.face(face.map((point): Point3 => [point[0] + x, point[1] + y, point[2]]), 0, PLAIN + (rose ? 1 : 2));
     chunks.set("landmark", tower);
   }
-  return [...chunks.values()].filter((chunk) => chunk.indices.length > 0).map((chunk) => chunk.finish());
+  const finish = (builders: Map<string, ChunkBuilder>) => [...builders.values()].filter((chunk) => chunk.indices.length > 0).map((chunk) => chunk.finish());
+  return [...finish(chunks), ...finish(fittings).map((chunk) => ({ ...chunk, reach: FITTINGS_SEEN_M }))];
 }

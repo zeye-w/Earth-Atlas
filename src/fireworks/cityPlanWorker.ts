@@ -25,7 +25,7 @@ self.onmessage = async (event: MessageEvent<PlanRequest>) => {
         plan = checkPlan(await response.json() as CityPlan);
       } else plan = emptyPlan();
       size = request.size;
-      const chunks = buildMesh(plan, request.reach);
+      const chunks = buildMesh(plan, request.reach, true);
       post({ type: "buildings", chunks }, chunks.flatMap((chunk) => [chunk.vertices, chunk.indices.buffer as ArrayBuffer]));
       const ground = drawPlan(plan, size).transferToImageBitmap(), roofs = roofLevels(plan);
       post({ type: "plan", half: plan.half, base: plan.ground ?? null, ground, trees: plantTrees(plan, request.trees, request.reach), roofs }, [ground, roofs.buffer as ArrayBuffer]);
