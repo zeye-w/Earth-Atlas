@@ -104,8 +104,8 @@ export function roofFittings(roof: Roof): RoofFace[] {
     taken.push([...room, p + 0.6, q + 0.6]);
     if (roof.glass && top >= 120 && height > 20) {
       const mast = 10 + 14 * random();
-      box(...room, 0.3, 0.3, top + rise, top + rise + mast, "metal");
-      box(...room, 0.6, 0.6, top + rise + mast, top + rise + mast + 1.2, "beacon");
+      box(...room, 0.2, 0.2, top + rise, top + rise + mast, "metal");
+      box(...room, 0.35, 0.35, top + rise + mast, top + rise + mast + 0.7, "beacon");
     }
   }
   if (roof.tanks && roof.masonry && top >= 20 && top <= 90 && area < 2_500 && random() < 0.6) {

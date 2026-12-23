@@ -44,11 +44,17 @@ export const FACADE_GLSL = `${HAZE_GLSL}
       return mix(clamp((area.y - area.x) / w, 0.0, 1.0), b - a, smoothstep(0.45, 0.95, w));
     }
     // What stands on the roofs: plain surfaces in the same light. lamp: 1 for a warning light.
-    vec3 cityFitting(vec3 n, vec3 eye, vec3 facing, vec3 tint, float number, vec3 sunEye, float lamp, float night) {
+    vec3 cityFitting(vec3 p, vec3 n, vec3 eye, vec3 facing, vec3 tint, float number, vec3 sunEye, float lamp, float night) {
       vec3 untint = pow(1.0 / max(tint, vec3(0.2)), vec3(2.2));
       float sun = max(0.0, dot(facing, sunEye));
       vec3 daylight = vec3(1.10, 1.01, 0.87) * sun + mix(vec3(0.22, 0.22, 0.22), vec3(0.37, 0.43, 0.51), 0.5 + 0.5 * n.z);
       vec3 surface = vec3(0.62 + 0.38 * cityHash(vec2(number, 41.0))) * mix(daylight, vec3(0.026, 0.032, 0.052), night);
+      // Louvres round the sides, fans on top; an even tone from farther off.
+      if (abs(n.z) < 0.35) surface *= 1.0 - 0.42 * cityBand(p.z / 0.45, 0.0, 0.5, max(fwidth(p.z / 0.45), 1e-4));
+      else if (n.z > 0.9) {
+        vec2 cell = fract(p.xy / 2.4) - 0.5;
+        surface *= 1.0 - 0.45 * (1.0 - smoothstep(0.30, 0.36, length(cell))) * (1.0 - smoothstep(0.15, 0.5, max(fwidth(p.x), fwidth(p.y)) / 2.4)) * step(0.35, cityHash(vec2(number, 43.0)));
+      }
       surface += vec3(2.2, 0.8, 0.7) * lamp * mix(0.15, 1.0, night);
       return mix(surface, pow(cityHaze(night), vec3(2.2)) * untint, cityHazeAmount(length(eye)));
     }

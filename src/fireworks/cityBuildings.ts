@@ -46,7 +46,7 @@ void main() {
   vec3 tint = CITY_TINTS[clamp(int(v_tint + 0.5), 0, ${tintList.length - 1})];
   vec3 sunEC = normalize(czm_viewRotation * u_sun);
   vec3 color = v_tint > ${(FITTINGS - 0.5).toFixed(1)}
-    ? cityFitting(normalize(v_facing), v_positionEC, normalize(v_normalEC), tint, v_number, sunEC, step(${(FITTINGS + 1.5).toFixed(1)}, v_tint), u_night)
+    ? cityFitting(v_place, normalize(v_facing), v_positionEC, normalize(v_normalEC), tint, v_number, sunEC, step(${(FITTINGS + 1.5).toFixed(1)}, v_tint), u_night)
     : cityFacade(v_place, normalize(v_facing), v_positionEC, normalize(v_normalEC), tint, v_number, v_place.z, normalize(czm_normal * vec3(0.0, 0.0, 1.0)), sunEC, u_night, 1.0);
   if (u_burstColor.r + u_burstColor.g + u_burstColor.b > 0.002) {
     color += cityBurst(v_place, normalize(v_facing), u_burst, u_burstColor) * 0.8;

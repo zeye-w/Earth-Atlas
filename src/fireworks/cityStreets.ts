@@ -29,7 +29,7 @@ class Model {
     this.face([[e, n, z], [w, n, z], [W, N, Z], [E, N, Z]], sides).face([[w, n, z], [w, s, z], [W, S, Z], [W, N, Z]], sides);
     return this.face([[W, S, Z], [E, S, Z], [E, N, Z], [W, N, Z]], roof);
   }
-  /** A lamp's glass, facing along y by `way`; it spreads out with distance so as not to get lost. */
+  /** A light shining along y by `way`: a square turned to the eye in the shader. */
   light(x: number, y: number, z: number, way: 1 | -1, part: number): this {
     const at: Corner = [x, y, z], square = [[way, -1], [-way, -1], [-way, 1], [way, 1]] as const;
     const first = this.vertices.length / 9;
@@ -48,7 +48,7 @@ const car = () => {
 /** In metres: an instance's sizes are 1. The arm reaches ahead. */
 const lamp = () => new Model().block([-0.09, 0.09, -0.09, 0.09, 0], [-0.06, 0.06, -0.06, 0.06, 8.6], METAL).block([-0.05, 0.05, 0, 2.2, 8.5], [-0.05, 0.05, 0, 2.2, 8.62], METAL)
   .block([-0.16, 0.16, 1.6, 2.5, 8.38], [-0.14, 0.14, 1.6, 2.5, 8.54], METAL)
-  .light(0, 2.05, 8.36, 1, LAMP).light(0, 2.05, 8.36, -1, LAMP);
+  .light(0, 2.05, 8.36, 1, LAMP);
 const boat = () => {
   const hull = (z: number, wide: number, bow: number): Corner[] => [[-wide, -0.5, z], [wide, -0.5, z], [wide, 0.22, z], [0, bow, z], [-wide, 0.22, z]];
   const low = hull(0, 0.4, 0.44), high = hull(0.42, 0.5, 0.5), model = new Model();
@@ -64,9 +64,11 @@ in vec2 a_spread;
 in vec4 a_place;
 in vec4 a_body;
 uniform float u_reach;
+uniform float u_night;
 out vec3 v_place;
 out vec3 v_normal;
 out vec3 v_positionEC;
+out vec2 v_spread;
 flat out float v_part;
 flat out float v_paint;
 void main() {
@@ -78,14 +80,21 @@ void main() {
   vec3 at = vec3(a_place.xy + right * p.x + ahead * p.y, p.z);
   vec3 middle = (czm_modelView * vec4(a_place.xy, 1.0, 1.0)).xyz;
   float far = length(middle);
-  // Lights stay visible as sparks from far off.
-  float size = a_normalPart.w == ${LAMP}.0 ? max(0.34, far * 0.0016) : max(0.15, far * 0.0012);
-  at += (vec3(right, 0.0) * a_spread.x + vec3(0.0, 0.0, 1.0) * a_spread.y) * size;
   v_place = at;
   v_normal = vec3(right * a_normalPart.x + ahead * a_normalPart.y, a_normalPart.z);
   v_part = a_normalPart.w;
   v_paint = a_body.w;
   v_positionEC = (czm_modelView * vec4(at, 1.0)).xyz;
+  v_spread = a_spread;
+  if (a_spread.x != 0.0) {
+    // Lights are round and turned to the eye, and stay visible as sparks from far off.
+    bool street = a_normalPart.w == ${LAMP}.0;
+    float size = street ? max(0.24 + 0.16 * u_night, far * 0.0021 * u_night) : max(0.12 + 0.05 * u_night, far * 0.0016 * u_night);
+    vec3 way = normalize(czm_normal * v_normal);
+    // Not through the car: only from where it shines to.
+    if (!street && dot(way, v_positionEC) > 0.0) size = 0.0;
+    v_positionEC += vec3(-a_normalPart.y * a_spread.x, a_spread.y, 0.0) * size - normalize(v_positionEC) * (size + 0.3);
+  }
   gl_Position = czm_projection * vec4(v_positionEC, 1.0);
   if (far > u_reach) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
@@ -94,6 +103,7 @@ const FS = `
 in vec3 v_place;
 in vec3 v_normal;
 in vec3 v_positionEC;
+in vec2 v_spread;
 flat in float v_part;
 flat in float v_paint;
 uniform vec3 u_sun;
@@ -105,6 +115,7 @@ ${BURST_GLSL}
 const vec3 PAINTS[8] = vec3[8](vec3(0.90, 0.91, 0.91), vec3(0.72, 0.74, 0.76), vec3(0.16, 0.17, 0.19), vec3(0.42, 0.44, 0.47), vec3(0.88, 0.89, 0.88), vec3(0.17, 0.28, 0.46), vec3(0.62, 0.13, 0.12), vec3(0.86, 0.66, 0.16));
 void main() {
   int part = int(v_part + 0.5);
+  if (dot(v_spread, v_spread) > 1.0) discard;
   float far = length(v_positionEC);
   vec3 n = normalize(v_normal);
   vec3 color = part == ${PAINT} ? PAINTS[clamp(int(v_paint + 0.5), 0, 7)] : part == ${WINDOW} ? vec3(0.13, 0.16, 0.19) : part == ${SHADE} ? vec3(0.24, 0.25, 0.27) : vec3(0.42, 0.43, 0.44);
