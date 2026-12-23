@@ -11,6 +11,9 @@ export const hazeGlsl = (air: string) => `
   // Set before use: how far the line of sight points towards the Sun (-1 to 1, level), and the height of what is looked at.
   float cityToward = 0.0;
   float cityAt = 0.0;
+  // Mountain air is clearer (below 1), and mountains may stand in front of the Sun (0).
+  float cityThin = 1.0;
+  float citySunShare = 1.0;
   // Near the ground fog is dense; towers stand out of it.
   const float FOG_TOP = 95.0;
   vec3 cityHaze(float night) {
@@ -22,14 +25,14 @@ export const hazeGlsl = (air: string) => `
     return mix(color, mix(vec3(0.80, 0.82, 0.83), vec3(0.200, 0.165, 0.140), night) * mix(vec3(1.0), vec3(1.25, 0.98, 0.85), ${air}.x), 0.75 * ${air}.z);
   }
   float cityHazeAmount(float metres) {
-    float clear = 1.0 - exp(-pow(metres / mix(8500.0, 4300.0, ${air}.y), 1.5));
+    float clear = 1.0 - exp(-pow(metres * mix(cityThin, 1.0, ${air}.y) / mix(8500.0, 4300.0, ${air}.y), 1.5));
     if (${air}.z <= 0.0) return clear;
     float a = max(${air}.w, 0.0), b = max(cityAt, 0.0);
     float dense = abs(a - b) < 2.0 ? exp(-a / FOG_TOP) : FOG_TOP * (exp(-b / FOG_TOP) - exp(-a / FOG_TOP)) / (a - b);
     return 1.0 - (1.0 - clear) * exp(-${air}.z * metres * (dense / 330.0 + 1.0 / 9000.0));
   }
   // Sunlight reaching the city, and the light of the sky.
-  vec3 citySunColor() { return mix(vec3(1.32, 1.15, 0.92), vec3(3.4, 1.45, 0.52), ${air}.x) * (1.0 - 0.93 * max(${air}.y, 0.8 * ${air}.z)); }
+  vec3 citySunColor() { return mix(vec3(1.32, 1.15, 0.92), vec3(3.4, 1.45, 0.52), ${air}.x) * (1.0 - 0.93 * max(${air}.y, 0.8 * ${air}.z)) * citySunShare; }
   vec3 citySkyColor(float up) {
     vec3 color = mix(vec3(0.17, 0.17, 0.17), vec3(0.30, 0.37, 0.48), up);
     color = mix(color, mix(vec3(0.22, 0.15, 0.14), vec3(0.34, 0.33, 0.50), up), ${air}.x);
@@ -240,7 +243,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
           surface = citySnow(surface, p, 1.0, untint);
         } else {
           float course = cityBand(p.z / 0.35, 0.0, 0.8, max(fwidth(p.z / 0.35), 1e-4));
-          surface = mix(vec3(0.27, 0.13, 0.085), vec3(0.12, 0.135, 0.155), max(step(0.45, seed), step(tint.r + 0.015, tint.b))) * (0.75 + 0.25 * course) * (0.8 + 0.4 * cityNoise(p.xy / 2.7)) * untint;
+          surface = mix(vec3(0.27, 0.13, 0.085), vec3(0.12, 0.135, 0.155), max(max(step(0.45, seed), step(cityThin, 0.99)), step(tint.r + 0.015, tint.b))) * (0.75 + 0.25 * course) * (0.8 + 0.4 * cityNoise(p.xy / 2.7)) * untint;
           surface = citySnow(surface, p, smoothstep(0.35, 0.75, abs(n.z)), untint);
         }
       } else {
@@ -268,10 +271,14 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         if (!curtain) {
           wall *= 1.0 - 0.20 * cityBand(q.y / 4.0, 0.0, 0.05, max(w.y / 4.0, 1e-4));
           wall *= 0.80 + 0.24 * cityNoise(vec2(along * 0.55, p.z * 0.045) + number) + 0.16 * cityNoise(vec2(along, p.z) * 0.21 + number);
+          // Timber: beams one on another.
+          if (tint.r > tint.b + 0.17 && cityThin < 1.0) wall *= 1.0 - 0.40 * cityBand(p.z / 0.32, 0.0, 0.22, max(fwidth(p.z / 0.32), 1e-4));
         } else wall *= 0.90 + 0.20 * cityNoise(vec2(along, p.z) / 9.0 + number);
 
         // Shop fronts: wide panes under a plain band, on the lowest storey.
         float shop = smoothstep(0.0, 0.3, height + 0.5) * (1.0 - smoothstep(4.0, 4.3, height));
+        // Few shops in a village street.
+        if (cityThin < 1.0 && cityHash(vec2(number, 53.0)) > 0.12) shop = 0.0;
         vec2 size = module, origin = q;
         if (shop > 0.0 && !plain) {
           float bay = along / 4.4, wb = max(fwidth(bay), 1e-4), wr = max(fwidth(height), 1e-4);

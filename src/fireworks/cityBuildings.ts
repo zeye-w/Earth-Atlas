@@ -1,6 +1,7 @@
 import { BoundingSphere, Cartesian3, Cartesian4, Color, ComponentDatatype, IndexDatatype, Matrix4, PrimitiveType } from "cesium";
 import { Buffer, BufferUsage, DrawCommand, Pass, RenderState, ShaderProgram, VertexArray, type CesiumCommand, type Destroyable } from "../stars/cesiumRenderer.ts";
 import { cityLean } from "../performance.ts";
+import { LEVEL, SHADE_GLSL, type Footing } from "./cityTerrain.ts";
 import { BURST_GLSL, FACADE_GLSL } from "./cityFacade.ts";
 import { FITTINGS, LANDMARK_TINTS, TINTS, VERTEX_BYTES, type MeshChunk } from "./cityMesh.ts";
 
@@ -13,24 +14,32 @@ const VS = `
 in vec2 a_across;
 in vec2 a_heightNumber;
 in vec4 a_normalTint;
+in float a_ground;
+out float v_ground;
+out float v_sun;
 out vec3 v_place;
 out vec3 v_positionEC;
 out vec3 v_normalEC;
 flat out vec3 v_facing;
 flat out float v_number;
 flat out float v_tint;
+${SHADE_GLSL}
 void main() {
   v_place = vec3(a_across, a_heightNumber.x) * 0.1;
+  v_ground = a_ground;
+  v_sun = mountainSun(v_place.xy);
   v_facing = a_normalTint.xyz;
   v_number = a_heightNumber.y;
   v_tint = a_normalTint.w * 127.0;
-  v_positionEC = (czm_modelView * vec4(v_place, 1.0)).xyz;
+  v_positionEC = (czm_modelView * vec4(v_place.xy, v_place.z + a_ground, 1.0)).xyz;
   v_normalEC = czm_normal * a_normalTint.xyz;
   gl_Position = czm_projection * vec4(v_positionEC, 1.0);
 }`;
 
 const FS = `
 in vec3 v_place;
+in float v_ground;
+in float v_sun;
 in vec3 v_positionEC;
 in vec3 v_normalEC;
 flat in vec3 v_facing;
@@ -41,6 +50,7 @@ uniform vec3 u_eye;
 uniform vec4 u_air;
 uniform vec4 u_season;
 uniform float u_wet;
+uniform float u_thin;
 uniform sampler2D u_heights;
 uniform float u_half;
 uniform float u_top;
@@ -54,9 +64,9 @@ ${FACADE_GLSL}
 ${BURST_GLSL}
 void main() {
   vec3 tint = CITY_TINTS[clamp(int(v_tint + 0.5), 0, ${tintList.length - 1})];
-  vec3 n = normalize(v_facing), ray = v_place - u_eye;
+  vec3 n = normalize(v_facing), ray = vec3(v_place.xy, v_place.z + v_ground) - u_eye;
   float far = length(ray);
-  cityAt = v_place.z;
+  cityAt = v_place.z + v_ground; cityThin = u_thin; citySunShare = v_sun;
   cityToward = dot(normalize(ray.xy + 1e-5), normalize(u_sunLocal.xy + 1e-5));
   vec3 color = v_tint > ${(LANDMARK_TINTS - 0.5).toFixed(1)}
     ? cityLandmark(v_place, n, ray / far, far, tint, v_tint - ${LANDMARK_TINTS}.0, u_night, u_march)
@@ -64,9 +74,9 @@ void main() {
     ? cityFitting(v_place, n, far, tint, v_number, step(${(FITTINGS + 1.5).toFixed(1)}, v_tint), u_night, u_march)
     : cityFacade(v_place, n, ray / far, far, tint, v_number, u_night, u_march);
   if (u_burstColor.r + u_burstColor.g + u_burstColor.b > 0.002) {
-    color += cityBurst(v_place, normalize(v_facing), u_burst, u_burstColor) * 0.8;
+    color += cityBurst(vec3(v_place.xy, v_place.z + v_ground), normalize(v_facing), u_burst, u_burstColor) * 0.8;
     // Curtain walls mirror it.
-    if (tint.b > tint.r + 0.015) color += u_burstColor * cityBurstGlint(v_place, v_positionEC, normalize(v_normalEC), u_burst, 40.0) * 0.5;
+    if (tint.b > tint.r + 0.015) color += u_burstColor * cityBurstGlint(vec3(v_place.xy, v_place.z + v_ground), v_positionEC, normalize(v_normalEC), u_burst, 40.0) * 0.5;
   }
   out_FragColor = vec4(czm_linearToSrgb(color) * tint, 1.0);
 }`;
@@ -89,6 +99,8 @@ export class CityBuildings {
   /** Spring, autumn, winter and lying snow; and how wet everything is. */
   season = new Cartesian4();
   wet = 0;
+  /** Mountains around: their shade, and clearer air. */
+  footing: Footing = LEVEL;
   /** Roof heights around (cityFacade.ts: HEIGHTS_GLSL), over a square of this half side; and whether shadows are worked out from them. */
   heights: unknown = null;
   half = 0;
@@ -140,8 +152,10 @@ export class CityBuildings {
       { ...shared, index: 0, componentsPerAttribute: 2, componentDatatype: ComponentDatatype.SHORT, offsetInBytes: 0 },
       { ...shared, index: 1, componentsPerAttribute: 2, componentDatatype: ComponentDatatype.UNSIGNED_SHORT, offsetInBytes: 4 },
       { ...shared, index: 2, componentsPerAttribute: 4, componentDatatype: ComponentDatatype.BYTE, normalize: true, offsetInBytes: 8 },
+      chunk.ground ? { index: 3, vertexBuffer: Buffer.createVertexBuffer({ context, typedArray: chunk.ground, usage: BufferUsage.STATIC_DRAW }), componentsPerAttribute: 1, componentDatatype: ComponentDatatype.FLOAT, strideInBytes: 4, offsetInBytes: 0 }
+        : { index: 3, value: [0], componentsPerAttribute: 1 },
     ] });
-    this.shader ??= ShaderProgram.fromCache({ context, vertexShaderSource: VS, fragmentShaderSource: FS, attributeLocations: { a_across: 0, a_heightNumber: 1, a_normalTint: 2 } });
+    this.shader ??= ShaderProgram.fromCache({ context, vertexShaderSource: VS, fragmentShaderSource: FS, attributeLocations: { a_across: 0, a_heightNumber: 1, a_normalTint: 2, a_ground: 3 } });
     this.resources.push(vertexArray);
     const center = Matrix4.multiplyByPoint(this.frame, new Cartesian3(...chunk.center), new Cartesian3());
     const command = new DrawCommand({
@@ -149,7 +163,7 @@ export class CityBuildings {
       boundingVolume: new BoundingSphere(center, chunk.radius), modelMatrix: this.frame, pass: Pass.OPAQUE,
       castShadows: true, receiveShadows: true,
       renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
-      uniformMap: { u_sunLocal: () => this.sunLocal, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_wet: () => this.wet, u_heights: () => this.heights ?? (context as { defaultTexture: unknown }).defaultTexture, u_half: () => this.heights ? this.half : 0, u_top: () => this.top, u_march: () => this.march ? 1 : 0, u_lean: cityLean, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor },
+      uniformMap: { u_sunLocal: () => this.sunLocal, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_wet: () => this.wet, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1, u_heights: () => this.heights ?? (context as { defaultTexture: unknown }).defaultTexture, u_half: () => this.heights ? this.half : 0, u_top: () => this.top, u_march: () => this.march ? 1 : 0, u_lean: cityLean, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor },
     });
     this.commands.push(command);
     if (chunk.reach) this.reach.set(command, chunk.reach);

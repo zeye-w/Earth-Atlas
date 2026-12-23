@@ -6,6 +6,9 @@ import { limitOrbit, orbitPose } from "../src/fireworks/cityCamera.ts";
 import { CITY_STAGES, onStage, SHOW_CITIES } from "../src/fireworks/cityStages.ts";
 import { inWindow, unpackLine } from "../src/fireworks/cityPlan.ts";
 import { detailWindow } from "../src/fireworks/cityScenery.ts";
+import { gunzipSync } from "node:zlib";
+import { MOUNTAINS } from "../src/fireworks/mountains.ts";
+import { gentleGround, readTerrain } from "../src/fireworks/terrain.ts";
 import { getSpaceState } from "../src/fireworks/spaceState.ts";
 import { createFireworkShow } from "../src/fireworks/physics.ts";
 
@@ -17,9 +20,16 @@ test("every modelled city has a stage and its data", () => {
 
 for (const [id, stage] of Object.entries(CITY_STAGES)) {
   test(id + ": the camera may stand there, clear of roofs, with every burst in the picture", () => {
-    const { view } = stage;
-    assert.deepEqual(limitOrbit(view, 2_400), view);
+    const { view } = stage, mountain = Boolean(MOUNTAINS[id]);
+    assert.deepEqual(limitOrbit(view, 2_400, mountain ? -0.22 : undefined), view);
     const { position: p, direction: d, up: u } = orbitPose(view);
+    if (mountain) {
+      // As CityCamera does: over the slope it would otherwise stand in.
+      const raw = gunzipSync(readFileSync(new URL(`../public/data/cities/${id}-terrain.bin`, import.meta.url)));
+      const { terrain } = readTerrain(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
+      assert.ok(Math.abs(gentleGround(terrain, stage.east, stage.north)) < 60, "shells rise from about the village's level");
+      p.z = Math.max(p.z + gentleGround(terrain, view.east, view.north), gentleGround(terrain, p.x, p.y) + 35);
+    }
     const plan = JSON.parse(readFileSync(new URL(`../public/data/cities/${id}.json`, import.meta.url), "utf8"));
     const roofs = plan.buildings.filter(([, , , , , [outer]]) => { const line = unpackLine(outer, plan.unit); return line.some((_, i) => i % 2 === 0 && Math.hypot(line[i] - p.x, line[i + 1] - p.y) < 60); });
     assert.ok(roofs.every(([top]) => top * plan.unit < p.z - 20));

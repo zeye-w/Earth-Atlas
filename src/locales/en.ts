@@ -528,6 +528,8 @@ export const ENGLISH: Readonly<Record<string, string>> = {
   "埃菲尔铁塔": "Eiffel Tower",
   "东京站 · 丸之内": "Tokyo Station · Marunouchi",
   "曼哈顿下城": "Lower Manhattan",
+  "采尔马特": "Zermatt",
+  "马特洪峰": "The Matterhorn",
   "正在加载三维建筑…": "Loading 3D buildings…",
   "三维建筑加载失败，请稍后再试": "3D buildings failed to load. Please try again later",
   "城市光照": "City light",

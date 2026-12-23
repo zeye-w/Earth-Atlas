@@ -52,7 +52,7 @@ test("city shots stay in reach of the city", () => {
   for (const stage of Object.values(CITY_STAGES)) {
     for (let round = 0; round < 6; round++) for (const time of [0, ...FIREWORK_CUTS, 9.9]) {
       const { orbit } = fireworkShot(stage, time, round);
-      assert.ok(orbit.distance > 800 && orbit.distance < 4_200 && orbit.pitch > 0.06 && Math.hypot(orbit.east, orbit.north) < 2_400);
+      assert.ok(orbit.distance > 800 && orbit.distance < 4_200 && orbit.pitch > (stage.view.pitch < 0 ? -0.2 : 0.06) && Math.hypot(orbit.east, orbit.north) < 2_400);
     }
     const seen = new Set();
     for (let time = 0; time <= TOUR_SECONDS; time += 0.5) { const { id, orbit } = tourShot(stage, time); seen.add(id); assert.ok(orbit.distance > 700 && orbit.distance < 4_200 && Math.hypot(orbit.east, orbit.north) < 2_400); }

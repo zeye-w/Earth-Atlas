@@ -56,7 +56,7 @@ test("materials follow use and height", () => {
   for (let i = 0; i < 40; i++) {
     assert.ok(tintOf(0, 200, i) < 4 && tintOf(2, 40, i) < 4, "glass");
     for (const tint of [tintOf(1, 90, i), tintOf(0, 12, i), tintOf(4, 70, i)]) assert.ok(tint >= 4 && tint < 10, "masonry");
-    assert.equal(tintOf(3, 330, i), 10);
+    assert.equal(tintOf(3, 330, i), 13);
   }
 });
 

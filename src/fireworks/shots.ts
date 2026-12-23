@@ -71,6 +71,8 @@ export function tourShot(stage: CityStage, time: number): CityShot {
   const id = Math.min(4, Math.floor(time / TOUR_SHOT_SECONDS)), t = time - id * TOUR_SHOT_SECONDS, { view } = stage;
   const around = (distance: number, turn: number, pitch: number, light: "day" | "dusk" | "night", slide = 0): CityShot => {
     const heading = view.heading + turn;
+    // Among mountains the camera stays low, or their peaks leave the picture.
+    if (view.pitch < 0) pitch = pitch * 0.45 - 0.06;
     return { id, light, orbit: { east: view.east + Math.sin(heading) * slide, north: view.north + Math.cos(heading) * slide, distance, heading, pitch } };
   };
   switch (id) {

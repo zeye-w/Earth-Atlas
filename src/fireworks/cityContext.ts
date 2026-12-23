@@ -7,6 +7,7 @@ import { setCityFocus } from "../layerPause.ts";
 import { CITY_START, CityCamera, orbitPose, type CityOrbit } from "./cityCamera.ts";
 import { roofLookup } from "./cityPlan.ts";
 import { skipBlending } from "./cityBlending.ts";
+import { MOUNTAINS, terrainUrl } from "./mountains.ts";
 import { CityLook } from "./cityLook.ts";
 import { FramePacer } from "./framePacer.ts";
 import { CLEAR, conditionsFor, hourlyWeather, seasonAt, weatherAt, type CitySeason, type CityWeather, type Season, type WeatherNow } from "./cityWeather.ts";
@@ -75,9 +76,9 @@ function setViewing(next: boolean) { viewing = next; setCityFocus(next); }
 export const isCityViewing = () => viewing;
 
 /** Where the "day" light travels: from the south-west, 45 degrees up, so the walls facing the camera are lit. */
-export function dayLightDirection(site: Site): Cartesian3 {
+export function dayLightDirection(site: Site, sun?: readonly [number, number, number]): Cartesian3 {
   const frame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(site.longitude, site.latitude));
-  const local = Cartesian3.normalize(new Cartesian3(0.6, 0.8, -1), new Cartesian3());
+  const local = Cartesian3.normalize(sun ? new Cartesian3(-sun[0], -sun[1], -sun[2]) : new Cartesian3(0.6, 0.8, -1), new Cartesian3());
   return Matrix4.multiplyByPointAsVector(frame, local, new Cartesian3());
 }
 
@@ -87,7 +88,7 @@ const prepared = new Set<string>();
 export function prepareCity(id: string): void {
   if (prepared.has(id)) return;
   prepared.add(id);
-  fetch(planUrl(id)).then((response) => response.arrayBuffer()).catch(() => prepared.delete(id));
+  for (const url of [planUrl(id), ...(MOUNTAINS[id] ? [terrainUrl(id)] : [])]) fetch(url).then((response) => response.arrayBuffer()).catch(() => prepared.delete(id));
 }
 
 /** 0 by day, 1 by night, in between at dusk; `rise` is the sine of the Sun's height. */
@@ -150,7 +151,7 @@ export class CityContext {
   view(site: CitySite | LaunchPlace, start: CityOrbit = CITY_START): void {
     this.hide();
     if (this.disposed || this.viewer.isDestroyed()) return;
-    const launch = "launch" in site;
+    const launch = "launch" in site, mountain = launch ? undefined : MOUNTAINS[site.id];
     this.viewedId = launch ? null : site.id;
     kind = launch ? "launch" : "city";
     const active = this.begin(true);
@@ -159,10 +160,10 @@ export class CityContext {
     this.viewer.scene.screenSpaceCameraController.enableCollisionDetection = false;
     const small = window.innerWidth < 760;
     const frame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(site.longitude, site.latitude));
-    const camera = this.camera = new CityCamera(this.viewer, frame, CITY_RADIUS_M * CAMERA_REACH, start);
+    const camera = this.camera = new CityCamera(this.viewer, frame, CITY_RADIUS_M * CAMERA_REACH, start, mountain !== undefined);
     const toSite = Matrix4.inverseTransformation(frame, new Matrix4());
-    const dayLight = new DirectionalLight({ direction: dayLightDirection(site), intensity: 2 });
-    const duskSun = Matrix4.multiplyByPointAsVector(frame, DUSK_SUN, new Cartesian3());
+    const dayLight = new DirectionalLight({ direction: dayLightDirection(site, mountain?.day), intensity: 2 });
+    const duskSun = Matrix4.multiplyByPointAsVector(frame, mountain ? Cartesian3.normalize(new Cartesian3(...mountain.dusk), new Cartesian3()) : DUSK_SUN, new Cartesian3());
     const duskLight = new DirectionalLight({ direction: Cartesian3.negate(duskSun, new Cartesian3()), color: Color.fromCssColorString("#ffb070"), intensity: 1.6 });
     const daySun = Cartesian3.negate(dayLight.direction, new Cartesian3());
     this.pacer = new FramePacer(this.viewer);
@@ -175,7 +176,8 @@ export class CityContext {
     let grounded = false;
     const stillLife = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const scenery = this.scenery = new CityScenery(this.viewer, frame, {
-      url: launch ? site.id && `/data/launch-sites/${site.id}.json` : planUrl(site.id), trees: small ? 5_000 : 14_000, cars: small ? 700 : 2_400, lamps: small ? 1_000 : 3_500, textureSize: small ? 2048 : 4096, detailSize: small ? 1536 : 3072, reach: CITY_RADIUS_M,
+      url: launch ? site.id && `/data/launch-sites/${site.id}.json` : planUrl(site.id), terrain: mountain && terrainUrl(site.id!), onTerrain: (ground) => { if (active()) camera.setGround(ground); },
+      trees: small ? (mountain ? 9_000 : 5_000) : mountain?.trees ?? 14_000, cars: mountain?.cars ?? (small ? 700 : 2_400), lamps: small ? 1_000 : 3_500, textureSize: small ? 2048 : 4096, detailSize: small ? 1536 : 3072, reach: CITY_RADIUS_M,
       onGround: (roofs) => {
         if (!active()) return;
         grounded = true;
@@ -263,8 +265,9 @@ export class CityContext {
   place(orbit: CityOrbit): void {
     if (!this.arrived || this.viewer.isDestroyed()) return;
     let free = orbit;
-    for (let i = 0; i < 40; i++) {
-      const { position } = orbitPose(free);
+    // Among mountains the camera finds its own height.
+    for (let i = 0; i < (this.viewedId && MOUNTAINS[this.viewedId] ? 0 : 40); i++) {
+      const { position } = this.camera ? this.camera.poseOf(free) : orbitPose(free);
       if (!this.blocked(position.x, position.y, position.z - 40)) break;
       free = { ...free, pitch: free.pitch + 0.025 };
     }

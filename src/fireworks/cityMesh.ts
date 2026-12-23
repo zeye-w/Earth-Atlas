@@ -4,6 +4,7 @@ import earcut from "earcut";
 import { unpackLine, type CityPlan } from "./cityPlan.ts";
 import { landmarksOf, outpostOf, placed, replaces } from "./landmarks/index.ts";
 import { MATERIALS, type ModelFace, type Surface } from "./landmarks/shape.ts";
+import { footing, groundAt, type Terrain } from "./terrain.ts";
 import { onRoof, roofFittings, type Point3 } from "./cityRoofs.ts";
 export type { Point3 };
 
@@ -14,12 +15,13 @@ const CHUNK_M = 1_320;
 /** What stands on the roofs comes in smaller squares, seen from this near only, and not at the city's edge. */
 const FITTINGS_CHUNK_M = 500, FITTINGS_SEEN_M = 1_600, FITTINGS_REACH_M = 2_200;
 
-export interface MeshChunk { vertices: ArrayBuffer; indices: Uint32Array; center: [number, number, number]; radius: number; /** Drawn only within this distance of the camera, metres. */ reach?: number }
+export interface MeshChunk { vertices: ArrayBuffer; indices: Uint32Array; center: [number, number, number]; radius: number; /** Among mountains: metres to lift each vertex by. */ ground?: Float32Array; /** Drawn only within this distance of the camera, metres. */ reach?: number }
 
 /** Wall tints, by index: curtain walls, masonry, plain towers without windows, and the Oriental Pearl Tower's spheres and concrete. */
 export const TINTS = {
   glass: ["#b4c8d8", "#a3bccb", "#c2ced6", "#9fb4c6"],
-  masonry: ["#ead9c0", "#d3a48d", "#f2ebdf", "#ddd5c8", "#dfc4a4", "#f7f3ea"],
+  /** The last ones: chalets of larch wood, new to old. */
+  masonry: ["#ead9c0", "#d3a48d", "#f2ebdf", "#ddd5c8", "#dfc4a4", "#f7f3ea", "#c08a5c", "#9c6a45", "#7a5138"],
   plain: "#8f8173",
   pearl: ["#a34b68", "#c4c3c0"],
   /** On the roofs (cityRoofs.ts): metal and concrete, wood, a warning light. */
@@ -27,6 +29,7 @@ export const TINTS = {
   /** Surfaces of the landmark models (landmarks/shape.ts), in the order of MATERIALS. */
   landmarks: Object.values(MATERIALS),
 } as const;
+const PLASTERED = 6;
 const GLASS = 0, MASONRY = TINTS.glass.length, PLAIN = MASONRY + TINTS.masonry.length;
 /** Tints from here on are not facades. */
 export const FITTINGS = PLAIN + 1 + TINTS.pearl.length;
@@ -44,13 +47,16 @@ export function tintOf(kind: number, height: number, number: number): number {
   if (kind === 3) return PLAIN;
   if (kind !== 1 && kind !== 4 && (height >= 60 || (kind === 2 && height >= 25))) return GLASS + random % TINTS.glass.length;
   if (kind === 4) return MASONRY + [0, 2, 3, 5][random % 4];
-  return MASONRY + random % TINTS.masonry.length;
+  return MASONRY + random % PLASTERED;
 }
 
 class ChunkBuilder {
   private data: DataView;
   private count = 0;
   readonly indices: number[] = [];
+  /** Metres to lift the faces that follow by. */
+  ground = 0;
+  private readonly lifts: number[] = [];
   private low = [Infinity, Infinity, Infinity];
   private high = [-Infinity, -Infinity, -Infinity];
 
@@ -74,6 +80,7 @@ class ChunkBuilder {
       this.data = new DataView(larger.buffer);
     }
     for (const point of points) {
+      this.lifts.push(this.ground);
       const at = this.count++ * VERTEX_BYTES;
       const short = (value: number) => Math.max(-32767, Math.min(32767, Math.round(value * 10)));
       this.data.setInt16(at, short(point[0]), true);
@@ -84,14 +91,15 @@ class ChunkBuilder {
       this.data.setInt8(at + 9, Math.round(ny * 127));
       this.data.setInt8(at + 10, Math.round(nz * 127));
       this.data.setInt8(at + 11, tint);
-      for (let i = 0; i < 3; i++) { this.low[i] = Math.min(this.low[i], point[i]); this.high[i] = Math.max(this.high[i], point[i]); }
+      for (let i = 0; i < 3; i++) { this.low[i] = Math.min(this.low[i], point[i] + (i === 2 ? this.ground : 0)); this.high[i] = Math.max(this.high[i], point[i] + (i === 2 ? this.ground : 0)); }
     }
     return first;
   }
 
   finish(): MeshChunk {
-    const { low, high } = this;
+    const { low, high, lifts } = this;
     return {
+      ...(lifts.some((lift) => lift !== 0) ? { ground: Float32Array.from(lifts) } : {}),
       vertices: this.data.buffer.slice(0, this.count * VERTEX_BYTES) as ArrayBuffer, indices: Uint32Array.from(this.indices),
       center: [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2],
       radius: Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) / 2,
@@ -141,6 +149,39 @@ function shapedRoof(roof: number, ring: readonly number[], eaves: number, top: n
     return [[at(s, eaves), at(s + 1, eaves), to, from], [at(s + 2, eaves), at(s + 3, eaves), from, to], [at(s + 1, eaves), at(s + 2, eaves), to], [at(s + 3, eaves), at(s, eaves), from]];
   }
   return null;
+}
+
+/** Wood for most houses in a mountain village, old and new, plaster for the others. */
+const chaletTint = (number: number, gabled: boolean): number => { const random = scatter(number + 7) % 100; return MASONRY + (random < (gabled ? 68 : 34) ? PLASTERED + random % 3 : [0, 2, 3, 5][random % 4]); };
+
+const EAVES_M = 1.1;
+/** A gabled roof with wide eaves over a small house, whatever its corners; null where the house is large or far from a rectangle. `top`: its ridge. */
+export function chaletRoof(outer: readonly number[], top: number): { eaves: number; faces: Point3[][] } | null {
+  const area = Math.abs(signedArea(outer));
+  let ux = 1, uy = 0, longest = 0;
+  for (let i = 0; i < outer.length; i += 2) {
+    const j = (i + 2) % outer.length, dx = outer[j] - outer[i], dy = outer[j + 1] - outer[i + 1], length = Math.hypot(dx, dy);
+    if (length > longest) { longest = length; ux = dx / length; uy = dy / length; }
+  }
+  let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+  for (let i = 0; i < outer.length; i += 2) {
+    const a = outer[i] * ux + outer[i + 1] * uy, b = outer[i + 1] * ux - outer[i] * uy;
+    west = Math.min(west, a); east = Math.max(east, a); south = Math.min(south, b); north = Math.max(north, b);
+  }
+  // The ridge along the longer side.
+  if (north - south > east - west) { [ux, uy] = [uy, -ux]; [west, east, south, north] = [-north, -south, west, east]; }
+  const long = east - west, wide = north - south;
+  if (area > 700 || wide > 22 || wide < 2.5 || area / (long * wide) < 0.68) return null;
+  const rise = Math.min(wide * 0.23, top * 0.5), eaves = top - rise, slope = rise / (wide / 2), out = Math.min(EAVES_M, wide * 0.12), middle = (south + north) / 2;
+  const at = (a: number, b: number, z: number): Point3 => [a * ux - b * uy, a * uy + b * ux, z];
+  const w = west - out, e = east + out, drop = eaves - out * slope, thick = 0.28, faces: Point3[][] = [];
+  const roof = (z: number): Point3[][] => [[at(w, south - out, drop + z), at(e, south - out, drop + z), at(e, middle, top + z), at(w, middle, top + z)], [at(e, north + out, drop + z), at(w, north + out, drop + z), at(w, middle, top + z), at(e, middle, top + z)]];
+  const over = roof(thick), under = roof(0);
+  faces.push(...over, ...under.map((face) => [...face].reverse()));
+  // Its edges, thick with stone slabs, and the walls under both gables.
+  over.forEach((face, k) => { const low = under[k]; faces.push([low[0], low[1], face[1], face[0]], [low[1], low[2], face[2], face[1]], [low[3], low[0], face[0], face[3]]); });
+  faces.push([at(west, north, eaves), at(west, south, eaves), at(west, middle, top)], [at(east, south, eaves), at(east, north, eaves), at(east, middle, top)]);
+  return { eaves, faces };
 }
 
 /**
@@ -215,7 +256,7 @@ export function landmarkBlocks(plan: CityPlan): ReadonlySet<number> {
 export const landmarkFaces = (plan: CityPlan): ModelFace[] => landmarksOf(plan).flatMap(placed);
 
 /** All buildings within `reach` metres as meshes ready for the graphics card; `details` adds what stands on their roofs. */
-export function buildMesh(plan: CityPlan, reach: number, details = false): MeshChunk[] {
+export function buildMesh(plan: CityPlan, reach: number, details = false, terrain: Terrain | null = null): MeshChunk[] {
   const chunks = new Map<string, ChunkBuilder>(), fittings = new Map<string, ChunkBuilder>();
   const looks = looksOf(plan), carrying = details ? stoodOn(plan) : new Set<number>();
   const { longitude = 0, latitude = 0 } = plan as CityPlan & { longitude?: number; latitude?: number };
@@ -223,7 +264,8 @@ export function buildMesh(plan: CityPlan, reach: number, details = false): MeshC
   const gone = landmarkBlocks(plan), outpost = outpostOf(plan, reach);
   plan.buildings.forEach(([topUnits, baseUnits, kind, roof, riseUnits, packed], index) => {
     if (kind === 5 || gone.has(index)) return;
-    const { number, tint } = looks[index];
+    const { number } = looks[index];
+    let { tint } = looks[index];
     const rings = packed.map((ring, i) => {
       const points = unpackLine(ring, plan.unit), counterClockwise = signedArea(points) > 0;
       return counterClockwise === (i === 0) ? points : reversed(points);
@@ -233,7 +275,24 @@ export function buildMesh(plan: CityPlan, reach: number, details = false): MeshC
     const key = Math.floor(x / CHUNK_M) + "," + Math.floor(y / CHUNK_M);
     let chunk = chunks.get(key);
     if (!chunk) chunks.set(key, chunk = new ChunkBuilder());
-    const top = topUnits * plan.unit, base = baseUnits * plan.unit;
+    let top = topUnits * plan.unit;
+    const base = baseUnits * plan.unit;
+    if (terrain) {
+      // The walls start at the lowest corner and the storeys count from the middle of the slope.
+      const { low, mean } = footing(terrain, outer);
+      chunk.ground = low;
+      top += Math.min(mean - low, 12);
+      const chalet = kind !== 4 ? chaletRoof(outer, top) : null;
+      if (kind !== 4 && top < 19) tint = chaletTint(number, chalet !== null);
+      if (chalet) {
+        for (const ring of rings) for (let i = 0; i < ring.length; i += 2) {
+          const j = (i + 2) % ring.length;
+          chunk.face([[ring[i], ring[i + 1], base], [ring[j], ring[j + 1], base], [ring[j], ring[j + 1], chalet.eaves], [ring[i], ring[i + 1], chalet.eaves]], number, tint);
+        }
+        for (const face of chalet.faces) chunk.face(face, number, tint);
+        return;
+      }
+    }
     let shaped: Point3[][] | null = null, eaves = top;
     if (roof && rings.length === 1) {
       const size = Math.sqrt(Math.abs(signedArea(outer)));
@@ -260,7 +319,7 @@ export function buildMesh(plan: CityPlan, reach: number, details = false): MeshC
       const up = (flat[b * 2] - flat[a * 2]) * (flat[c * 2 + 1] - flat[a * 2 + 1]) - (flat[b * 2 + 1] - flat[a * 2 + 1]) * (flat[c * 2] - flat[a * 2]) > 0;
       chunk.indices.push(first + a, first + (up ? b : c), first + (up ? c : b));
     }
-    if (!details || kind === 3 || carrying.has(index) || Math.hypot(x, y) > FITTINGS_REACH_M) return;
+    if (!details || terrain || kind === 3 || carrying.has(index) || Math.hypot(x, y) > FITTINGS_REACH_M) return;
     const area = Math.abs(signedArea(outer)) - rings.slice(1).reduce((sum, ring) => sum + Math.abs(signedArea(ring)), 0);
     const faces = roofFittings({ rings, top, base, area, glass: tint < MASONRY, masonry: tint >= MASONRY && tint < PLAIN, seed: index, tanks });
     if (!faces.length) return;
@@ -281,6 +340,7 @@ export function buildMesh(plan: CityPlan, reach: number, details = false): MeshC
   // One piece each: they are few, and seen from afar.
   landmarksOf(plan).forEach((landmark, i) => {
     const model = new ChunkBuilder(1 << 16);
+    if (terrain) model.ground = groundAt(terrain, ...landmark.at);
     for (const { points, surface, look } of placed(landmark)) model.face(points, look, surfaceTint(surface));
     chunks.set("landmark-" + i, model);
   });

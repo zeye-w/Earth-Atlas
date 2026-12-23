@@ -7,11 +7,12 @@ import { shanghai } from "./shanghai.ts";
 import { Shape, type Landmark, type ModelFace } from "./shape.ts";
 import { tokyo } from "./tokyo.ts";
 import { washington } from "./washington.ts";
+import { zermatt } from "./zermatt.ts";
 
 /** Landmarks modelled by hand in place of their mapped blocks, by the city's middle. The shapes are simplified from public knowledge of the buildings. */
-export const LANDMARKS: Readonly<Record<string, readonly Landmark[]>> = { beijing, shanghai, washington, london, paris, tokyo, "new-york": newYork };
+export const LANDMARKS: Readonly<Record<string, readonly Landmark[]>> = { beijing, shanghai, washington, london, paris, tokyo, "new-york": newYork, zermatt };
 const MIDDLES: readonly (readonly [string, number, number])[] = [
-  ["beijing", 116.4605, 39.9087], ["shanghai", 121.501, 31.237], ["washington", -77.0353, 38.8895], ["london", -0.0837, 51.5138], ["paris", 2.2945, 48.8584], ["tokyo", 139.7671, 35.6812], ["new-york", -74.0113, 40.7075],
+  ["beijing", 116.4605, 39.9087], ["shanghai", 121.501, 31.237], ["washington", -77.0353, 38.8895], ["london", -0.0837, 51.5138], ["paris", 2.2945, 48.8584], ["tokyo", 139.7671, 35.6812], ["new-york", -74.0113, 40.7075], ["zermatt", 7.7491, 46.0207],
 ];
 export function landmarksOf(plan: { longitude?: number; latitude?: number }): readonly Landmark[] {
   const { longitude, latitude } = plan;
