@@ -1,5 +1,6 @@
 import { setLocale, t, useLocale } from "../i18n";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, useSyncExternalStore } from "react";
+import { enterFullscreen, getFullscreen, leaveFullscreen, subscribeFullscreen } from "../fullscreen";
 import { Clapperboard, Crosshair, Film, Layers, Maximize, Minimize, Orbit, Search, Share2, Sunrise, SlidersHorizontal } from "lucide-react";
 import { AUTO_QUALITY_MIN_FPS, RENDER_QUALITY_LABELS, RENDER_QUALITY_ORDER, type RenderQuality } from "../performance";
 import { ICON, Segmented } from "../ui/controls";
@@ -66,13 +67,7 @@ function SettingsMenu({ quality, onChooseQuality, autoQuality, onAutoQuality }: 
   const [statsOn, setStatsOn] = useState(() => !analyticsOptedOut());
   const anchorRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
-
-  useEffect(() => {
-    const update = () => setFullscreen(Boolean(document.fullscreenElement));
-    document.addEventListener("fullscreenchange", update);
-    return () => document.removeEventListener("fullscreenchange", update);
-  }, []);
+  const fullscreen = useSyncExternalStore(subscribeFullscreen, getFullscreen) !== "off";
 
   // Close the popover on outside click or Escape.
   useEffect(() => {
@@ -99,8 +94,8 @@ function SettingsMenu({ quality, onChooseQuality, autoQuality, onAutoQuality }: 
     window.location.assign(url);
   };
   const toggleFullscreen = () => {
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-    else void document.documentElement.requestFullscreen?.().catch(() => {});
+    setOpen(false);
+    if (fullscreen) leaveFullscreen(); else enterFullscreen();
   };
 
   return (

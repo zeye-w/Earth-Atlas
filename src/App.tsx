@@ -76,6 +76,8 @@ import { useSatellites } from "./layers/useSatellites";
 import { useGeologyMap } from "./layers/useGeologyMap";
 import { useGeologyQuery } from "./layers/useGeologyQuery";
 import { TopBar } from "./panels/TopBar";
+import { ImmersiveBar } from "./panels/ImmersiveBar";
+import { getFullscreen, subscribeFullscreen } from "./fullscreen";
 import { TabPane, LayerPanel } from "./panels/LayerPanel";
 import { cityAtCamera, OVERVIEW_HEIGHT_M, type CityView, type Region } from "./cityViews";
 import { savedTab, saveTab, type LayerTab } from "./panels/layerTabs";
@@ -121,6 +123,7 @@ function App() {
   const live = useTimeSelector(timeline, (state) => state.live);
   const [timebarOpen, setTimebarOpen] = useState(() => !live);
   const shellRef = useRef<HTMLDivElement>(null);
+  const immersive = useSyncExternalStore(subscribeFullscreen, getFullscreen) === "page";
   const mountRef = useRef<HTMLDivElement>(null);
 
   const [tourOpen, setTourOpen] = useState(false);
@@ -780,7 +783,7 @@ function App() {
   const groupProps = { layers, setLayer: setPanelLayer, options, setOption };
 
   return (
-    <div ref={shellRef} className={"app-shell quality-" + render.quality + (inCinema ? " in-cinema" : "") + (RECORDING ? " recording record-ui-" + recordUi : "")}>
+    <div ref={shellRef} className={"app-shell quality-" + render.quality + (inCinema ? " in-cinema" : "") + (immersive ? " immersive" : "") + (RECORDING ? " recording record-ui-" + recordUi : "")}>
       {searchOpen && <SearchPanel onClose={() => setSearchOpen(false)} onSelect={(place) => {
         if (!viewer || viewer.isDestroyed()) { setToast("地球尚未就绪"); return; }
         track("search");
@@ -865,6 +868,7 @@ function App() {
 
         <section className="globe-panel" aria-label={t("可交互三维数字地球")}>
           <div className="globe-mount" ref={mountRef} />
+          {!inCinema && <ImmersiveBar />}
           {!inCity && <div className="globe-top-left">
             <span className="map-tag"><span className="tag-dot" /> 3D DIGITAL EARTH</span>
             <SceneSubtitle timeline={timeline} dayNight={layers.dayNight} />

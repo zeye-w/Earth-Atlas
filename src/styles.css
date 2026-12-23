@@ -630,3 +630,11 @@ html[lang="en"] .layer-group summary small { white-space:normal; }
 /* The clouds a rocket climbs through (src/fireworks/skyVeil.ts). */
 .sky-veil { position:absolute; inset:0; pointer-events:none; opacity:0; background:radial-gradient(120% 90% at 50% 35%, #f3f6f9, #cfd8e2 70%, #b9c5d2); }
 .sky-veil.dark { background:radial-gradient(120% 90% at 50% 60%, #3a3f4f, #1a1f2c 65%, #10141e); }
+
+/* Full screen where the browser allows none (src/fullscreen.ts): only the picture, its credits and the way back. */
+.app-shell.immersive:not(.in-cinema) :is(.topbar, .sidebar, .details-panel), .app-shell.immersive:not(.in-cinema) .globe-panel > :not(.globe-mount, .globe-attribution, .globe-error, .immersive-bar) { display:none!important; }
+.app-shell.immersive :is(.globe-attribution, .cesium-viewer-bottom) { left:50%; max-width:calc(100vw - 24px); opacity:.45!important; visibility:visible!important; }
+.app-shell.immersive .cesium-viewer-bottom { left:auto!important; right:8px!important; top:auto!important; bottom:52px!important; }
+.immersive-bar { position:absolute; top:12px; right:12px; z-index:70; display:flex; flex-direction:column; align-items:flex-end; gap:8px; pointer-events:none; }
+.immersive-bar button { pointer-events:auto; display:inline-flex; align-items:center; gap:7px; min-height:40px; padding:0 14px; border:1px solid rgba(255,255,255,.18); border-radius:20px; background:rgba(10,13,18,.55); color:#fff; font:inherit; font-size:13px; opacity:.8; }
+.immersive-bar p { max-width:min(300px,calc(100vw - 24px)); margin:0; padding:10px 14px; border-radius:14px; background:rgba(10,13,18,.82); color:#fff; font-size:12.5px; line-height:1.6; }
