@@ -1,7 +1,7 @@
 /** The colour everything fades to towards the horizon, by day and by night (display values). */
 export const HAZE_GLSL = `
-  vec3 cityHaze(float night) { return mix(vec3(0.76, 0.83, 0.89), vec3(0.075, 0.085, 0.125), night); }
-  float cityHazeAmount(float metres) { return 1.0 - exp(-pow(metres / 11000.0, 1.6)); }
+  vec3 cityHaze(float night) { return mix(vec3(0.74, 0.81, 0.87), vec3(0.105, 0.105, 0.135), night); }
+  float cityHazeAmount(float metres) { return 1.0 - exp(-pow(metres / 8500.0, 1.5)); }
 `;
 
 /**
@@ -20,21 +20,59 @@ export const BURST_GLSL = `
 `;
 
 /**
- * Procedural facades: curtain walls and masonry with windows, shop fronts at
- * street level, flat and pitched roofs, and lit windows at night. It does its
- * own simple lighting (sun, sky and a glance of the sky in the glass).
+ * What stands around a place, from a map of roof heights (cityPlan.ts:
+ * drawHeights): whether the Sun reaches it, how much sky it sees, and what is
+ * mirrored in a pane. Wants u_lean (coarser steps), u_heights, u_top (the highest roof), u_half (half the map's side, 0 for no
+ * map) and u_sunLocal (towards the Sun, in the city's frame).
+ */
+export const HEIGHTS_GLSL = `
+    float cityRoof(vec2 p) { return textureLod(u_heights, p / (2.0 * u_half) + 0.5, 0.0).r * 637.5; }
+    float citySunlit(vec3 p, vec3 n) {
+      if (u_half <= 0.0 || u_sunLocal.z < 0.04) return 1.0;
+      vec3 from = p + n * 3.2;
+      float open = 1.0, t = 4.0;
+      for (int i = 0; i < (u_lean ? 8 : 13); i++) {
+        vec3 at = from + u_sunLocal * t;
+        // The edge of a shadow is softer the farther off it is cast from.
+        open = min(open, 1.0 - smoothstep(0.0, 1.0, (cityRoof(at.xy) - at.z) / (2.0 + 0.03 * t)));
+        if (open < 0.01 || at.z > u_top) break;
+        t *= 1.0 + (u_lean ? 0.75 : 0.40) * (0.75 + 0.25 * u_sunLocal.z);
+      }
+      return open;
+    }
+    float citySky(vec3 p, vec3 n) {
+      if (u_half <= 0.0) return 1.0;
+      if (n.z > 0.5) {
+        float wall = 0.0;
+        for (int i = 0; i < 4; i++) { float a = 0.8 + 1.5708 * float(i); wall += smoothstep(2.0, 14.0, cityRoof(p.xy + 6.5 * vec2(cos(a), sin(a))) - p.z); }
+        return 1.0 - 0.14 * wall;
+      }
+      float close = smoothstep(-4.0, 16.0, cityRoof(p.xy + n.xy * 11.0) - p.z), across = smoothstep(-6.0, 34.0, cityRoof(p.xy + n.xy * 28.0) - p.z);
+      return 1.0 - 0.34 * close - 0.30 * across;
+    }
+`;
+
+/**
+ * Procedural facades: curtain walls and masonry with windows and the rooms
+ * behind them, shop fronts at street level, flat and pitched roofs. It does its
+ * own lighting: sun with the shadows of other buildings, sky, and the
+ * surroundings mirrored in the glass.
  *
- * `p` and `n`: position and normal in metres with z up; `eye`, `facing`,
- * `upEye`, `sunEye`: position, normal, up and Sun in eye coordinates;
- * `height`: above the street; `hazy`: 1 fades far buildings into the horizon.
+ * `p` and `n`: position and normal in metres with z up; `ray`: from the eye, in
+ * the same frame; `far`: distance to the eye; `march`: 1 to work out shadows
+ * here, 0 where the scene's shadow map does.
  * Returns a linear colour, to be multiplied by the tint once converted for
  * display; what must not be tinted is divided by it here.
  */
-export const FACADE_GLSL = `${HAZE_GLSL}
+export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
     float cityHash(vec2 p) {
       vec3 q = fract(vec3(p.xyx) * 0.1031);
       q += dot(q, q.yzx + 33.33);
       return fract((q.x + q.y) * q.z);
+    }
+    float cityNoise(vec2 p) {
+      vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(cityHash(i), cityHash(i + vec2(1.0, 0.0)), f.x), mix(cityHash(i + vec2(0.0, 1.0)), cityHash(i + vec2(1.0, 1.0)), f.x), f.y);
     }
     // How much of a pixel of width w falls in the part a..b of each unit: windows
     // blend into an even tone in the distance instead of flickering.
@@ -43,17 +81,73 @@ export const FACADE_GLSL = `${HAZE_GLSL}
       vec2 area = floor(e) * (b - a) + clamp(fract(e) - a, 0.0, b - a);
       return mix(clamp((area.y - area.x) / w, 0.0, 1.0), b - a, smoothstep(0.45, 0.95, w));
     }
-    vec3 cityFacade(vec3 p, vec3 n, vec3 eye, vec3 facing, vec3 tint, float number, float height, vec3 upEye, vec3 sunEye, float night, float hazy) {
+    vec3 cityDaylight(vec3 n, float sunlit, float sky) {
+      return vec3(1.32, 1.15, 0.92) * max(0.0, dot(n, u_sunLocal)) * sunlit + mix(vec3(0.17, 0.17, 0.17), vec3(0.30, 0.37, 0.48), 0.5 + 0.5 * n.z) * sky;
+    }
+    // What stands on the roofs: plain surfaces in the same light. lamp: 1 for a warning light.
+    vec3 cityFitting(vec3 p, vec3 n, float far, vec3 tint, float number, float lamp, float night, float march) {
+      vec3 untint = pow(1.0 / max(tint, vec3(0.2)), vec3(2.2));
+      float sunlit = night < 1.0 && march > 0.5 ? citySunlit(p, n) : 1.0;
+      vec3 surface = vec3(0.42 + 0.30 * cityHash(vec2(number, 41.0))) * mix(cityDaylight(n, sunlit, 1.0), vec3(0.026, 0.032, 0.052), night);
+      surface *= 0.86 + 0.28 * cityNoise(vec2(dot(p.xy, vec2(0.7, 0.3)), p.z) * 0.9);
+      // Louvres round the sides, fans on top; an even tone from farther off.
+      if (abs(n.z) < 0.35) surface *= 1.0 - 0.42 * cityBand(p.z / 0.45, 0.0, 0.5, max(fwidth(p.z / 0.45), 1e-4));
+      else if (n.z > 0.9) {
+        vec2 cell = fract(p.xy / 2.4) - 0.5;
+        surface *= 1.0 - 0.45 * (1.0 - smoothstep(0.30, 0.36, length(cell))) * (1.0 - smoothstep(0.15, 0.5, max(fwidth(p.x), fwidth(p.y)) / 2.4)) * step(0.35, cityHash(vec2(number, 43.0)));
+      }
+      surface += vec3(2.2, 0.8, 0.7) * lamp * mix(0.15, 1.0, night);
+      return mix(surface, pow(cityHaze(night), vec3(2.2)) * untint, cityHazeAmount(far));
+    }
+    // A room of size R seen through its window at "at" (metres from its lower left corner); d goes inwards along z.
+    vec3 cityRoom(vec2 at, vec3 d, vec3 R, vec2 id, float curtain) {
+      float a = cityHash(id), b = cityHash(id + 11.3);
+      vec3 inv = 1.0 / max(abs(d), vec3(1e-3));
+      vec3 t = vec3((d.x > 0.0 ? R.x - at.x : at.x) * inv.x, (d.y > 0.0 ? R.y - at.y : at.y) * inv.y, R.z * inv.z);
+      float hit = min(t.x, min(t.y, t.z));
+      vec3 h = vec3(at, 0.0) + d * hit;
+      vec3 walls = mix(vec3(0.78, 0.70, 0.58), vec3(0.72, 0.76, 0.78), a);
+      // Light comes from the ceiling and thins out towards the floor and the window.
+      float fall = 0.30 + 0.55 * h.y / R.y + 0.15 * h.z / R.z;
+      vec3 color;
+      if (hit == t.y) {
+        float panel = smoothstep(0.30, 0.22, abs(fract(h.x / 1.8) - 0.5)) * smoothstep(0.34, 0.26, abs(fract(h.z / 2.4) - 0.5));
+        color = d.y > 0.0 ? vec3(0.62) + vec3(1.5) * panel * curtain : mix(vec3(0.20, 0.15, 0.11), vec3(0.20, 0.21, 0.23), curtain) * (0.7 + 0.3 * b);
+      } else {
+        color = walls * fall;
+        // Shelves, desks and people, as dark shapes against the wall.
+        float along = hit == t.z ? h.x : h.z, thing = cityHash(vec2(floor(along / 0.9), id.x + 3.0 * id.y));
+        color *= 1.0 - 0.60 * step(h.y, 0.5 + 1.5 * thing * thing) * step(0.25, thing);
+      }
+      return color;
+    }
+    // What a ray from p meets: the sky, or a building it is mirrored from (w: 1).
+    vec4 cityMirror(vec3 p, vec3 m, float night) {
+      vec3 sky = mix(mix(vec3(0.44, 0.53, 0.62), vec3(0.09, 0.20, 0.42), smoothstep(0.0, 0.65, m.z)), mix(vec3(0.024, 0.024, 0.032), vec3(0.004, 0.006, 0.014), smoothstep(0.0, 0.5, m.z)), night);
+      if (u_half <= 0.0) return vec4(m.z > 0.0 ? sky : sky * 0.3, 0.0);
+      float t = 9.0;
+      for (int i = 0; i < (u_lean ? 7 : 12); i++) {
+        vec3 at = p + m * t;
+        float over = cityRoof(at.xy) - at.z;
+        if (at.z < 0.0) return vec4(mix(vec3(0.15, 0.15, 0.145), vec3(0.020, 0.014, 0.008), night), 1.0);
+        if (over > 0.0) {
+          // Its own windows, too blurred to count.
+          float rows = 0.75 + 0.25 * step(0.4, fract(at.z / 4.0)), tone = 0.13 + 0.16 * cityHash(floor(at.xy / 26.0));
+          float lit = step(0.72, cityHash(vec2(floor(at.z / 4.0), floor((at.x + at.y) / 5.0))));
+          return vec4(mix(vec3(tone) * vec3(1.02, 1.0, 0.97) * rows * (0.55 + 0.45 * smoothstep(0.0, 60.0, at.z)), vec3(0.16, 0.115, 0.065) * lit + 0.006, night), smoothstep(0.0, 6.0 + 0.10 * t, over));
+        }
+        t *= u_lean ? 1.80 : 1.40;
+        if (at.z > u_top && m.z > 0.0) break;
+      }
+      return vec4(sky, 0.0);
+    }
+    vec3 cityFacade(vec3 p, vec3 n, vec3 ray, float far, vec3 tint, float number, float night, float march) {
       // The tint multiplies display values, this shader works in linear ones.
       vec3 untint = pow(1.0 / max(tint, vec3(0.2)), vec3(2.2));
-      float seed = cityHash(vec2(number, 7.0));
-      vec3 view = normalize(eye);
-
-      float sun = max(0.0, dot(facing, sunEye));
-      vec3 daylight = vec3(1.10, 1.01, 0.87) * sun + mix(vec3(0.22, 0.22, 0.22), vec3(0.37, 0.43, 0.51), 0.5 + 0.5 * n.z);
-      vec3 light = mix(daylight, vec3(0.026, 0.032, 0.052), night);
-      // Streets are darker than rooftops: less sky reaches the foot of a wall.
-      light *= mix(0.55, 1.0, smoothstep(-2.0, 22.0, height));
+      float seed = cityHash(vec2(number, 7.0)), height = p.z;
+      float sunlit = night < 1.0 && march > 0.5 && dot(n, u_sunLocal) > 0.0 ? citySunlit(p, n) : 1.0, sky = citySky(p, n);
+      // Streets glow at night, and the feet of the walls with them.
+      vec3 light = mix(cityDaylight(n, sunlit, sky), vec3(0.026, 0.031, 0.052) + vec3(0.13, 0.075, 0.032) * exp(-height / 14.0) * step(abs(n.z), 0.5), night);
       vec3 surface;
       vec3 glow = vec3(0.0);
 
@@ -62,87 +156,101 @@ export const FACADE_GLSL = `${HAZE_GLSL}
       bool pearl = sphere || distance(tint, vec3(0.769, 0.765, 0.753)) < 0.01;
 
       if (abs(n.z) > 0.35 && !pearl) {
-        // Roofs: grey felt or gravel with plant boxes when flat, tiles when pitched.
-        vec2 cell = floor(p.xy / 5.0);
-        vec2 inside = fract(p.xy / 5.0);
-        float blur = max(fwidth(p.x), fwidth(p.y)) / 5.0;
-        float detail = 1.0 - smoothstep(0.15, 0.5, blur);
         if (n.z > 0.94) {
-          float box = step(0.9, cityHash(cell + number)) * step(0.2, inside.x) * step(inside.x, 0.75) * step(0.25, inside.y) * step(inside.y, 0.7);
-          vec3 felt = mix(vec3(0.27, 0.27, 0.265), vec3(0.50, 0.485, 0.455), seed);
-          // Some roofs are planted, some white.
-          if (seed > 0.93) felt = vec3(0.21, 0.27, 0.12);
-          if (seed < 0.10) felt = vec3(0.62);
-          felt *= 0.93 + 0.14 * cityHash(floor(p.xy / 1.3)) * detail;
-          surface = mix(felt, vec3(0.55, 0.56, 0.57), box * detail) * untint;
+          // Felt, gravel or concrete: stained by rain, patched, with faint seams.
+          vec3 felt = mix(vec3(0.17, 0.17, 0.168), vec3(0.36, 0.35, 0.33), seed);
+          if (seed > 0.93) felt = vec3(0.13, 0.17, 0.08);
+          if (seed < 0.10) felt = vec3(0.47);
+          float stains = 0.5 * cityNoise(p.xy / 11.0 + number) + 0.3 * cityNoise(p.xy / 3.1) + 0.2 * cityNoise(p.xy / 0.8) * (1.0 - smoothstep(200.0, 700.0, far));
+          vec2 seam = vec2(cityBand(p.x / 6.0, 0.0, 0.02, max(fwidth(p.x / 6.0), 1e-4)), cityBand(p.y / 6.0, 0.0, 0.02, max(fwidth(p.y / 6.0), 1e-4)));
+          surface = felt * (0.72 + 0.56 * stains) * (1.0 - 0.25 * max(seam.x, seam.y)) * untint;
         } else {
           float course = cityBand(p.z / 0.35, 0.0, 0.8, max(fwidth(p.z / 0.35), 1e-4));
-          surface = mix(vec3(0.36, 0.17, 0.11), vec3(0.17, 0.19, 0.22), max(step(0.45, seed), step(tint.r + 0.015, tint.b))) * (0.75 + 0.25 * course) * untint;
+          surface = mix(vec3(0.27, 0.13, 0.085), vec3(0.12, 0.135, 0.155), max(step(0.45, seed), step(tint.r + 0.015, tint.b))) * (0.75 + 0.25 * course) * (0.8 + 0.4 * cityNoise(p.xy / 2.7)) * untint;
         }
       } else {
         // Walls: metres along the wall and up it.
         bool curtain = tint.b > tint.r + 0.015;
-        float along = dot(p.xy, normalize(vec2(-n.y, n.x) + vec2(1e-5, 0.0)));
+        vec3 across = normalize(vec3(-n.y, n.x, 0.0) + vec3(1e-5, 0.0, 0.0));
+        float along = dot(p, across);
         vec2 module = curtain ? vec2(1.5 + 0.6 * cityHash(vec2(number, 23.0)), 3.9) : vec2(2.6 + 1.2 * seed, 3.2);
         vec2 q = vec2(along, p.z) / module;
         vec2 w = max(fwidth(q), vec2(1e-4));
         vec4 opening = curtain
-          ? (seed < 0.35 ? vec4(0.0, 1.0, 0.24, 0.97) : seed < 0.55 ? vec4(0.24, 0.93, 0.0, 1.0) : vec4(0.07, 0.93, 0.10, 0.96))
+          ? (seed < 0.35 ? vec4(0.0, 1.0, 0.24, 0.97) : seed < 0.55 ? vec4(0.16, 0.97, 0.0, 1.0) : vec4(0.05, 0.95, 0.10, 0.97))
           : (seed < 0.25 ? vec4(0.03, 0.97, 0.34, 0.82) : vec4(0.27, 0.73, 0.26, 0.80));
         bool plain = pearl || distance(tint, vec3(0.561, 0.506, 0.451)) < 0.01;
-        if (pearl) glow += vec3(sphere ? 0.75 : 0.18) * mix(0.18, 1.0, pow(max(0.0, dot(facing, -view)), 1.5)) * night;
+        if (pearl) glow += vec3(sphere ? 0.75 : 0.18) * mix(0.18, 1.0, pow(max(0.0, -dot(n, ray)), 1.5)) * night;
         // Monuments and the Eiffel Tower stand in warm floodlight.
-        else if (plain) glow += vec3(0.85, 0.47, 0.17) * mix(0.45, 1.0, max(0.0, dot(facing, -view))) * untint * 0.55 * night;
+        else if (plain) glow += vec3(0.85, 0.47, 0.17) * mix(0.45, 1.0, max(0.0, -dot(n, ray))) * untint * 0.55 * night;
         float window = plain ? 0.0 : cityBand(q.x, opening.x, opening.y, w.x) * cityBand(q.y, opening.z, opening.w, w.y);
         vec2 pane = floor(q);
         float near = 1.0 - smoothstep(0.35, 1.0, max(w.x, w.y));
         float random = cityHash(pane + 17.0 * number);
 
-        vec3 wall = vec3(0.78) * (0.86 + 0.14 * cityHash(vec2(number, 3.0)));
-        // String courses break up tall masonry; rain has left faint streaks on it.
+        // Metal frames and spandrels from dark to pale, or stone and render with the marks of rain.
+        vec3 wall = curtain ? vec3(mix(0.13, 0.46, cityHash(vec2(number, 3.0)))) : vec3(0.62) * (0.84 + 0.16 * cityHash(vec2(number, 3.0)));
         if (!curtain) {
-          wall *= 1.0 - 0.16 * cityBand(q.y / 4.0, 0.0, 0.05, max(w.y / 4.0, 1e-4));
-          wall *= 0.95 + 0.05 * cityHash(vec2(floor(along * 1.7), number));
-        }
-        // Glass comes in blue, green, grey and bronze.
-        float kind = cityHash(vec2(number, 31.0));
-        vec3 glass = !curtain ? vec3(0.035, 0.042, 0.050)
-          : kind < 0.40 ? vec3(0.030, 0.070, 0.115) : kind < 0.62 ? vec3(0.030, 0.085, 0.080) : kind < 0.85 ? vec3(0.055, 0.065, 0.075) : vec3(0.100, 0.065, 0.040);
-        glass *= mix(1.0, 0.7 + 0.6 * random, near);
+          wall *= 1.0 - 0.20 * cityBand(q.y / 4.0, 0.0, 0.05, max(w.y / 4.0, 1e-4));
+          wall *= 0.80 + 0.24 * cityNoise(vec2(along * 0.55, p.z * 0.045) + number) + 0.16 * cityNoise(vec2(along, p.z) * 0.21 + number);
+        } else wall *= 0.90 + 0.20 * cityNoise(vec2(along, p.z) / 9.0 + number);
 
         // Shop fronts: wide panes under a plain band, on the lowest storey.
         float shop = smoothstep(0.0, 0.3, height + 0.5) * (1.0 - smoothstep(4.0, 4.3, height));
+        vec2 size = module, origin = q;
         if (shop > 0.0 && !plain) {
-          float bay = along / 4.4, wb = max(fwidth(bay), 1e-4), rise = height, wr = max(fwidth(rise), 1e-4);
-          float front = cityBand(bay, 0.05, 0.95, wb) * clamp((rise - 0.4) / wr, 0.0, 1.0) * clamp((3.3 - rise) / wr, 0.0, 1.0);
+          float bay = along / 4.4, wb = max(fwidth(bay), 1e-4), wr = max(fwidth(height), 1e-4);
+          float front = cityBand(bay, 0.05, 0.95, wb) * clamp((height - 0.4) / wr, 0.0, 1.0) * clamp((3.3 - height) / wr, 0.0, 1.0);
           window = mix(window, front, shop);
           random = mix(random, cityHash(vec2(floor(bay), number)), shop);
+          size = vec2(4.4, 4.2); origin = vec2(bay, height / 4.2);
         }
-        surface = mix(wall, glass * untint, window);
 
-        // The sky, or the city below the horizon, mirrored in the glass by day;
-        // panes are never quite parallel.
-        vec3 mirrored = reflect(view, facing);
-        float rise = dot(mirrored, upEye) + (random - 0.5) * 0.10 * near;
-        vec3 sky = mix(vec3(0.55, 0.65, 0.74), vec3(0.10, 0.24, 0.50), smoothstep(0.0, 0.7, rise));
-        sky = mix(vec3(0.13, 0.135, 0.13), sky, smoothstep(-0.16, 0.06, rise));
-        float glint = pow(max(0.0, dot(mirrored, sunEye)), 220.0) * step(0.001, sun);
-        float fresnel = (curtain ? 0.30 : 0.10) + 0.65 * pow(1.0 - clamp(-dot(view, facing), 0.0, 1.0), 4.0);
-        vec3 metal = !curtain || kind < 0.85 ? vec3(1.0) : vec3(1.0, 0.80, 0.58);
-        glow += (sky * metal * fresnel + vec3(1.0, 0.9, 0.72) * glint * (curtain ? 1.6 : 0.5)) * untint * window * (1.0 - night);
+        // Behind the glass: rooms, several panes wide in offices.
+        vec3 R = shop > 0.5 ? vec3(4.4, 4.2, 6.0) : curtain ? vec3(size.x * (2.0 + floor(2.0 * seed + 0.5)), size.y, 6.5) : vec3(size, 4.5);
+        vec2 room = vec2(along / R.x, origin.y), id = floor(room) + 17.0 * number;
+        vec3 d = vec3(dot(ray, across), ray.z, max(0.02, -dot(ray, n)));
+        float inside = 1.0 - smoothstep(0.22, 0.75, max(w.x, w.y));
+        float who = cityHash(id + 5.7), mood = cityHash(id + 2.9);
+        vec3 seen = vec3(0.42);
+        if (inside > 0.02 && window > 0.02) seen = mix(seen, cityRoom(fract(room) * R.xy, d, R, id, curtain || shop > 0.5 ? 1.0 : 0.0), inside);
+        // Some have a blind down, part of the way or all of it.
+        float hem = 1.0 - 1.4 * cityHash(id + 8.1), blind = inside * step(0.62, who) * step(hem, fract(origin.y)) * (1.0 - step(0.5, shop));
+        seen = mix(seen, vec3(0.52, 0.49, 0.44) * (0.9 + 0.1 * sin(fract(origin.y) * 90.0) * near), blind);
 
-        // Night: offices light whole stretches of a floor, homes single windows.
-        float share = 0.14 + 0.24 * cityHash(vec2(number, 11.0));
-        float lot = curtain ? cityHash(vec2(floor(q.x / 6.0), pane.y) + 5.0 * number) : random;
-        // Lights stay distinct farther out than window frames do; beyond that, a dim glow.
-        float apart = 1.0 - smoothstep(0.7, 1.8, max(curtain ? w.x / 6.0 : w.x, w.y));
-        float lit = mix(0.35 * share, step(1.0 - share, lot) * mix(0.8, 0.6 + 0.4 * random, near), apart);
-        lit = mix(lit, step(0.45, random), shop);
-        vec3 lamp = curtain ? vec3(1.0, 0.86, 0.66) : mix(vec3(1.0, 0.66, 0.34), vec3(1.0, 0.82, 0.58), random);
-        glow += lamp * untint * window * lit * mix(1.15, 0.40 + 0.55 * fract(q.y), near) * night;
+        // The surroundings in the glass; panes are never quite parallel.
+        vec3 tilt = across * (random - 0.5) * 0.010 + vec3(0.0, 0.0, (fract(random * 7.3) - 0.5) * 0.008);
+        vec3 m = reflect(ray, normalize(n + tilt * near));
+        float fresnel = (curtain ? 0.30 : 0.08) + (curtain ? 0.62 : 0.80) * pow(1.0 - clamp(-dot(ray, n), 0.0, 1.0), 4.0);
+        float kind = cityHash(vec2(number, 31.0));
+        vec3 metal = !curtain || kind > 0.6 ? vec3(0.93, 0.96, 0.97) : kind < 0.30 ? vec3(0.74, 0.88, 1.0) : kind < 0.48 ? vec3(0.76, 0.95, 0.90) : vec3(1.0, 0.86, 0.70);
+        vec3 mirrored = vec3(0.0);
+        if (window * fresnel > 0.03) {
+          vec4 met = cityMirror(p + n * 4.0, m, night);
+          vec3 above = mix(mix(vec3(0.44, 0.53, 0.62), vec3(0.09, 0.20, 0.42), smoothstep(0.0, 0.65, m.z)), vec3(0.014, 0.015, 0.022), night);
+          mirrored = mix(above, met.rgb, met.w);
+          mirrored += vec3(1.0, 0.88, 0.68) * pow(max(0.0, dot(m, u_sunLocal)), 260.0) * sunlit * (1.0 - night) * (1.0 - met.w) * (curtain ? 5.0 : 1.5);
+        }
+
+        // At night every room has its own lamp: some bright, most subdued, colder in offices.
+        float floors = cityHash(vec2(number, pane.y + 0.5)), share = (curtain ? 0.30 : 0.26) * (0.45 + 1.1 * cityHash(vec2(number, 11.0)));
+        float chance = shop > 0.5 ? 0.62 : share * (curtain ? 0.25 + 1.6 * floors * floors : 1.0);
+        float apart = 1.0 - smoothstep(0.30, 1.1, max(w.x * module.x / R.x, w.y));
+        float lit = mix(chance, 1.0 - smoothstep(chance - 0.02, chance + 0.02, mood), apart);
+        float power = mix(0.42, 0.16 + 0.95 * who * who, apart);
+        vec3 lamp = curtain || shop > 0.5 ? mix(vec3(1.0, 0.80, 0.55), vec3(0.93, 0.95, 1.0), smoothstep(0.45, 1.0, mood / max(chance, 0.05))) : mix(vec3(1.0, 0.56, 0.24), vec3(1.0, 0.80, 0.56), who);
+        vec3 room_light = mix(vec3(0.16, 0.17, 0.18) * (0.4 + 0.6 * sky), lamp * power * lit * 1.9 + 0.005, night);
+        vec3 pane_color = seen * room_light * mix(metal, vec3(1.0), night) * (1.0 - fresnel) + mirrored * metal * fresnel;
+
+        // The wall's thickness: the head and one side of an opening lie in shade.
+        vec2 within = (fract(q) - opening.xz) / max(opening.yw - opening.xz, vec2(0.01));
+        float reveal = curtain ? 0.12 : 0.42, side = dot(u_sunLocal, across) > 0.0 ? 1.0 - within.x : within.x;
+        pane_color *= 1.0 - reveal * inside * (1.0 - step(0.5, shop)) * max(1.0 - smoothstep(0.0, 0.18, 1.0 - within.y), 0.7 * (1.0 - smoothstep(0.0, 0.14, side))) * (1.0 - 0.7 * night);
+        surface = wall * (1.0 - window);
+        glow += pane_color * untint * window;
       }
 
       vec3 color = surface * light + glow;
-      return mix(color, pow(cityHaze(night), vec3(2.2)) * untint, cityHazeAmount(length(eye)) * hazy);
+      return mix(color, pow(cityHaze(night), vec3(2.2)) * untint, cityHazeAmount(far));
     }
 `;

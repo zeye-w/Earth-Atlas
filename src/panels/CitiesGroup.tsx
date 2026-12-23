@@ -32,7 +32,7 @@ export function CitiesGroup({ view, onView, onFlyTo }: Props) {
         ))}
       </div>
       {model && <p className="city-view-note" role="status">
-        {t(status === "loading" ? "正在加载三维建筑…" : status === "failed" ? "城市模型加载失败，可再次点击城市重试" : "建筑、道路、水面和绿地来自 OpenStreetMap；外墙、屋顶、树木、天空、白天光照与夜间灯光均为示意，不代表真实外观或当地此刻的情况")}
+        {t(status === "loading" ? "正在加载三维建筑…" : status === "failed" ? "城市模型加载失败，可再次点击城市重试" : "建筑、道路、水面和绿地来自 OpenStreetMap；外墙、屋顶、树木、车辆、船只、路灯、天空、白天光照与夜间灯光均为示意，不代表真实外观或当地此刻的情况")}
       </p>}
     </LayerGroup>
   );

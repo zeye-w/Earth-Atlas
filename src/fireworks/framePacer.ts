@@ -1,4 +1,4 @@
-import type { Viewer } from "cesium";
+import { Matrix4, type Viewer } from "cesium";
 import { cityRenderSettings, currentRenderQuality, setCityMotionScale } from "../performance.ts";
 
 /** Frames handed to the graphics card and not finished yet: one being drawn, one ready to follow. */
@@ -9,6 +9,22 @@ const GIVE_UP_MS = 1_500;
 const STILL_MIN_MS = 220, STILL_MS = 500;
 const TARGET_FRAME_MS = 20, SLOW_FRAME_MS = 25, VERY_SLOW_FRAME_MS = 40, SAMPLE = 12;
 const LOWEST_SCALE = 0.55;
+
+/** Pictures of a resting view for what moves by itself in it: this often at the most, and taking no more than about half of the graphics card's time. */
+const LIFE_MS = 33, LIFE_SHARE = 0.45;
+/** A resting picture is finer and takes longer; past this it would stutter along, and the street stands still instead. */
+const LIFE_SLOWEST_MS = 65, LIFE_TRIES = 4;
+
+/** Decides when the next picture of a resting view is due, from how long the last ones took to draw; null once the card is too slow for it. */
+export class LifePace {
+  private slow = 0;
+  /** The first pictures follow a change of resolution and say little. */
+  private seen = 0;
+  next(cost: number): number | null {
+    if (++this.seen > 3) this.slow = cost > LIFE_SLOWEST_MS ? this.slow + 1 : 0;
+    return this.slow >= LIFE_TRIES ? null : Math.max(LIFE_MS, Math.min(cost, 200) / LIFE_SHARE) - cost;
+  }
+}
 
 /** Works out how far to lower the resolution while the city moves, from the time between frames. */
 export class MotionScale {
@@ -45,6 +61,8 @@ export class MotionScale {
 export class FramePacer {
   /** Loading is over: frame times now say what the card can do. */
   measuring = false;
+  /** Something moves in the view by itself (traffic): it goes on, if it can, while the view rests. */
+  living = false;
   private readonly viewer: Viewer;
   private readonly gl: WebGL2RenderingContext | null;
   private readonly waiting: Array<{ sync: WebGLSync; since: number }> = [];
@@ -55,6 +73,11 @@ export class FramePacer {
   private last = 0;
   private quick = 0;
   private stillTimer = 0;
+  private pace = new LifePace();
+  private tired = false;
+  private lifeTimer = 0;
+  private lifeFrame = false;
+  private readonly seenFrom = new Matrix4();
   private applied: number | null = 1;
   private readonly rendering: string;
 
@@ -77,24 +100,44 @@ export class FramePacer {
     };
   }
 
-  private busy(): boolean {
+  private busy(most = MAX_WAITING): boolean {
     const { gl, waiting } = this;
     if (!gl) return false;
     const now = performance.now();
     while (waiting.length && (gl.getSyncParameter(waiting[0].sync, gl.SYNC_STATUS) === gl.SIGNALED || now - waiting[0].since > GIVE_UP_MS)) gl.deleteSync(waiting.shift()!.sync);
-    if (waiting.length < MAX_WAITING) return false;
+    if (waiting.length < most) return false;
     this.held = true;
     return true;
   }
 
+  /** The next picture of a resting view, once the last one is finished. */
+  private live(since: number): void {
+    window.clearTimeout(this.lifeTimer);
+    if (!this.gl || this.tired || !this.living || this.viewer.isDestroyed()) return;
+    const ask = () => { this.lifeFrame = true; this.viewer.scene.requestRender(); };
+    const wait = () => {
+      if (document.hidden) { this.lifeTimer = window.setTimeout(wait, 500); return; }
+      if (since && this.busy(1)) { this.lifeTimer = window.setTimeout(wait, 5); return; }
+      const next = since ? this.pace.next(performance.now() - since) : 0;
+      if (next === null) this.tired = true; else this.lifeTimer = window.setTimeout(ask, next);
+    };
+    wait();
+  }
+
   /** A frame has been handed over. */
   private drawn(): void {
-    const { gl } = this, now = performance.now(), gap = now - this.last;
+    const { gl } = this, now = performance.now(), gap = now - this.last, view = this.viewer.camera?.viewMatrix;
+    const moved = Boolean(view) && !Matrix4.equals(view, this.seenFrom), life = this.lifeFrame && !moved;
+    if (view) Matrix4.clone(view, this.seenFrom);
+    this.lifeFrame = false;
     this.last = now;
     const sync = gl?.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (gl && sync) { this.waiting.push({ sync, since: now }); gl.flush(); }
+    window.clearTimeout(this.lifeTimer);
+    // The view rests: neither its resolution nor the measure of movement is touched.
+    if (life) { this.held = false; this.live(now); return; }
     window.clearTimeout(this.stillTimer);
-    this.stillTimer = window.setTimeout(() => { this.quick = 0; this.motion.reset(); if (this.measuring) this.apply(null); }, Math.min(STILL_MS, Math.max(STILL_MIN_MS, gap * 4)));
+    this.stillTimer = window.setTimeout(() => { this.quick = 0; this.motion.reset(); if (this.measuring) { this.apply(null); this.live(0); } }, Math.min(STILL_MS, Math.max(STILL_MIN_MS, gap * 4)));
     // One picture now and then (the Sun moving on) is not movement.
     this.quick = gap < STILL_MS ? this.quick + 1 : 0;
     const held = this.held;
@@ -115,6 +158,7 @@ export class FramePacer {
 
   dispose(): void {
     window.clearTimeout(this.stillTimer);
+    window.clearTimeout(this.lifeTimer);
     setCityMotionScale(1);
     if (this.viewer.isDestroyed()) return;
     this.apply(1);

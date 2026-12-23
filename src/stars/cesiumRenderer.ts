@@ -14,7 +14,7 @@ export const Buffer = CesiumBuffer as {
   createVertexBuffer(options: { context: unknown; typedArray: Float32Array | Uint8Array; usage: unknown }): Destroyable;
   createIndexBuffer(options: { context: unknown; typedArray: Uint32Array; usage: unknown; indexDatatype: unknown }): Destroyable;
 };
-export const BufferUsage = CesiumBufferUsage as { STATIC_DRAW: unknown };
+export const BufferUsage = CesiumBufferUsage as { STATIC_DRAW: unknown; STREAM_DRAW: unknown };
 export const DrawCommand = CesiumDrawCommand as new (options: Record<string, unknown>) => CesiumCommand & Record<string, any>;
 export const Pass = CesiumPass as { ENVIRONMENT: number; OPAQUE: number };
 export const RenderState = CesiumRenderState as { fromCache(options: Record<string, unknown>): unknown };

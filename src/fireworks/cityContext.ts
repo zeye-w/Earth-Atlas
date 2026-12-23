@@ -7,6 +7,7 @@ import { setCityFocus } from "../layerPause.ts";
 import { CITY_START, CityCamera, orbitPose, type CityOrbit } from "./cityCamera.ts";
 import { roofLookup } from "./cityPlan.ts";
 import { skipBlending } from "./cityBlending.ts";
+import { CityLook } from "./cityLook.ts";
 import { FramePacer } from "./framePacer.ts";
 import { CLOUD_M, SkyVeil, veilAt } from "./skyVeil.ts";
 import { CityScenery } from "./cityScenery.ts";
@@ -98,8 +99,10 @@ export class CityContext {
   private scenery: CityScenery | null = null;
   private sceneryOn = false;
   private pacer: FramePacer | null = null;
+  private photo: CityLook | null = null;
   private readonly hiddenSkies: SkyBox[] = [];
   private airShown = true;
+  private logDepth: boolean | null = null;
   private liveNight = 0;
   private arrived = false;
   private viewedId: string | null = null;
@@ -125,6 +128,9 @@ export class CityContext {
     this.viewedId = launch ? null : site.id;
     kind = launch ? "launch" : "city";
     const active = this.begin(true);
+    // The globe's floor for the camera (15 km) could throw it back up in the one frame between the end of the
+    // flight and this scene taking over; the city then never opened. It has bounds of its own (cityCamera.ts).
+    this.viewer.scene.screenSpaceCameraController.enableCollisionDetection = false;
     const small = window.innerWidth < 760;
     const frame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(site.longitude, site.latitude));
     const camera = this.camera = new CityCamera(this.viewer, frame, CITY_RADIUS_M * CAMERA_REACH, start);
@@ -132,13 +138,15 @@ export class CityContext {
     const dayLight = new DirectionalLight({ direction: dayLightDirection(site), intensity: 2 });
     const daySun = Cartesian3.negate(dayLight.direction, new Cartesian3());
     this.pacer = new FramePacer(this.viewer);
+    this.photo = new CityLook(this.viewer);
     if (launch) this.veil = new SkyVeil(this.viewer.container);
     // Floodlights below the clouds; above them the globe's night side.
     const floodlight = new DirectionalLight({ direction: dayLight.direction, intensity: 0.55 });
     const nightSide = new DirectionalLight({ direction: Ellipsoid.WGS84.geodeticSurfaceNormalCartographic(Cartographic.fromDegrees(site.longitude, site.latitude), new Cartesian3()), intensity: 2 });
     let grounded = false;
+    const stillLife = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const scenery = this.scenery = new CityScenery(this.viewer, frame, {
-      url: launch ? site.id && `/data/launch-sites/${site.id}.json` : planUrl(site.id), trees: small ? 5_000 : 14_000, textureSize: small ? 2048 : 4096, detailSize: small ? 1536 : 3072, reach: CITY_RADIUS_M,
+      url: launch ? site.id && `/data/launch-sites/${site.id}.json` : planUrl(site.id), trees: small ? 5_000 : 14_000, cars: small ? 700 : 2_400, lamps: small ? 1_000 : 3_500, textureSize: small ? 2048 : 4096, detailSize: small ? 1536 : 3072, reach: CITY_RADIUS_M,
       onGround: (roofs) => {
         if (!active()) return;
         grounded = true;
@@ -158,6 +166,7 @@ export class CityContext {
       if (holding) scene.screenSpaceCameraController.enableInputs = false;
       this.useScenery(near);
       if (this.pacer) this.pacer.measuring = (holding || this.guided) && status === "ready";
+      if (this.pacer) this.pacer.living = holding && status === "ready" && scenery.lively && !stillLife;
       const day = light === "day";
       if (launch) this.useLight(day ? dayLight : light === "live" ? null : near ? floodlight : nightSide);
       else this.useLight(day && near ? dayLight : null);
@@ -169,10 +178,11 @@ export class CityContext {
         const cast = currentRenderQuality() === "high";
         this.useShadows(cast && night < 1);
         this.liveNight = night;
-        scenery.setSun(sun, night);
+        scenery.setSun(sun, night, cast);
+        this.photo?.set(true, night);
         scenery.setFocus(camera.view.east, camera.view.north, camera.view.distance);
         scenery.setShadow(cast || night === 1 ? null : shadowReach(local));
-      } else this.useShadows(false);
+      } else { this.useShadows(false); this.photo?.set(false, 0); }
       if (status === "loading" && (holding || this.arrived && this.guided) && grounded && scenery.complete) publish("ready");
     });
   }
@@ -248,6 +258,10 @@ export class CityContext {
   private useLeanFrame(on: boolean): void {
     const { scene } = this.viewer;
     skipBlending(scene, on);
+    // Logarithmic depth is written pixel by pixel, which keeps the card from skipping what stands behind
+    // something else before it is worked out. A few kilometres do well without it.
+    if (this.logDepth === null && on) { this.logDepth = scene.logarithmicDepthBuffer; scene.logarithmicDepthBuffer = false; }
+    else if (this.logDepth !== null && !on) { scene.logarithmicDepthBuffer = this.logDepth; this.logDepth = null; }
     if (!on) {
       for (const sky of this.hiddenSkies.splice(0)) if (!sky.isDestroyed()) sky.show = true;
     } else if (scene.skyBox?.show) {
@@ -310,11 +324,13 @@ export class CityContext {
       this.useShadows(false);
       this.useScenery(false);
       this.camera?.dispose();
-      if (this.camera) this.viewer.scene.screenSpaceCameraController.enableInputs = true;
+      if (this.camera) Object.assign(this.viewer.scene.screenSpaceCameraController, { enableInputs: true, enableCollisionDetection: true });
       this.scenery?.dispose();
       this.viewer.scene.requestRender();
     }
     this.pacer?.dispose();
+    this.photo?.dispose();
+    this.photo = null;
     this.pacer = null;
     this.camera = null;
     this.scenery = null;

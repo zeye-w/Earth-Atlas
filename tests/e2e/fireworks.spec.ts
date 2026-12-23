@@ -28,7 +28,8 @@ function centralSparkPixels(png: Buffer): number {
       const prediction = filter === 1 ? left : filter === 2 ? above : filter === 3 ? Math.floor((left + above) / 2) : filter === 4 ? paeth : 0;
       row[i] = (raw[start + 1 + i] + prediction) & 255;
     }
-    if (y > height * 0.2 && y < height * 0.75) for (let x = Math.ceil(width * 0.3); x < width * 0.7; x++) {
+    // The sky only: warm street lamps below the skyline pass for sparks.
+    if (y > height * 0.12 && y < height * 0.44) for (let x = Math.ceil(width * 0.3); x < width * 0.7; x++) {
       const i = x * channels, r = row[i], g = row[i + 1], b = row[i + 2];
       if (r > 180 && b > 100 && r > g * 1.15) count++;
     }
@@ -81,7 +82,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 812 
     await expect.poll(async () => {
       screenshot = await page.screenshot();
       return centralSparkPixels(screenshot);
-    }, { timeout: 30_000, intervals: [200, 300, 500], message: "Visible pink sparks must reach the central view, not only its bottom edge" }).toBeGreaterThan(20);
+    }, { timeout: 30_000, intervals: [200, 300, 500], message: "Visible pink sparks must reach the sky in the central view" }).toBeGreaterThan(20);
     await testInfo.attach(`fireworks-${viewport.width}`, { body: screenshot, contentType: "image/png" });
     await mkdir(".cache", { recursive: true });
     await writeFile(`.cache/fireworks-${viewport.width}.png`, screenshot);
