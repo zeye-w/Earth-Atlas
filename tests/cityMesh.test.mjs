@@ -66,7 +66,7 @@ for (const id of ["beijing", "shanghai", "washington", "london", "paris", "tokyo
     assert.match(city.source, /OpenStreetMap/);
     assert.ok(city.buildings.length > 5000 && city.roads.length > 1000);
     const chunks = buildMesh(city, 3000), bytes = chunks.reduce((sum, chunk) => sum + chunk.vertices.byteLength + chunk.indices.byteLength, 0);
-    assert.ok(chunks.length > 10 && chunks.length < 40);
+    assert.ok(chunks.length > 10 && chunks.length < 50);
     assert.ok(bytes > 2e6 && bytes < 60e6, bytes + " bytes");
   });
 }

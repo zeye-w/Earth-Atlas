@@ -2,9 +2,9 @@ import { BoundingSphere, Cartesian3, Cartesian4, Color, ComponentDatatype, Index
 import { Buffer, BufferUsage, DrawCommand, Pass, RenderState, ShaderProgram, VertexArray, type CesiumCommand, type Destroyable } from "../stars/cesiumRenderer.ts";
 import { cityLean } from "../performance.ts";
 import { BURST_GLSL, FACADE_GLSL } from "./cityFacade.ts";
-import { FITTINGS, TINTS, VERTEX_BYTES, type MeshChunk } from "./cityMesh.ts";
+import { FITTINGS, LANDMARK_TINTS, TINTS, VERTEX_BYTES, type MeshChunk } from "./cityMesh.ts";
 
-const tintList = [...TINTS.glass, ...TINTS.masonry, TINTS.plain, ...TINTS.pearl, ...TINTS.fittings].map((css) => {
+const tintList = [...TINTS.glass, ...TINTS.masonry, TINTS.plain, ...TINTS.pearl, ...TINTS.fittings, ...TINTS.landmarks].map((css) => {
   const { red, green, blue } = Color.fromCssColorString(css);
   return `vec3(${red.toFixed(4)}, ${green.toFixed(4)}, ${blue.toFixed(4)})`;
 });
@@ -58,7 +58,9 @@ void main() {
   float far = length(ray);
   cityAt = v_place.z;
   cityToward = dot(normalize(ray.xy + 1e-5), normalize(u_sunLocal.xy + 1e-5));
-  vec3 color = v_tint > ${(FITTINGS - 0.5).toFixed(1)}
+  vec3 color = v_tint > ${(LANDMARK_TINTS - 0.5).toFixed(1)}
+    ? cityLandmark(v_place, n, ray / far, far, tint, v_tint - ${LANDMARK_TINTS}.0, u_night, u_march)
+    : v_tint > ${(FITTINGS - 0.5).toFixed(1)}
     ? cityFitting(v_place, n, far, tint, v_number, step(${(FITTINGS + 1.5).toFixed(1)}, v_tint), u_night, u_march)
     : cityFacade(v_place, n, ray / far, far, tint, v_number, u_night, u_march);
   if (u_burstColor.r + u_burstColor.g + u_burstColor.b > 0.002) {
