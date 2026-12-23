@@ -1,13 +1,14 @@
 import { boatPlaces, lampPlaces } from "./cityFurniture.ts";
 import { buildNet } from "./cityTraffic.ts";
 import type { StreetThings } from "./cityStreets.ts";
+import { outpostOf } from "./landmarks/index.ts";
 import { buildMesh, landmarkBlocks, landmarkFaces, type MeshChunk } from "./cityMesh.ts";
 import { checkPlan, drawHeights, drawLight, drawPlan, emptyPlan, plantTrees, roofLevels, type CityPlan, type PlanWindow, type Tree } from "./cityPlan.ts";
 
 /** Loads a city's plan, builds its buildings, then draws its ground, its light again whenever the Sun has moved, and a finer piece of both around the point looked at. */
 export type PlanRequest = { type: "plan"; url: string | null; size: number; trees: number; reach: number; lamps: number } | { type: "light"; shadow: readonly [number, number] | null }
   | { type: "detail"; window: PlanWindow; size: number; shadow: readonly [number, number] | null };
-export type PlanReply = { type: "buildings"; chunks: MeshChunk[] } | { type: "plan"; half: number; base: string | null; ground: ImageBitmap; heights: ImageBitmap; trees: Tree[]; roofs: Uint8Array } | { type: "light"; light: ImageBitmap }
+export type PlanReply = { type: "buildings"; chunks: MeshChunk[] } | { type: "plan"; half: number; base: string | null; ground: ImageBitmap; heights: ImageBitmap; outpost: [number, number, number] | null; trees: Tree[]; roofs: Uint8Array } | { type: "light"; light: ImageBitmap }
   | { type: "detail"; window: PlanWindow; ground: ImageBitmap; light: ImageBitmap } | { type: "streets"; things: StreetThings } | { type: "error"; message: string };
 
 const post = (reply: PlanReply, transfer: Transferable[] = []) => (self as unknown as { postMessage(message: PlanReply, transfer: Transferable[]): void }).postMessage(reply, transfer);
@@ -30,7 +31,7 @@ self.onmessage = async (event: MessageEvent<PlanRequest>) => {
       post({ type: "buildings", chunks }, chunks.flatMap((chunk) => [chunk.vertices, chunk.indices.buffer as ArrayBuffer]));
       const ground = drawPlan(plan, size).transferToImageBitmap(), roofs = roofLevels(plan), heights = drawHeights(plan, size / 2, landmarkBlocks(plan), landmarkFaces(plan)).transferToImageBitmap();
       trees = plantTrees(plan, request.trees, request.reach);
-      post({ type: "plan", half: plan.half, base: plan.ground ?? null, ground, heights, trees, roofs }, [ground, heights, roofs.buffer as ArrayBuffer]);
+      post({ type: "plan", half: plan.half, base: plan.ground ?? null, ground, heights, outpost: outpostOf(plan, request.reach), trees, roofs }, [ground, heights, roofs.buffer as ArrayBuffer]);
       if (!plan.ground) {
         const things = { net: buildNet(plan, STREETS_REACH_M), lamps: lampPlaces(plan, request.lamps, LAMPS_REACH_M), boats: boatPlaces(plan, 40, request.reach) };
         post({ type: "streets", things }, [things.lamps.buffer as ArrayBuffer, things.boats.buffer as ArrayBuffer]);

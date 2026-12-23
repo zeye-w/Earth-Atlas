@@ -98,7 +98,7 @@ export class CityScenery {
     this.options = options;
     this.ground = new Material({ translucent: false, fabric: {
       type: "TerraScopeCityGround",
-      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, wild: 0, night: 0, cityAir: new Cartesian4(), season: new Cartesian4(), wet: 0, sun: new Cartesian3(0, 0, 1), heights: Material.DefaultImageId, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3() },
+      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, outpost: new Cartesian3(0, 0, 0.001), fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, wild: 0, night: 0, cityAir: new Cartesian4(), season: new Cartesian4(), wet: 0, sun: new Cartesian3(0, 0, 1), heights: Material.DefaultImageId, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3() },
       source: `${hazeGlsl("cityAir")}${BURST_GLSL}
       float groundHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float groundNoise(vec2 p) {
@@ -114,6 +114,8 @@ export class CityScenery {
         float far = length(materialInput.positionToEyeEC);
         // The plan's square edge melts into the plain ground around it.
         float inside = drawn * (1.0 - smoothstep(0.80, 0.98, length(at)));
+        // A landmark at the very edge keeps its surroundings, up to the end of the drawing.
+        inside = max(inside, drawn * (1.0 - smoothstep(outpost.z * 0.7, outpost.z * 1.25, distance(metres, outpost.xy))) * (1.0 - smoothstep(0.975, 0.998, max(abs(at.x), abs(at.y)))));
         // A finer piece of the same drawing lies around the point looked at.
         vec2 near = (metres - finePlace.xy) / finePlace.z;
         float close = fineDrawn * (1.0 - smoothstep(0.90, 0.98, max(abs(near.x), abs(near.y))));
@@ -293,6 +295,7 @@ export class CityScenery {
         this.heights = this.texture(reply.heights, false);
         this.half = reply.half;
         this.ground.uniforms.heights = this.heights;
+        if (reply.outpost) this.ground.uniforms.outpost = new Cartesian3(...reply.outpost);
         if (reply.trees.length) {
           this.trees = this.viewer.scene.primitives.add(new CityStreets({ trees: Float32Array.from(reply.trees.flatMap(({ x, y, height, tone }) => [x, y, height, tone])) }, 0, this.frame)) as CityStreets;
           this.trees.show = this.visible;

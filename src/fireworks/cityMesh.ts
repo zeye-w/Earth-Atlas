@@ -2,7 +2,7 @@ import { eiffelTower } from "./eiffelTower.ts";
 import { orientalPearl } from "./orientalPearl.ts";
 import earcut from "earcut";
 import { unpackLine, type CityPlan } from "./cityPlan.ts";
-import { landmarksOf, placed, replaces } from "./landmarks/index.ts";
+import { landmarksOf, outpostOf, placed, replaces } from "./landmarks/index.ts";
 import { MATERIALS, type ModelFace, type Surface } from "./landmarks/shape.ts";
 import { onRoof, roofFittings, type Point3 } from "./cityRoofs.ts";
 export type { Point3 };
@@ -220,7 +220,7 @@ export function buildMesh(plan: CityPlan, reach: number, details = false): MeshC
   const looks = looksOf(plan), carrying = details ? stoodOn(plan) : new Set<number>();
   const { longitude = 0, latitude = 0 } = plan as CityPlan & { longitude?: number; latitude?: number };
   const tanks = Math.hypot(longitude + 74, latitude - 40.75) < 0.5;
-  const gone = landmarkBlocks(plan);
+  const gone = landmarkBlocks(plan), outpost = outpostOf(plan, reach);
   plan.buildings.forEach(([topUnits, baseUnits, kind, roof, riseUnits, packed], index) => {
     if (kind === 5 || gone.has(index)) return;
     const { number, tint } = looks[index];
@@ -229,7 +229,7 @@ export function buildMesh(plan: CityPlan, reach: number, details = false): MeshC
       return counterClockwise === (i === 0) ? points : reversed(points);
     });
     const [outer] = rings, x = outer[0], y = outer[1];
-    if (Math.hypot(x, y) > reach) return;
+    if (Math.hypot(x, y) > reach && !(outpost && Math.hypot(x - outpost[0], y - outpost[1]) < outpost[2])) return;
     const key = Math.floor(x / CHUNK_M) + "," + Math.floor(y / CHUNK_M);
     let chunk = chunks.get(key);
     if (!chunk) chunks.set(key, chunk = new ChunkBuilder());

@@ -20,6 +20,14 @@ export function landmarksOf(plan: { longitude?: number; latitude?: number }): re
   return city ? LANDMARKS[city[0]] : [];
 }
 
+/** Round a landmark at the city's edge the streets and houses go on this far, metres. */
+const OUTPOST_M = 480;
+/** The landmark beyond the ordinary edge (`reach` metres from the middle), if there is one: x, y and radius of its surroundings. */
+export function outpostOf(plan: { longitude?: number; latitude?: number }, reach: number): [number, number, number] | null {
+  const far = landmarksOf(plan).filter(({ at }) => Math.hypot(...at) > reach * 0.93).sort((a, b) => Math.hypot(...b.at) - Math.hypot(...a.at))[0];
+  return far ? [far.at[0], far.at[1], OUTPOST_M] : null;
+}
+
 /** Whether a mapped building with its middle at (x, y) gives way. */
 export function replaces({ clears, at }: Landmark, x: number, y: number): boolean {
   if (typeof clears === "number") return Math.hypot(x - at[0], y - at[1]) < clears;
