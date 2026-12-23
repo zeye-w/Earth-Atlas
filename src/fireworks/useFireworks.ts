@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Viewer } from "cesium";
-import { Cinema, type CinemaProgram } from "./cinema";
+import { Cinema, type FilmSet } from "../cinema/director";
 import { FireworksOverlay, type FireworkSite } from "./FireworksOverlay";
 import type { CitySite } from "./cityContext";
 import type { FireworkStyle } from "./physics";
@@ -59,13 +59,13 @@ export function useFireworks(viewer: Viewer | null) {
     return overlay.current?.viewCity(site) ?? false;
   }, []);
   const stop = useCallback(() => { overlay.current?.stop(); space.current?.stop(); }, []);
-  const startCinema = useCallback((program: CinemaProgram, place: string) => {
-    track("show", "cinema-" + program);
+  const startCinema = useCallback((set: FilmSet) => {
+    track("show", "cinema");
     space.current?.stop();
     overlay.current?.stop();
-    cinema.current?.start(program, place);
+    cinema.current?.start(set);
   }, []);
   const stopCinema = useCallback(() => cinema.current?.stop(), []);
-  const nextInCinema = useCallback(() => cinema.current?.skip(), []);
+  const nextInCinema = useCallback(() => cinema.current?.next(), []);
   return { running, launch, viewCity, stop, startCinema, stopCinema, nextInCinema };
 }

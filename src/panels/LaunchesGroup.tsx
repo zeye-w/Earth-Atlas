@@ -1,6 +1,6 @@
 import { t, localeTag, useLocale } from "../i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Clapperboard, MapPin, Rocket, RotateCcw, Square } from "lucide-react";
+import { MapPin, Rocket, RotateCcw, Square } from "lucide-react";
 import type { LayerToggles } from "../hooks/useLayerSettings";
 import type { LaunchState } from "../layers/useLaunches";
 import { countdown, type Launch, type LaunchStatus } from "../launchData";
@@ -59,10 +59,9 @@ interface Props {
   /** Where the current or last virtual launch plays. */
   showSite: string;
   onReplay: () => void;
-  onCinema: () => void;
 }
 
-export function LaunchesGroup({ layers, setLayer, launches, selectedId, reveal, ready, showRunning, onStopShow, onSelect, onFlyTo, onWatch, onWatchSite, showSite, onReplay, onCinema }: Props) {
+export function LaunchesGroup({ layers, setLayer, launches, selectedId, reveal, ready, showRunning, onStopShow, onSelect, onFlyTo, onWatch, onWatchSite, showSite, onReplay }: Props) {
   const [tab, setTab] = useState<Tab>("upcoming");
   // A pad picked on the globe opens the upcoming launches.
   useEffect(() => { if (reveal != null) setTab("upcoming"); }, [reveal]);
@@ -70,7 +69,6 @@ export function LaunchesGroup({ layers, setLayer, launches, selectedId, reveal, 
     <LayerGroup title="LAUNCHES" subtitle={t("火箭发射 · 日历与虚拟发射")} reveal={reveal}>
       <div onPointerEnter={requestShowWarmup} onFocus={requestShowWarmup}>
         <ShowStatus running={showRunning} site={showSite} onStop={onStopShow} onReplay={onReplay} ready={ready} />
-        <button type="button" className="cinema-open" disabled={!ready} onClick={onCinema}><Clapperboard size={14} aria-hidden="true" />{t("电影模式 · 全屏观看发射")}</button>
         <ToggleRow icon={<Rocket {...ICON} />} title={t("火箭发射日历")} caption={t("全球即将进行的真实发射 · Launch Library 2 · 每 2 小时更新")}
           checked={layers.launches} onChange={(v) => setLayer("launches", v)} />
         <div className="layer-extra launch-tabs">

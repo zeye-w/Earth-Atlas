@@ -59,7 +59,7 @@ export function useLayerSettings(scene: SceneState | null) {
   const [options, setOptions] = useState(() => initialOptions(scene));
   const setLayer = useCallback((key: keyof LayerToggles, value: boolean) => setLayers((current) => ({ ...current, [key]: value })), []);
   const setOption = useCallback(<K extends keyof LayerOptions>(key: K, value: LayerOptions[K]) => setOptions((current) => ({ ...current, [key]: value })), []);
-  return { layers, setLayer, options, setOption };
+  return { layers, setLayer, setLayers, options, setOption, setOptions };
 }
 
 /** The shareable subset of the layer toggles. */

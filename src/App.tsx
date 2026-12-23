@@ -91,8 +91,10 @@ import { SearchPanel, SharePanel } from "./panels/SceneTools";
 import { GlobeDock, SceneSubtitle, TimeIndicator } from "./panels/TimeBar";
 import { TrackCard } from "./panels/TrackCard";
 import { CityViewBar } from "./panels/CityViewBar";
-import { CinemaView } from "./panels/CinemaView";
-import { getCinema, subscribeCinema, type CinemaProgram } from "./fireworks/cinema";
+import { CinemaView } from "./cinema/CinemaView";
+import { getCinema, subscribeCinema } from "./cinema/director";
+import { magnetosphereCamera } from "./cinema/poses";
+import { useFilmSet } from "./cinema/useFilmSet";
 import { isCityViewing, subscribeCityStatus } from "./fireworks/cityContext";
 import { RECORDING, installRecordingApi, type RecordUi } from "./recording";
 import type { LayerOptions, LayerToggles } from "./hooks/useLayerSettings";
@@ -110,7 +112,7 @@ const TOUCH = typeof window !== "undefined" && window.matchMedia?.("(pointer: co
 function App() {
   const locale = useLocale();
   const [initialScene] = useState(() => readScene(window.location.hash));
-  const { layers, setLayer, options, setOption } = useLayerSettings(initialScene);
+  const { layers, setLayer, setLayers, options, setOption, setOptions } = useLayerSettings(initialScene);
   // A shared moment older than the timeline reaches opens live instead.
   const timeline = useTimeline({
     span: options.quakeRange,
@@ -194,7 +196,7 @@ function App() {
 
   // Clicks pick, in order: launch pads, volcanoes, earthquakes, satellites, aircraft, then the ground.
   const handleClick = (viewer: Viewer, position: Cartesian2) => {
-    if (tourOpen || isCityViewing()) return;
+    if (tourOpen || isCityViewing() || getCinema().on) return;
     const picked = viewer.scene.pick(position);
     const pickedId: unknown = picked && typeof picked === "object" && "id" in picked ? (picked as { id?: unknown }).id : undefined;
     if (typeof pickedId === "string" && pickedId.startsWith(HAZARD_ID_PREFIX)) {
@@ -269,10 +271,11 @@ function App() {
 
   const { viewer, globeError } = useViewer(mountRef, shellRef, initialScene, handleClick);
   const fireworks = useFireworks(viewer);
+  const inCinema = useSyncExternalStore(subscribeCinema, getCinema).on;
   useEffect(() => { if (viewer && !viewer.isDestroyed()) viewer.scene.requestRender(); }, [viewer, locale]);
   useSceneClock(viewer, timeline, eclipseView?.time ?? null);
   const render = useRenderQuality(viewer, (quality, fps) =>
-    setToast("画面帧率较低（约 " + Math.round(fps) + " fps），已自动切换为「" + RENDER_QUALITY_LABELS[quality] + "」画质"), RECORDING || livePhotoRecording, fireworks.running);
+    setToast("画面帧率较低（约 " + Math.round(fps) + " fps），已自动切换为「" + RENDER_QUALITY_LABELS[quality] + "」画质"), RECORDING || livePhotoRecording, fireworks.running || inCinema);
   // Far view (src/farView.ts): ground-level detail paused and hidden, a sharper sky.
   const farView = useFarView(viewer);
   // The 3D city view: layers out of sight there rest (see also src/layerPause.ts), so a still city needs no redrawing.
@@ -385,16 +388,44 @@ function App() {
     if (!fireworks.launch(site, fireworksStyle)) { setToast("三维地球尚未就绪，无法开始烟花表演"); return; }
     if (isNarrow()) setControlsOpen(false);
   };
-  // Cinema mode: full screen where the browser allows it (from a click), else the whole window.
-  const inCinema = useSyncExternalStore(subscribeCinema, getCinema).on;
-  const enterCinema = (program: CinemaProgram, place: string) => {
-    if (!viewer) return;
+  // Cinema mode: one film through the whole site, in full screen where the browser allows it (from a click), else the whole window.
+  const filmSet = useFilmSet({
+    viewer, timeline, layers, options, setLayers, setOptions, astronomy: astronomy.module, solarLapse, setSolarLapse, hazards: hazards.snapshot,
+    status: {
+      temperature: weather.data ? "ready" : weather.message && !weather.message.startsWith("正在加载") ? "missing" : "loading",
+      storms: hazards.snapshot ? (hazards.snapshot.storms.length ? "ready" : "missing") : hazards.status === "error" ? "missing" : "loading",
+      flights: flights.state.status === "ready" ? "ready" : flights.state.status === "error" ? "missing" : "loading",
+      cables: internet.state.datasets.cables === "ready" ? "ready" : internet.state.datasets.cables === "error" ? "missing" : "loading",
+      satellites: starlink.status.state === "ready" ? "ready" : starlink.status.state === "error" ? "missing" : "loading",
+      aurora: aurora.status.state === "ready" ? "ready" : aurora.status.state === "error" || aurora.status.state === "quiet" ? "missing" : "loading",
+      magnetosphere: solarWind.status === "ready" ? "ready" : solarWind.status === "error" || solarWind.status === "nodata" ? "missing" : "loading",
+    },
+    clearSelection: () => {
+      const satellite = trackedSatelliteId, details = detailsOpen;
+      setTrackedSatelliteId(null);
+      setDetailsOpen(false);
+      setInternetSelection(null);
+      // The film switches these layers off and on, which closes what is selected on them.
+      return () => {
+        setSelectedLaunch(selectedLaunch);
+        setHazardSelection(hazardSelection);
+        setSelectedAsteroid(selectedAsteroid);
+        setSelectedPlanet(selectedPlanet);
+        setEclipseView(eclipseView);
+        setTrackedSatelliteId(satellite);
+        setDetailsOpen(details);
+      };
+    },
+  });
+  const enterCinema = () => {
+    const set = filmSet();
+    if (!set || livePhotoRecording) return;
     closeTour();
-    setTrackedSatelliteId(null);
-    setDetailsOpen(false);
-    setInternetSelection(null);
+    setLivePhotoOpen(false);
+    setSearchOpen(false);
+    setShareUrl(null);
     void shellRef.current?.requestFullscreen?.().catch(() => undefined);
-    fireworks.startCinema(program, place);
+    fireworks.startCinema(set);
   };
   const leaveCinema = () => {
     fireworks.stopCinema();
@@ -703,18 +734,8 @@ function App() {
     if (!viewer) return;
     setTrackedSatelliteId(null);
     const state = timeline.getState();
-    const sun = subsolarPoint(new Date(state.live ? now() : state.time));
-    const toSun = Cartesian3.fromRadians(sun.longitude * Math.PI / 180, sun.latitude * Math.PI / 180, 0, undefined, new Cartesian3());
-    Cartesian3.normalize(toSun, toSun);
-    const side = Cartesian3.normalize(Cartesian3.cross(toSun, Cartesian3.UNIT_Z, new Cartesian3()), new Cartesian3());
-    const RE = EARTH_RADIUS_KM * 1000;
-    // Look at a point a few Earth radii sunward so the magnetopause nose is centred.
-    const target = Cartesian3.multiplyByScalar(toSun, 5 * RE, new Cartesian3());
-    const position = Cartesian3.add(Cartesian3.multiplyByScalar(side, 50 * RE, new Cartesian3()), Cartesian3.multiplyByScalar(Cartesian3.UNIT_Z, 12 * RE, new Cartesian3()), new Cartesian3());
-    Cartesian3.add(position, target, position);
-    const direction = Cartesian3.normalize(Cartesian3.subtract(target, position, new Cartesian3()), new Cartesian3());
-    const up = Cartesian3.normalize(Cartesian3.cross(Cartesian3.cross(direction, Cartesian3.UNIT_Z, new Cartesian3()), direction, new Cartesian3()), new Cartesian3());
-    viewer.camera.flyTo({ destination: position, orientation: { direction, up }, duration: 2.2 });
+    const view = magnetosphereCamera(state.live ? now() : state.time);
+    viewer.camera.flyTo({ destination: view.destination, orientation: { direction: view.direction, up: view.up }, duration: 2.2 });
   };
 
   const flyTo = (region: Region, view: CityView = cityView) => {
@@ -781,6 +802,8 @@ function App() {
         tourOpen={tourOpen}
         tourDisabled={!viewer || livePhotoRecording}
         onTour={() => { if (tourOpen) closeTour(); else startTour(); }}
+        cinemaDisabled={!viewer || livePhotoRecording}
+        onCinema={enterCinema}
         clock={<TimeIndicator timeline={timeline} />}
         searchOpen={searchOpen}
         onToggleSearch={() => setSearchOpen((open) => !open)}
@@ -798,7 +821,7 @@ function App() {
       />
 
       <main className="workspace">
-        <LayerPanel open={controlsOpen} onClose={() => setControlsOpen(false)} onFlyTo={(region) => flyTo(region)} cityView={cityView} onCityView={changeCityView} ready={Boolean(viewer)} onCityCinema={() => enterCinema("city", "")} tab={panelTab} onTab={choosePanelTab} layers={layers} setLayer={setPanelLayer}>
+        <LayerPanel open={controlsOpen} onClose={() => setControlsOpen(false)} onFlyTo={(region) => flyTo(region)} cityView={cityView} onCityView={changeCityView} tab={panelTab} onTab={choosePanelTab} layers={layers} setLayer={setPanelLayer}>
           <TabPane tab="earth" current={panelTab}>
           <EarthViewGroup {...groupProps} clouds={clouds} aurora={aurora.status} geomagnetic={aurora.geomagnetic} live={live} trueColor={trueColor} solarWind={solarWind} onViewMagnetosphere={viewMagnetosphere} />
           <WeatherGroup layers={layers} setLayer={setPanelLayer} weather={weather} />
@@ -833,10 +856,10 @@ function App() {
           <TabPane tab="play" current={panelTab}>
           <FireworksGroup site={fireworksSite} style={fireworksStyle} running={fireworks.running} ready={Boolean(viewer)}
             onChooseSite={setFireworksSite} onChooseStyle={setFireworksStyle}
-            onLaunch={launchFireworks} onStop={fireworks.stop} onCinema={() => enterCinema("fireworks", fireworksSite.label)} />
+            onLaunch={launchFireworks} onStop={fireworks.stop} />
           <LaunchesGroup layers={layers} setLayer={setPanelLayer} launches={launches} selectedId={selectedLaunch?.id ?? null} reveal={launchReveal} ready={Boolean(viewer)} showRunning={fireworks.running}
             onStopShow={fireworks.stop} onSelect={selectLaunch} onFlyTo={(launch) => { flyToLaunch(launch, true); if (isNarrow()) setControlsOpen(false); }} onWatch={watchLaunch}
-            onWatchSite={watchSite} showSite={rocketSite?.label ?? ""} onReplay={() => { if (rocketSite) launchRocket(rocketSite); }} onCinema={() => enterCinema("launch", rocketSite?.label ?? "")} />
+            onWatchSite={watchSite} showSite={rocketSite?.label ?? ""} onReplay={() => { if (rocketSite) launchRocket(rocketSite); }} />
           </TabPane>
         </LayerPanel>
 

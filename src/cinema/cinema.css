@@ -1,5 +1,5 @@
-/* Cinema mode (src/fireworks/cinema.ts): the picture alone, between two black bars. */
-.app-shell.in-cinema :is(.topbar, .sidebar, .details-panel, .globe-dock, .globe-guide, .globe-attribution, .globe-top-left, .city-bar, .toast, .track-card, .scene-tool-panel, .cesium-viewer-bottom) { display:none!important; }
+/* Cinema mode (director.ts): the picture alone, between two black bars. */
+.app-shell.in-cinema :is(.topbar, .sidebar, .details-panel, .cesium-viewer-bottom), .app-shell.in-cinema .globe-panel > :not(.globe-mount, .cinema, .globe-error) { display:none!important; }
 .cinema { position:absolute; inset:0; z-index:60; pointer-events:none; color:#fff; font-size:12px; text-shadow:0 1px 8px rgba(0,0,0,.65); }
 .cinema.asleep { cursor:none; }
 .app-shell.in-cinema:has(.cinema.asleep) .globe-mount canvas { cursor:none!important; }
@@ -10,6 +10,11 @@
 .cinema-caption { position:absolute; left:clamp(18px,4vw,64px); bottom:calc(clamp(20px, 7.5vh, 90px) + 26px); display:flex; flex-direction:column; gap:7px; animation:cinema-in 1.4s .9s cubic-bezier(.2,.7,.2,1) both; }
 .cinema-caption small { font-size:11px; letter-spacing:.14em; color:rgba(255,255,255,.72); }
 .cinema-caption strong { font-size:clamp(24px,3vw,44px); font-weight:600; letter-spacing:.06em; }
+.cinema-caption p { max-width:min(36em,60vw); margin:0; font-size:clamp(12px,1vw,15px); line-height:1.6; letter-spacing:.04em; color:rgba(255,255,255,.82); }
+.cinema-reel { position:absolute; left:clamp(18px,4vw,64px); right:clamp(18px,4vw,64px); bottom:calc(clamp(20px, 7.5vh, 90px) + 8px); display:flex; gap:4px; transition:opacity .35s; }
+.cinema-reel i { flex:1; height:2px; border-radius:2px; background:rgba(255,255,255,.2); }
+.cinema-reel i.seen { background:rgba(255,255,255,.75); }
+.cinema.asleep .cinema-reel { opacity:0; }
 @keyframes cinema-in { from { opacity:0; transform:translateY(12px); } }
 .cinema-telemetry { position:absolute; right:clamp(18px,4vw,64px); bottom:calc(clamp(20px, 7.5vh, 90px) + 26px); display:flex; align-items:baseline; gap:20px; font-variant-numeric:tabular-nums; }
 .cinema-telemetry span { font-size:clamp(18px,2vw,30px); font-weight:500; }
@@ -23,10 +28,7 @@
 .cinema-credit { position:absolute; left:0; right:0; bottom:5px; margin:0; text-align:center; font-size:9px; color:rgba(255,255,255,.42); pointer-events:auto; }
 .cinema-credit a { color:inherit; }
 .cinema.asleep .cinema-controls { opacity:0; }
-.cinema-cut { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; opacity:0; }
-.cinema-curtain { position:absolute; inset:0; pointer-events:none; background:#000; opacity:0; }
-.cinema-open { display:flex; justify-content:center; align-items:center; gap:7px; width:100%; padding:9px 8px; border:1px solid var(--line); border-radius:9px; background:var(--fill); color:var(--text); font-size:11px; }
-.cinema-open:hover:not(:disabled) { background:var(--fill-hover); }
-.cinema-open:disabled { opacity:.42; cursor:not-allowed; }
+.cinema-cut { position:absolute; z-index:5; inset:0; width:100%; height:100%; pointer-events:none; opacity:0; }
+.cinema-curtain { position:absolute; z-index:6; inset:0; pointer-events:none; background:#000; opacity:0; }
 @media(max-width:600px) { .cinema-telemetry { flex-direction:column; align-items:flex-end; gap:3px; } .cinema-controls button { padding:8px 11px; } }
 @media(prefers-reduced-motion:reduce) { .cinema-bar, .cinema-caption { animation:none; } }

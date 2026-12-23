@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { SkipForward, X } from "lucide-react";
 import { t } from "../i18n";
-import { getCinema, subscribeCinema } from "../fireworks/cinema";
+import { getCinema, subscribeCinema } from "./director";
+import { FILM } from "./film";
 import { getExperience, subscribeExperience, type RocketPhase } from "../fireworks/experience";
 import "./cinema.css";
 
@@ -15,12 +16,18 @@ export function CinemaView({ onNext, onExit }: { onNext: () => void; onExit: () 
   const [awake, setAwake] = useState(true);
   const exit = useRef(onExit);
   exit.current = onExit;
+  const skip = useRef(onNext);
+  skip.current = onNext;
 
   useEffect(() => {
     if (!cinema.on) return;
     let timer = 0;
     const wake = () => { setAwake(true); window.clearTimeout(timer); timer = window.setTimeout(() => setAwake(false), IDLE_MS); };
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape") { event.stopPropagation(); exit.current(); } else wake(); };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.stopPropagation(); exit.current(); return; }
+      if (event.key === "ArrowRight" && !event.repeat) { event.preventDefault(); skip.current(); }
+      wake();
+    };
     // Leaving full screen by the browser's own means ends cinema mode too.
     let full = Boolean(document.fullscreenElement);
     const change = () => { if (document.fullscreenElement) full = true; else if (full) exit.current(); };
@@ -45,14 +52,16 @@ export function CinemaView({ onNext, onExit }: { onNext: () => void; onExit: () 
   }, [cinema.on]);
 
   if (!cinema.on) return null;
-  const launch = cinema.program === "launch", flying = launch && experience.phase !== "idle";
+  const launch = cinema.topic === "launch", flying = launch && experience.phase !== "idle";
   return (
     <section className={"cinema" + (awake ? "" : " asleep")} aria-label={t("电影模式")}>
       <div className="cinema-bar top" /><div className="cinema-bar bottom" />
-      <div className="cinema-caption" key={cinema.place}>
-        <small>{t(cinema.title)} · {t("艺术模拟")}</small>
-        <strong>{t(cinema.place)}</strong>
-      </div>
+      {cinema.title && <div className="cinema-caption" key={cinema.index + cinema.title}>
+        <small>{t(cinema.label)}</small>
+        <strong>{t(cinema.title)}</strong>
+        <p>{t(cinema.note)}</p>
+      </div>}
+      <div className="cinema-reel" aria-hidden="true">{FILM.map(({ topic }, index) => <i key={topic} className={index <= cinema.index ? "seen" : ""} />)}</div>
       {flying && (
         <div className="cinema-telemetry" aria-hidden="true">
           {experience.phase === "countdown" || experience.phase === "ignition"
@@ -61,10 +70,10 @@ export function CinemaView({ onNext, onExit }: { onNext: () => void; onExit: () 
         </div>
       )}
       <div className="cinema-controls">
-        <button type="button" onClick={onNext}><SkipForward size={14} aria-hidden="true" />{t("下一个地点")}</button>
+        <button type="button" onClick={onNext}><SkipForward size={14} aria-hidden="true" />{t("下一个场景")}</button>
         <button type="button" onClick={onExit}><X size={14} aria-hidden="true" />{t("退出电影模式")}</button>
       </div>
-      <p className="cinema-credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors · <a href="https://overturemaps.org/" target="_blank" rel="noreferrer">Overture Maps</a> · NASA GIBS · CesiumJS</p>
+      <p className="cinema-credit">{cinema.credit ? <>{cinema.credit} · </> : <>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors · <a href="https://overturemaps.org/" target="_blank" rel="noreferrer">Overture Maps</a> · </>}NASA GIBS · Natural Earth · CesiumJS</p>
     </section>
   );
 }
