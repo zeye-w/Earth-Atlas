@@ -60,28 +60,39 @@ test("fireworks play in the city model at night, and the city stays open afterwa
   expect(errors).toEqual([]);
 });
 
-test("cinema mode hides the page, plays a launch, moves on and gives the page back", async ({ page }) => {
-  test.setTimeout(300_000);
+test("cinema mode plays the whole site as one film and gives the page back", async ({ page }) => {
+  test.setTimeout(400_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => { if (message.type() === "error" && message.text().includes("rendering")) errors.push(message.text()); });
   await mockNetwork(page);
   await page.goto("/");
   await waitForGlobe(page);
-  await page.locator("#layer-tab-button-play").click();
-  const group = page.locator("details.layer-group", { has: page.locator("summary", { hasText: "LAUNCHES" }) });
-  await group.locator(":scope > summary").click();
-  await group.getByRole("button", { name: /电影模式/ }).click();
-  const cinema = page.locator(".cinema");
-  await expect(cinema).toContainText("文昌");
+  const layers = () => page.evaluate(() => [...document.querySelectorAll<HTMLInputElement>("#earth-layer-panel input")].map((input) => input.checked));
+  const before = await layers();
+  await page.getByRole("button", { name: "电影模式" }).click();
+  const cinema = page.locator(".cinema"), curtain = page.locator(".cinema-curtain");
+  const skipTo = async (scene: number) => {
+    while (await page.locator(".cinema-reel .seen").count() < scene) await page.keyboard.press("ArrowRight");
+  };
+  await expect(cinema).toContainText("此刻的地球", { timeout: 60_000 });
   await expect(page.locator("#earth-layer-panel")).toBeHidden();
+  // One view of the globe to another, then from the globe to a launch pad and out into space.
+  await skipTo(4);
+  await expect(cinema).toContainText("环太平洋火环", { timeout: 60_000 });
+  await skipTo(9);
+  await expect(cinema).toContainText("文昌");
   await expect(cinema.locator(".cinema-count")).toBeVisible({ timeout: 90_000 });
+  await page.keyboard.press("ArrowRight");
+  await expect(cinema).toContainText("近地轨道上的星群", { timeout: 60_000 });
+  await expect(curtain).toHaveCSS("opacity", "0", { timeout: 30_000 });
   await page.mouse.move(400, 300);
-  await page.getByRole("button", { name: "下一个地点" }).click();
-  await expect(cinema).toContainText("酒泉");
+  await page.getByRole("button", { name: "下一个场景" }).click();
+  await expect(cinema).toContainText("极光", { timeout: 60_000 });
   await page.keyboard.press("Escape");
   await expect(cinema).toHaveCount(0);
   await expect(page.locator("#earth-layer-panel")).toBeVisible();
   await expect(page.locator(".cinema-curtain, .cinema-cut")).toHaveCount(0);
+  expect(await layers()).toEqual(before);
   expect(errors).toEqual([]);
 });

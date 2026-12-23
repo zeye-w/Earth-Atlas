@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { Clapperboard, Sparkles, Square } from "lucide-react";
+import { Sparkles, Square } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { getCityStatus, prepareCity, subscribeCityStatus } from "../fireworks/cityContext";
 import { SHOW_CITIES } from "../fireworks/cityStages";
@@ -22,10 +22,9 @@ interface Props {
   onChooseStyle: (style: FireworkStyle) => void;
   onLaunch: () => void;
   onStop: () => void;
-  onCinema: () => void;
 }
 
-export function FireworksGroup({ site, style, running, ready, onChooseSite, onChooseStyle, onLaunch, onStop, onCinema }: Props) {
+export function FireworksGroup({ site, style, running, ready, onChooseSite, onChooseStyle, onLaunch, onStop }: Props) {
   const cityStatus = useSyncExternalStore(subscribeCityStatus, getCityStatus, getCityStatus);
   const experience = useSyncExternalStore(subscribeExperience, getExperience, getExperience);
   const space = experience.mode === "space";
@@ -54,7 +53,6 @@ export function FireworksGroup({ site, style, running, ready, onChooseSite, onCh
           </button>
           <button type="button" className="fireworks-stop" onClick={onStop} disabled={!showing} aria-label={t("停止烟花表演")}><Square size={13} aria-hidden="true" />{t("停止")}</button>
         </div>
-        <button type="button" className="cinema-open" disabled={!ready} onClick={onCinema}><Clapperboard size={14} aria-hidden="true" />{t("电影模式 · 全屏连播")}</button>
         <p className="fireworks-note">{t("自动播放三轮 · 在城市中可随时转动和缩放镜头 · 结束后可留在城市里再放一场")}</p>
         <p className="fireworks-note">{t("想看火箭发射？在「LAUNCHES · 火箭发射」里选择真实发射场。")}</p>
         <p className="fireworks-note">{t("夜间窗灯为艺术示意，不代表真实亮灯情况")}</p>

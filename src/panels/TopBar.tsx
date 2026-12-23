@@ -9,6 +9,8 @@ interface Props {
   tourOpen: boolean;
   tourDisabled: boolean;
   onTour: () => void;
+  cinemaDisabled: boolean;
+  onCinema: () => void;
   clock: ReactNode;
   searchOpen: boolean;
   onToggleSearch: () => void;
@@ -52,6 +54,7 @@ export function TopBar(props: Props) {
             <Crosshair {...ICON} aria-hidden="true" /><span className="action-caption">{t("地点")}</span>
           </button>
           <button type="button" className={"header-action"+(props.tourOpen?" active":"")} aria-label={t("晨昏线旅行")} aria-expanded={props.tourOpen} disabled={props.tourDisabled} onClick={props.onTour}><Sunrise {...ICON}/><span className="action-caption">{t("旅行")}</span></button>
+          <button type="button" className="header-action" aria-label={t("电影模式")} title={t("全屏连播整个网站：地球、太空、城市、发射与烟花")} disabled={props.cinemaDisabled} onClick={props.onCinema}><Clapperboard {...ICON} aria-hidden="true" /><span className="action-caption">{t("电影")}</span></button>
           <SettingsMenu {...props} />
         </div>
       </div>

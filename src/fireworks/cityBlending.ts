@@ -11,13 +11,17 @@ import type { Scene } from "cesium";
  * form through it and need it when blending is back. None of this is in
  * Cesium's types; tests/cityBlending.test.mjs checks the order.
  */
-interface Blending { isSupported(): boolean; update(...args: unknown[]): void; clear(...args: unknown[]): void }
+interface Blending { isSupported(): boolean; update(...args: unknown[]): void; clear(...args: unknown[]): void; _numSamples?: number }
 
 export function skipBlending(scene: Scene, skip: boolean): void {
   const blending = (scene as unknown as { _defaultView?: { oit?: Blending } })._defaultView?.oit;
   if (!blending || Object.hasOwn(blending, "isSupported") === skip) return;
   if (!skip) {
     for (const name of ["isSupported", "update", "clear"] as const) delete (blending as Partial<Blending>)[name];
+    // Its framebuffers hold the depth texture of the time before. The city changes the resolution, which replaces that
+    // texture, but back at the old size Cesium sees no difference: a new sample count makes it build them again.
+    // Without this nothing translucent (aurora, satellites, orbits) was drawn after a visit to a city.
+    blending._numSamples = undefined;
     return;
   }
   const supported = blending.isSupported;

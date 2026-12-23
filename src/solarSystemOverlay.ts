@@ -1,4 +1,5 @@
 import {
+  CallbackProperty,
   ArcType, Cartesian2, Cartesian3, Color, ColorMaterialProperty, ConstantPositionProperty, ConstantProperty, Entity, Matrix3, Matrix4, NearFarScalar,
   PerspectiveFrustum, PolylineDashMaterialProperty, SceneTransforms, Transforms, type Viewer,
 } from "cesium";
@@ -87,8 +88,9 @@ export class SolarSystemOverlay {
   private labels: HtmlLabels;
   private labelOf = new Map<Entity, number>();
   private planets = new Map<SolarBodyKey, Entity>();
-  private orbits = new Map<SolarBodyKey, { entity: Entity; helio: Vec3[] }>();
-  private belts: { entity: Entity; helio: Vec3[] }[] = [];
+  private orbits = new Map<SolarBodyKey, { entity: Entity; helio: Vec3[]; positions?: Cartesian3[] }>();
+  private belts: { entity: Entity; helio: Vec3[]; positions?: Cartesian3[] }[] = [];
+  private lastTick = Number.NEGATIVE_INFINITY;
   private sun: Entity;
   private probes: { entity: Entity; at: (time: number) => Vec3 }[] = [];
   private beltLabels: { entity: Entity; helio: Vec3 }[] = [];
@@ -425,8 +427,15 @@ export class SolarSystemOverlay {
       this.orbitsFrom = time;
       for (const [key, o] of this.orbits) o.helio = orbit(key, time);
     }
-    for (const o of this.orbits.values()) o.entity.polyline!.positions = new ConstantProperty(o.helio.map(place));
-    for (const b of this.belts) b.entity.polyline!.positions = new ConstantProperty(b.helio.map(place));
+    // Lines given as constants are built in the background, anew after every change: fast-forwarding, ten times a
+    // second, they might never be finished. They are read in every frame while time runs.
+    const tick = performance.now(), running = tick - this.lastTick < 1_000;
+    this.lastTick = tick;
+    for (const line of [...this.orbits.values(), ...this.belts]) {
+      const positions = line.positions = line.helio.map(place), { polyline } = line.entity;
+      if (!running) polyline!.positions = new ConstantProperty(positions);
+      else if (polyline!.positions?.isConstant !== false) polyline!.positions = new CallbackProperty(() => line.positions, false);
+    }
     for (const b of this.beltLabels) b.entity.position = new ConstantPositionProperty(place(b.helio));
     for (const p of this.probes) p.entity.position = new ConstantPositionProperty(fixed(p.at(time)));
     // The planets' discs and moons, for the close views.
