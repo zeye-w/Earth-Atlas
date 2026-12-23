@@ -186,7 +186,7 @@ void main() {
       if (larch > 0.5 && u_season.z > 0.5 && leafHash(vec3(gl_FragCoord.xy, 5.0)) < 0.45) discard;
       leaf = mix(vec3(0.120, 0.165, 0.105), vec3(0.165, 0.205, 0.120), v_paint * 0.7 + 0.3 * clump);
       leaf = mix(leaf, mix(mix(vec3(0.22, 0.28, 0.13), vec3(0.58, 0.41, 0.13), u_season.y), vec3(0.30, 0.25, 0.20), u_season.z), larch);
-      leaf = mix(leaf, vec3(0.80, 0.84, 0.90), max(u_season.w, 0.55 * u_season.z) * smoothstep(0.25, 0.75, n.z + 0.9 * (clump - 0.5)));
+      leaf = mix(leaf, vec3(0.80, 0.84, 0.90), max(u_season.w, 0.32 * u_season.z) * smoothstep(0.25, 0.75, n.z + 0.9 * (clump - 0.5)));
       dense = 0.62 + 0.75 * (clump - 0.5) + 0.25;
       n = normalize(n + 0.7 * (vec3(clump, leafHash(floor(v_place * 1.7)), clump) - 0.5) * detail);
     } else if (part == ${LEAVES}) {
