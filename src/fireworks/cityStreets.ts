@@ -129,6 +129,7 @@ uniform vec3 u_burst;
 uniform vec3 u_burstColor;
 uniform vec3 u_eye;
 uniform vec4 u_air;
+uniform vec4 u_season;
 uniform vec3 u_sunLocal;
 float leafHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
 float leafNoise(vec3 p) {
@@ -158,7 +159,21 @@ void main() {
       // Gaps where the crown is seen edge-on.
       float facing = abs(dot(n, normalize(v_place - u_eye)));
       if (facing < 0.42 * (0.55 * clump + 0.75 * fine) * detail + 0.02) discard;
+      // Which kind of tree it is: some evergreen, some that blossom.
+      float kind = fract(v_paint * 71.7);
+      bool bare = u_season.z > 0.5 && kind > 0.22;
+      if (bare) {
+        // Twigs: thin crossing lines close by, a haze of them from farther off.
+        float twig = min(abs(fine - 0.5), abs(leafNoise(v_place * vec3(4.1, 4.1, 1.6)) - 0.5));
+        if (mix(leafHash(vec3(gl_FragCoord.xy, 3.0)) * 0.13, twig, detail) > 0.055) discard;
+      }
       leaf = mix(mix(vec3(0.17, 0.25, 0.10), vec3(0.30, 0.36, 0.15), v_paint), vec3(0.24, 0.27, 0.11), 0.5 * clump);
+      vec3 turned = mix(mix(vec3(0.50, 0.33, 0.06), vec3(0.47, 0.17, 0.05), smoothstep(0.35, 0.75, kind)), vec3(0.36, 0.10, 0.05), smoothstep(0.85, 0.95, kind));
+      leaf = mix(leaf, turned * (0.75 + 0.5 * clump), u_season.y * step(0.22, kind));
+      vec3 young = kind > 0.80 ? vec3(0.72, 0.50, 0.55) : mix(leaf, vec3(0.31, 0.42, 0.13), 0.6);
+      leaf = mix(leaf, young, u_season.x * step(0.22, kind));
+      if (bare) leaf = vec3(0.40, 0.345, 0.30);
+      leaf = mix(leaf, vec3(0.80, 0.84, 0.90), u_season.w * smoothstep(bare ? 0.45 : 0.05, bare ? 0.9 : 0.55, n.z + 0.5 * (clump - 0.5)));
       dense = 0.45 + 0.55 * clump + 0.45 * (fine - 0.5);
       n = normalize(n + 0.9 * (vec3(clump, fine, (detail > 0.0 ? leafNoise(v_place * 1.3 + 9.0) : clump)) - 0.5));
     }
@@ -192,6 +207,7 @@ export class CityStreets {
   show = true;
   night = 0;
   air = new Cartesian4();
+  season = new Cartesian4();
   readonly sun = new Cartesian3(0, 0, 1);
   readonly burst = new Cartesian3(0, 0, 300);
   readonly burstColor = new Cartesian3();
@@ -244,7 +260,7 @@ export class CityStreets {
         vertexArray, shaderProgram: shader, owner: this, primitiveType: PrimitiveType.TRIANGLES, count: model.indices.length, instanceCount: places.length / 4,
         boundingVolume: new BoundingSphere(Matrix4.getTranslation(this.frame, new Cartesian3()), 4_500), modelMatrix: this.frame, pass: Pass.OPAQUE, castShadows,
         renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
-        uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_sunLocal: () => this.sunLocal },
+        uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_sunLocal: () => this.sunLocal },
       }), where];
     };
     const commands: CesiumCommand[] = [];

@@ -1,5 +1,5 @@
 import {
-  Cartesian3, Cartographic, Color, DirectionalLight, Ellipsoid, Matrix3, Matrix4,
+  Cartesian3, Cartographic, Color, DirectionalLight, Ellipsoid, JulianDate, Matrix3, Matrix4,
   Simon1994PlanetaryPositions, Transforms, type Light, type SkyBox, type Viewer,
 } from "cesium";
 import { currentRenderQuality } from "../performance.ts";
@@ -9,6 +9,7 @@ import { roofLookup } from "./cityPlan.ts";
 import { skipBlending } from "./cityBlending.ts";
 import { CityLook } from "./cityLook.ts";
 import { FramePacer } from "./framePacer.ts";
+import { CLEAR, conditionsFor, hourlyWeather, seasonAt, weatherAt, type CitySeason, type CityWeather, type Season, type WeatherNow } from "./cityWeather.ts";
 import { CLOUD_M, SkyVeil, veilAt } from "./skyVeil.ts";
 import { CityScenery } from "./cityScenery.ts";
 
@@ -49,13 +50,20 @@ export function setCityLight(next: CityLight) {
   light = next;
   listeners.forEach(listener => listener());
 }
-/** The city's weather, illustrative like its light; launch sites keep a clear sky. */
-export type CityWeather = "clear" | "rain" | "fog";
-export const CITY_WEATHERS: readonly CityWeather[] = ["clear", "rain", "fog"];
-let weather: CityWeather = "clear";
+// Weather and season over a city (cityWeather.ts); launch sites keep a clear sky.
+let weather: CityWeather = "live", season: CitySeason = "live";
+/** What "live" stands for at the moment: the season by the calendar, and the weather once it is known. */
+export interface CityNow { season: Season; weather: WeatherNow | null; known: boolean }
+let present: CityNow = { season: "summer", weather: null, known: false };
 export const getCityWeather = () => weather;
-export function setCityWeather(next: CityWeather) {
-  weather = next;
+export const getCitySeason = () => season;
+export const getCityNow = () => present;
+export function setCityWeather(next: CityWeather) { weather = next; listeners.forEach(listener => listener()); }
+export function setCitySeason(next: CitySeason) { season = next; listeners.forEach(listener => listener()); }
+function publishNow(next: CityNow) {
+  const { weather: a } = present, { weather: b } = next;
+  if (present.season === next.season && present.known === next.known && a?.code === b?.code && a?.temperature === b?.temperature) return;
+  present = next;
   listeners.forEach(listener => listener());
 }
 // The city view (not a show) is on screen: the globe then shows its loading note and light switch.
@@ -187,8 +195,18 @@ export class CityContext {
       if (holding) scene.screenSpaceCameraController.enableInputs = false;
       this.useScenery(near);
       if (this.pacer) this.pacer.measuring = (holding || this.guided) && status === "ready";
-      const raining = !launch && weather === "rain", foggy = !launch && weather === "fog";
-      if (this.pacer) this.pacer.living = holding && status === "ready" && (scenery.lively || raining) && !stillLife;
+      let conditions = CLEAR, time: Season = "summer";
+      if (!launch) {
+        const at = JulianDate.toDate(this.viewer.clock.currentTime).getTime();
+        // Asked for only while something follows it.
+        const follows = weather === "live" || season === "live";
+        const hours = follows ? hourlyWeather(site.id, site, () => { if (active()) this.viewer.scene.requestRender(); }) : null;
+        const now = hours && weatherAt(hours, at);
+        time = season === "live" ? seasonAt(at, site.latitude) : season;
+        conditions = conditionsFor(weather, season, now);
+        publishNow({ season: seasonAt(at, site.latitude), weather: now, known: now !== null });
+      }
+      if (this.pacer) this.pacer.living = holding && status === "ready" && (scenery.lively || conditions.rain + conditions.snowfall > 0) && !stillLife;
       // There is no dusk at a launch site: a rocket and its smoke know only day and night.
       const dusky = light === "dusk" && !launch, day = light === "day" || (light === "dusk" && launch);
       if (launch) this.useLight(day ? dayLight : light === "live" ? null : near ? floodlight : nightSide);
@@ -199,14 +217,14 @@ export class CityContext {
         let night = day ? 0 : dusky ? DUSK_NIGHT : light === "night" ? 1 : nightAt(local.z);
         const dusk = launch || day || light === "night" ? 0 : dusky ? 1 : duskAt(local.z);
         // A rainy day is dim enough for some lamps.
-        night = Math.max(night, raining ? 0.20 : 0);
+        night = Math.max(night, 0.20 * conditions.rain, 0.12 * conditions.snowfall);
         // Real shadows, on each other too, only where the graphics card has room; painted ones on the ground otherwise.
         const cast = currentRenderQuality() === "high";
         this.useShadows(cast && night < 1);
         this.liveNight = night;
-        scenery.setSun(sun, night, cast, dusk, raining ? 1 : 0, foggy ? 1 : 0);
+        scenery.setSun(sun, night, cast, dusk, conditions, time);
         const down = this.viewer.camera.directionWC;
-        this.photo?.set(true, night, raining ? 1 : 0, Math.max(0.25, Math.sqrt(Math.max(0, 1 - Cartesian3.dot(down, up) ** 2))));
+        this.photo?.set(true, night, conditions.rain, Math.max(0.25, Math.sqrt(Math.max(0, 1 - Cartesian3.dot(down, up) ** 2))), conditions.snowfall);
         scenery.setFocus(camera.view.east, camera.view.north, camera.view.distance);
         scenery.setShadow(cast || night === 1 ? null : shadowReach(local));
       } else { this.useShadows(false); this.photo?.set(false, 0); }

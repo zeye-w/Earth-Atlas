@@ -39,6 +39,8 @@ flat in float v_tint;
 uniform vec3 u_sunLocal;
 uniform vec3 u_eye;
 uniform vec4 u_air;
+uniform vec4 u_season;
+uniform float u_wet;
 uniform sampler2D u_heights;
 uniform float u_half;
 uniform float u_top;
@@ -80,8 +82,11 @@ export class CityBuildings {
   night = 0;
   /** Towards the Sun, Earth-fixed. */
   readonly sun = new Cartesian3(0, 0, 1);
-  /** Dusk, rain, fog and the eye's height (cityFacade.ts: hazeGlsl). */
+  /** Dusk, grey sky, fog and the eye's height (cityFacade.ts: hazeGlsl). */
   air = new Cartesian4();
+  /** Spring, autumn, winter and lying snow; and how wet everything is. */
+  season = new Cartesian4();
+  wet = 0;
   /** Roof heights around (cityFacade.ts: HEIGHTS_GLSL), over a square of this half side; and whether shadows are worked out from them. */
   heights: unknown = null;
   half = 0;
@@ -142,7 +147,7 @@ export class CityBuildings {
       boundingVolume: new BoundingSphere(center, chunk.radius), modelMatrix: this.frame, pass: Pass.OPAQUE,
       castShadows: true, receiveShadows: true,
       renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
-      uniformMap: { u_sunLocal: () => this.sunLocal, u_eye: () => this.eye, u_air: () => this.air, u_heights: () => this.heights ?? (context as { defaultTexture: unknown }).defaultTexture, u_half: () => this.heights ? this.half : 0, u_top: () => this.top, u_march: () => this.march ? 1 : 0, u_lean: cityLean, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor },
+      uniformMap: { u_sunLocal: () => this.sunLocal, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_wet: () => this.wet, u_heights: () => this.heights ?? (context as { defaultTexture: unknown }).defaultTexture, u_half: () => this.heights ? this.half : 0, u_top: () => this.top, u_march: () => this.march ? 1 : 0, u_lean: cityLean, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor },
     });
     this.commands.push(command);
     if (chunk.reach) this.reach.set(command, chunk.reach);

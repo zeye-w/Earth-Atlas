@@ -1,7 +1,7 @@
 /**
  * The air between the eye and the city: the colour everything fades to, and how
- * far it has faded (display values). `air` names a vec4 uniform: dusk, rain and
- * fog from 0 to 1, and the eye's height in metres.
+ * far it has faded (display values). `air` names a vec4 uniform: dusk, a grey sky
+ * and fog from 0 to 1, and the eye's height in metres.
  */
 export const hazeGlsl = (air: string) => `
   // Set before use: how far the line of sight points towards the Sun (-1 to 1, level), and the height of what is looked at.
@@ -52,7 +52,7 @@ export const BURST_GLSL = `
 /**
  * What stands around a place, from a map of roof heights (cityPlan.ts:
  * drawHeights): whether the Sun reaches it, how much sky it sees, and what is
- * mirrored in a pane. Wants u_lean (coarser steps), u_heights, u_top (the highest roof), u_half (half the map's side, 0 for no
+ * mirrored in a pane. Also wanted: u_season (spring, autumn, winter, lying snow) and u_wet. Wants u_lean (coarser steps), u_heights, u_top (the highest roof), u_half (half the map's side, 0 for no
  * map) and u_sunLocal (towards the Sun, in the city's frame).
  */
 export const HEIGHTS_GLSL = `
@@ -114,6 +114,12 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
     vec3 cityDaylight(vec3 n, float sunlit, float sky) {
       return citySunColor() * max(0.0, dot(n, u_sunLocal)) * sunlit + citySkyColor(0.5 + 0.5 * n.z) * sky;
     }
+    // Snow lies on what faces up, thinner where wind and warmth have been at it.
+    vec3 citySnow(vec3 surface, vec3 p, float flatness, vec3 untint) {
+      if (u_season.w <= 0.0) return surface;
+      float cover = smoothstep(0.0, 0.35, u_season.w * 1.25 - 0.75 * cityNoise(p.xy / 6.0) - 0.15 * cityNoise(p.xy / 1.3));
+      return mix(surface, vec3(0.74, 0.77, 0.82) * untint, cover * flatness * 0.95);
+    }
     // What stands on the roofs: plain surfaces in the same light. lamp: 1 for a warning light.
     vec3 cityFitting(vec3 p, vec3 n, float far, vec3 tint, float number, float lamp, float night, float march) {
       vec3 untint = pow(1.0 / max(tint, vec3(0.2)), vec3(2.2));
@@ -126,6 +132,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         vec2 cell = fract(p.xy / 2.4) - 0.5;
         surface *= 1.0 - 0.45 * (1.0 - smoothstep(0.30, 0.36, length(cell))) * (1.0 - smoothstep(0.15, 0.5, max(fwidth(p.x), fwidth(p.y)) / 2.4)) * step(0.35, cityHash(vec2(number, 43.0)));
       }
+      if (n.z > 0.9) surface = mix(surface, vec3(0.74, 0.77, 0.82) * mix(cityDaylight(n, sunlit, 1.0), vec3(0.030, 0.035, 0.055), night) * untint, 0.9 * u_season.w);
       surface += vec3(2.2, 0.8, 0.7) * lamp * mix(0.15, 1.0, night);
       return mix(surface, pow(cityHaze(night), vec3(2.2)) * untint, cityHazeAmount(far));
     }
@@ -201,11 +208,13 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
           if (seed < 0.10) felt = vec3(0.47);
           float stains = 0.5 * cityNoise(p.xy / 11.0 + number) + 0.3 * cityNoise(p.xy / 3.1) + 0.2 * cityNoise(p.xy / 0.8) * (1.0 - smoothstep(200.0, 700.0, far));
           vec2 seam = vec2(cityBand(p.x / 6.0, 0.0, 0.02, max(fwidth(p.x / 6.0), 1e-4)), cityBand(p.y / 6.0, 0.0, 0.02, max(fwidth(p.y / 6.0), 1e-4)));
-          felt *= 1.0 - 0.38 * u_air.y;
+          felt *= 1.0 - 0.38 * u_wet;
           surface = felt * (0.72 + 0.56 * stains) * (1.0 - 0.25 * max(seam.x, seam.y)) * untint;
+          surface = citySnow(surface, p, 1.0, untint);
         } else {
           float course = cityBand(p.z / 0.35, 0.0, 0.8, max(fwidth(p.z / 0.35), 1e-4));
           surface = mix(vec3(0.27, 0.13, 0.085), vec3(0.12, 0.135, 0.155), max(step(0.45, seed), step(tint.r + 0.015, tint.b))) * (0.75 + 0.25 * course) * (0.8 + 0.4 * cityNoise(p.xy / 2.7)) * untint;
+          surface = citySnow(surface, p, smoothstep(0.35, 0.75, abs(n.z)), untint);
         }
       } else {
         // Walls: metres along the wall and up it.

@@ -7,6 +7,7 @@ import { Sampler as CesiumSampler, Texture as CesiumTexture } from "cesium";
 import { CityBuildings } from "./cityBuildings.ts";
 import { CityStreets } from "./cityStreets.ts";
 import { BURST_GLSL, hazeGlsl } from "./cityFacade.ts";
+import { CLEAR, type Conditions, type Season } from "./cityWeather.ts";
 import { GROUND_COLOR, type PlanWindow } from "./cityPlan.ts";
 import type { PlanReply, PlanRequest } from "./cityPlanWorker.ts";
 
@@ -75,8 +76,9 @@ export class CityScenery {
   /** The Sun in the city's frame, for the ground and the sky. */
   private readonly sunLocal = new Cartesian3(0, 0, 1);
   private readonly toCity: Matrix4;
-  /** Dusk, rain, fog and the eye's height (cityFacade.ts: hazeGlsl). */
+  /** Dusk, grey sky, fog and the eye's height (cityFacade.ts: hazeGlsl). */
   private readonly air = new Cartesian4();
+  private readonly season = new Cartesian4();
   private drawn = false;
   private visible = false;
   private readonly primitives: Primitive[] = [];
@@ -96,7 +98,7 @@ export class CityScenery {
     this.options = options;
     this.ground = new Material({ translucent: false, fabric: {
       type: "TerraScopeCityGround",
-      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, wild: 0, night: 0, cityAir: new Cartesian4(), sun: new Cartesian3(0, 0, 1), heights: Material.DefaultImageId, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3() },
+      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, wild: 0, night: 0, cityAir: new Cartesian4(), season: new Cartesian4(), wet: 0, sun: new Cartesian3(0, 0, 1), heights: Material.DefaultImageId, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3() },
       source: `${hazeGlsl("cityAir")}${BURST_GLSL}
       float groundHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float groundNoise(vec2 p) {
@@ -126,11 +128,17 @@ export class CityScenery {
         // Wear and stains at every size, so that no area is flat paint.
         float close_by = 1.0 - smoothstep(150.0, 900.0, far);
         float wear = 0.5 * groundNoise(metres / 14.0) + 0.3 * groundNoise(metres / 3.7) + 0.2 * mix(0.5, groundNoise(metres / 0.6), close_by);
+        float road = 1.0 - smoothstep(0.42, 0.50, max(color.r, color.b));
         float paved = 1.0 - smoothstep(0.03, 0.09, max(color.g, color.r) - color.b);
         color *= 0.80 + 0.40 * wear;
         // Slabs on pavements and squares.
         vec2 slab = abs(fract(metres / 3.0) - 0.5);
         color *= 1.0 - 0.13 * paved * (1.0 - smoothstep(90.0, 320.0, far)) * step(0.55, color.r + 0.1) * smoothstep(0.485, 0.495, max(slab.x, slab.y));
+        // Grass is fresh in spring, dull in autumn with leaves on it, straw in winter.
+        vec3 tuft = mix(color, color * vec3(0.99, 1.05, 0.93), season.x);
+        tuft = mix(tuft, mix(color * vec3(1.06, 0.95, 0.88), vec3(0.40, 0.31, 0.19), 0.7 * smoothstep(0.60, 0.85, groundNoise(metres / 4.0))), season.y * 0.8);
+        tuft = mix(tuft, vec3(dot(color, vec3(0.4, 0.5, 0.1))) * vec3(1.12, 1.02, 0.78), season.z * 0.75);
+        color = mix(color, tuft, 1.0 - paved);
         // Grass is mown, trodden and dry in places.
         color = mix(color, color * mix(vec3(0.82, 0.92, 0.80), vec3(1.16, 1.06, 0.92), groundNoise(metres / 27.0)), (1.0 - paved) * 0.8);
         float water = inside * smoothstep(0.10, 0.17, color.b - color.r);
@@ -141,9 +149,15 @@ export class CityScenery {
         float glance = pow(1.0 - clamp(dot(toEye, materialInput.normalEC), 0.0, 1.0), 4.0);
         vec3 sight = (vec4(-toEye, 0.0) * czm_modelView).xyz;
         cityToward = dot(normalize(sight.xy + 1e-5), normalize(sun.xy + 1e-5));
+        // Snow: deep on grass and roofs, trodden on pavements, wheel tracks and slush on the streets.
+        if (season.w > 0.0) {
+          float lying = mix(1.0, 0.62, paved) * mix(1.0, 0.45, road * paved) * season.w;
+          float cover = smoothstep(0.0, 0.40, lying * 1.35 - 0.60 * groundNoise(metres / 9.0) - 0.25 * groundNoise(metres / 1.7));
+          color = mix(color, vec3(0.86, 0.885, 0.92) * (0.93 + 0.10 * wear), cover * (1.0 - water) * 0.95);
+        }
         // Rain darkens everything and leaves puddles in the hollows of paved ground.
-        float puddle = cityAir.y * paved * (1.0 - water) * (0.30 + 0.70 * smoothstep(0.50, 0.64, groundNoise(metres / 7.0) * 0.6 + groundNoise(metres / 23.0) * 0.4));
-        color *= 1.0 - 0.42 * cityAir.y * (1.0 - water);
+        float puddle = wet * paved * (1.0 - water) * (0.30 + 0.70 * smoothstep(0.50, 0.64, groundNoise(metres / 7.0) * 0.6 + groundNoise(metres / 23.0) * 0.4));
+        color *= 1.0 - 0.42 * wet * (1.0 - water);
         float mirror = max(water, puddle);
         vec3 shine = vec3(0.0);
         if (mirror > 0.0) {
@@ -169,6 +183,8 @@ export class CityScenery {
         // Shade is lit by the blue sky alone.
         vec3 day = color * mix(mix(vec3(1.05, 1.03, 0.99), vec3(1.10, 0.80, 0.62), cityAir.x), mix(vec3(0.43, 0.48, 0.57), vec3(0.42, 0.38, 0.50), cityAir.x), min(1.0, lit.r) * (1.0 - 0.75 * water) * (1.0 - 0.85 * max(cityAir.y, cityAir.z))) * (1.0 - 0.45 * lit.g);
         vec3 dark = color * mix(vec3(0.10, 0.115, 0.16) * (1.0 - 0.4 * lit.g), vec3(1.0), water) + color * vec3(1.55, 0.98, 0.50) * lit.b * (0.8 + 0.4 * wear) * (1.0 + 1.3 * puddle);
+        // Snow keeps a night from being quite dark.
+        dark += color * vec3(0.07, 0.075, 0.09) * season.w * (1.0 - water);
         // Under a dusk sky the street lamps are already on.
         dark += color * vec3(1.55, 0.98, 0.50) * lit.b * 0.7 * cityAir.x;
         m.diffuse = mix(mix(day, dark, night) * (1.0 - puddle * (0.10 + 0.5 * glance)) + shine, cityHaze(night), cityHazeAmount(far));
@@ -341,10 +357,13 @@ export class CityScenery {
   get complete(): boolean { return this.buildings?.complete ?? false; }
 
   /** `sun`: towards it, Earth-fixed; `cast`: the scene's shadow map does the shadows. */
-  setSun(sun: Cartesian3, night: number, cast = false, dusk = 0, rain = 0, fog = 0): void {
+  setSun(sun: Cartesian3, night: number, cast = false, dusk = 0, conditions: Conditions = CLEAR, season: Season = "summer"): void {
     const eye = Matrix4.multiplyByPoint(this.toCity, this.viewer.camera.positionWC, new Cartesian3());
-    Cartesian4.fromElements(dusk, rain, fog, eye.z, this.air);
-    for (const things of [this.buildings, this.streets, this.trees]) if (things) { Cartesian3.clone(sun, things.sun); things.night = night; things.air = this.air; }
+    Cartesian4.fromElements(dusk, conditions.overcast, conditions.fog, eye.z, this.air);
+    Cartesian4.fromElements(season === "spring" ? 1 : 0, season === "autumn" ? 1 : 0, season === "winter" ? 1 : 0, conditions.snow, this.season);
+    for (const things of [this.buildings, this.streets, this.trees]) if (things) { Cartesian3.clone(sun, things.sun); things.night = night; things.air = this.air; things.season = this.season; }
+    if (this.buildings) this.buildings.wet = conditions.wet;
+    Object.assign(this.ground.uniforms, { season: this.season, wet: conditions.wet });
     Matrix4.multiplyByPointAsVector(this.toCity, sun, this.sunLocal);
     for (const material of this.materials) { material.uniforms.night = night; material.uniforms.sun = this.sunLocal; material.uniforms.cityAir = this.air; }
     if (this.buildings) { this.buildings.heights = this.heights; this.buildings.half = this.half; this.buildings.march = !cast; }
