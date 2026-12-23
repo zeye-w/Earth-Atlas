@@ -9,6 +9,9 @@ export interface CityPlan {
   half: number;
   /** Metres per coordinate unit. */
   unit: number;
+  /** The centre, degrees. */
+  latitude?: number;
+  longitude?: number;
   water: number[][][];
   wooded: number[][][];
   grass: number[][][];
@@ -133,6 +136,159 @@ function drawPad(context: Canvas2D) {
   context.strokeStyle = "#d9b54a"; context.lineWidth = 0.8; context.beginPath(); context.arc(0, 0, 36, 0, 2 * Math.PI); context.stroke();
 }
 
+/** Traffic keeps to the left: of the cities here, in Britain and Japan. */
+export const drivesOnLeft = ({ latitude = 0, longitude = 0 }: Pick<CityPlan, "latitude" | "longitude">): boolean =>
+  (longitude > 129 && longitude < 146 && latitude > 30 && latitude < 46) || (longitude > -8 && longitude < 1.8 && latitude > 49.9 && latitude < 59);
+
+/** A line beside another one, `offset` metres to its right. */
+export function besideLine(points: readonly number[], offset: number): number[] {
+  const out: number[] = [], last = points.length - 2;
+  for (let i = 0; i <= last; i += 2) {
+    const a = Math.max(0, i - 2), b = Math.min(last, i + 2);
+    let ax = points[i] - points[a], ay = points[i + 1] - points[a + 1], bx = points[b] - points[i], by = points[b + 1] - points[i + 1];
+    const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    if (la) { ax /= la; ay /= la; } else { ax = bx / (lb || 1); ay = by / (lb || 1); }
+    if (lb) { bx /= lb; by /= lb; } else { bx = ax; by = ay; }
+    // Along the bisector, a little farther at a bend so that the distance stays the same.
+    const nx = ay + by, ny = -ax - bx, square = nx * nx + ny * ny, scale = offset * 2 / Math.max(square, 1.2);
+    out.push(points[i] + nx * scale, points[i + 1] + ny * scale);
+  }
+  return out;
+}
+
+/** A zebra crossing: its middle, the direction of the road away from the junction, and the road. */
+export interface Crossing { x: number; y: number; dx: number; dy: number; width: number; kind: number }
+/** A junction's middle and the radius left free of lane lines. */
+export interface Junction { x: number; y: number; radius: number; kind: number }
+
+const CROSSING_M = 3, SHORT_ARM_M = 15, SAME_JUNCTION_M = 26;
+
+/** Where three or more streets meet, one of them more than a residential one, and the crossings over them. */
+export function findJunctions(plan: CityPlan): { junctions: Junction[]; crossings: Crossing[] } {
+  interface Arm { line: number; at: number; step: 1 | -1 }
+  if (plan.ground) return { junctions: [], crossings: [] };
+  const lines = plan.roads.filter(([kind]) => kind >= 1 && kind <= 4).map(([kind, lanes, packed]) => ({ kind, width: roadWidth(kind, lanes), points: unpackLine(packed, plan.unit) }));
+  const side = Math.ceil(plan.half * 4 / plan.unit) + 1, keyOf = (x: number, y: number) => (Math.round(x / plan.unit) + side / 2) * side + Math.round(y / plan.unit) + side / 2;
+  const nodes = new Map<number, Arm[]>();
+  lines.forEach(({ points }, line) => {
+    const last = points.length / 2 - 1;
+    for (let at = 0; at <= last; at++) {
+      const key = keyOf(points[at * 2], points[at * 2 + 1]);
+      let arms = nodes.get(key);
+      if (!arms) nodes.set(key, arms = []);
+      if (at > 0) arms.push({ line, at, step: -1 });
+      if (at < last) arms.push({ line, at, step: 1 });
+    }
+  });
+  const armsAt = (x: number, y: number) => nodes.get(keyOf(x, y)) ?? [];
+  /** The point `far` metres along an arm, and how the road runs there; streets are mapped in short pieces, so on through plain joints. */
+  const along = (arm: Arm, far: number): { x: number; y: number; dx: number; dy: number } | null => {
+    let { line, at, step } = arm;
+    for (let hops = 0; hops < 60; hops++) {
+      const { points } = lines[line], next = at + step;
+      const x = points[at * 2], y = points[at * 2 + 1], nx = points[next * 2], ny = points[next * 2 + 1], length = Math.hypot(nx - x, ny - y);
+      if (length >= far) return { x: x + (nx - x) / length * far, y: y + (ny - y) / length * far, dx: (nx - x) / length, dy: (ny - y) / length };
+      far -= length;
+      const arms = armsAt(nx, ny);
+      if (arms.length !== 2) return null;
+      const on = arms.find((other) => !(other.line === line && other.at === next && other.step === -step));
+      if (!on) return null;
+      ({ line, at, step } = on);
+    }
+    return null;
+  };
+  const cells = new Map<string, Junction[]>(), cell = (x: number, y: number) => Math.floor(x / 30) + "," + Math.floor(y / 30);
+  const around = (x: number, y: number) => [-30, 0, 30].flatMap((dx) => [-30, 0, 30].flatMap((dy) => cells.get(cell(x + dx, y + dy)) ?? []));
+  const junctions: Junction[] = [], crossings: Crossing[] = [], placed = new Map<string, Crossing[]>();
+  const found = [...nodes.values()].filter((arms) => arms.length >= 3 && arms.some(({ line }) => lines[line].kind <= 3))
+    .map((arms) => ({ arms, x: lines[arms[0].line].points[arms[0].at * 2], y: lines[arms[0].line].points[arms[0].at * 2 + 1], width: Math.max(...arms.map(({ line }) => lines[line].width)) }))
+    .sort((a, b) => b.width - a.width || b.arms.length - a.arms.length || a.x - b.x);
+  for (const { arms, x, y, width } of found) {
+    const kind = Math.min(...arms.map(({ line }) => lines[line].kind)), near = around(x, y).some((other) => Math.hypot(other.x - x, other.y - y) < SAME_JUNCTION_M);
+    const junction = { x, y, radius: width / 2, kind }, key = cell(x, y);
+    junctions.push(junction);
+    // A big junction is mapped as several nodes: the widest speaks for all.
+    if (near) continue;
+    const together = cells.get(key);
+    if (together) together.push(junction); else cells.set(key, [junction]);
+    const ways = arms.map((arm) => ({ arm, way: along(arm, 6) ?? along(arm, 1) }));
+    for (const { arm, way } of ways) {
+      if (!way) continue;
+      const road = lines[arm.line];
+      let back = 0;
+      for (const other of ways) {
+        if (other.arm === arm || !other.way) continue;
+        const cos = way.dx * other.way.dx + way.dy * other.way.dy, sin = Math.abs(way.dx * other.way.dy - way.dy * other.way.dx);
+        // Straight on: the same street.
+        if (cos < -0.94) continue;
+        back = Math.max(back, cos > 0.9 ? 99 : (lines[other.arm.line].width / 2 + road.width / 2 * Math.max(0, cos)) / Math.max(sin, 0.3));
+      }
+      if (!back || back > 22) continue;
+      const middle = back + 2.5 + CROSSING_M / 2, spot = along(arm, middle);
+      if (!spot || !along(arm, Math.max(SHORT_ARM_M, middle + 6))) continue;
+      const spotKey = cell(spot.x, spot.y), others = [-30, 0, 30].flatMap((dx) => [-30, 0, 30].flatMap((dy) => placed.get(cell(spot.x + dx, spot.y + dy)) ?? []));
+      if (others.some((other) => Math.hypot(other.x - spot.x, other.y - spot.y) < (road.width + other.width) / 2)) continue;
+      const crossing = { ...spot, width: road.width, kind: road.kind }, list = placed.get(spotKey);
+      crossings.push(crossing);
+      if (list) list.push(crossing); else placed.set(spotKey, [crossing]);
+    }
+  }
+  return { junctions, crossings };
+}
+
+const junctionsOf = new WeakMap<CityPlan, ReturnType<typeof findJunctions>>();
+const ASPHALT = ["#74787d", "#7a7e82", "#7f8387", "#868a8d", "#8e9194"];
+
+/** Lane and edge lines, then zebra crossings with their stop lines. */
+function drawMarkings(context: Canvas2D, plan: CityPlan, window: PlanWindow) {
+  let found = junctionsOf.get(plan);
+  if (!found) junctionsOf.set(plan, found = findJunctions(plan));
+  const line = (points: readonly number[]) => { context.beginPath(); trace(context, points, false); context.stroke(); };
+  context.lineCap = "butt";
+  for (const [kind, lanes, packed] of plan.roads) {
+    if (kind > 2) continue;
+    const points = unpackLine(packed, plan.unit), width = roadWidth(kind, lanes);
+    if (!inWindow(points, window, width)) continue;
+    const count = lanes || Math.max(2, Math.round(width / 3.4)), lane = width / count;
+    context.setLineDash([6, 9]);
+    for (let i = 1; i < count; i++) {
+      const offset = i * lane - width / 2, middle = Math.abs(offset) < 0.1;
+      context.lineWidth = middle ? 0.35 : 0.22;
+      context.strokeStyle = middle ? "rgba(255,255,255,.8)" : "rgba(255,255,255,.6)";
+      line(middle ? points : besideLine(points, offset));
+    }
+    context.setLineDash([]);
+    if (kind > 1) continue;
+    context.lineWidth = 0.18; context.strokeStyle = "rgba(255,255,255,.5)";
+    for (const edge of [-1, 1]) line(besideLine(points, edge * (width / 2 - 0.4)));
+  }
+  // No lines across a junction.
+  for (const { x, y, radius, kind } of found.junctions) {
+    if (Math.abs(x - window.x) > window.half + 20 || Math.abs(y - window.y) > window.half + 20) continue;
+    context.fillStyle = ASPHALT[kind];
+    context.beginPath(); context.arc(x, y, radius - 0.3, 0, 2 * Math.PI); context.fill();
+  }
+  const side = drivesOnLeft(plan) ? 1 : -1;
+  for (const { x, y, dx, dy, width, kind } of found.crossings) {
+    if (Math.abs(x - window.x) > window.half + 20 || Math.abs(y - window.y) > window.half + 20) continue;
+    // Right of the way out of the junction.
+    const rx = dy, ry = -dx, wide = width / 2 - 0.3;
+    const across = (from: number, to: number, out: number) => line([x + rx * from + dx * out, y + ry * from + dy * out, x + rx * to + dx * out, y + ry * to + dy * out]);
+    context.strokeStyle = ASPHALT[kind]; context.lineWidth = CROSSING_M + 3;
+    across(-wide, wide, 0.9);
+    context.strokeStyle = "rgba(255,255,255,.72)"; context.lineWidth = CROSSING_M;
+    // Whole stripes, the same gap at both kerbs.
+    const stripes = Math.max(3, Math.floor(wide * 2 - 0.5)), start = -(stripes - 0.5) / 2;
+    context.setLineDash([0.5, 0.5]);
+    across(start, start + stripes - 0.5, 0);
+    context.setLineDash([]);
+    // Where traffic coming in waits.
+    context.strokeStyle = "rgba(255,255,255,.65)"; context.lineWidth = 0.35;
+    across(side * 0.3, side * wide, CROSSING_M / 2 + 1.5);
+  }
+  context.lineCap = "round";
+}
+
 const wholePlan = (plan: CityPlan): PlanWindow => ({ x: 0, y: 0, half: plan.half });
 
 /** Streets, water and green in plain colours; of a small window, with finer road markings. */
@@ -152,8 +308,9 @@ export function drawPlan(plan: CityPlan, size: number, window = wholePlan(plan))
   // A kerb, then the pavement inside it.
   if (fine) strokeRoads(context, plan, [4, 3, 2, 1, 0], "#c2beb4", window, (kind, lanes) => roadWidth(kind, lanes) + 5.8);
   strokeRoads(context, plan, [4, 3, 2, 1, 0], "#dedad1", window, (kind, lanes) => roadWidth(kind, lanes) + 5);
-  for (const kind of [4, 3, 2, 1, 0]) strokeRoads(context, plan, [kind], ["#74787d", "#7a7e82", "#7f8387", "#868a8d", "#8e9194"][kind], window, roadWidth);
-  strokeRoads(context, plan, [0, 1, 2], fine ? "rgba(255,255,255,.8)" : "rgba(255,255,255,.55)", window, () => fine ? 0.35 : 0.7, [6, 9]);
+  for (const kind of [4, 3, 2, 1, 0]) strokeRoads(context, plan, [kind], ASPHALT[kind], window, roadWidth);
+  if (fine && !plan.ground) drawMarkings(context, plan, window);
+  else strokeRoads(context, plan, [0, 1, 2], fine ? "rgba(255,255,255,.8)" : "rgba(255,255,255,.55)", window, () => fine ? 0.35 : 0.7, [6, 9]);
   if (plan.ground) drawPad(context);
   return canvas;
 }
