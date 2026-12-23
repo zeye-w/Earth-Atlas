@@ -1,24 +1,70 @@
 import { t } from "../i18n";
-import { useSyncExternalStore } from "react";
-import { LoaderCircle, LogOut } from "lucide-react";
-import { CITY_LIGHTS, getCityLight, getCityStatus, isCityViewing, setCityLight, subscribeCityStatus, viewedKind, type CityLight } from "../fireworks/cityContext";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Check, Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Flower2, Leaf, LoaderCircle, LogOut, Snowflake, Sun, TreeDeciduous, type LucideIcon } from "lucide-react";
+import { CITY_LIGHTS, getCityLight, getCityNow, getCitySeason, getCityStatus, getCityWeather, isCityViewing, setCityLight, setCitySeason, setCityWeather, subscribeCityStatus, viewedKind, type CityLight } from "../fireworks/cityContext";
+import { CITY_SEASONS, CITY_WEATHERS, kindOf, type CitySeason, type CityWeather, type Season, type WeatherKind } from "../fireworks/cityWeather";
 import { Segmented } from "../ui/controls";
 
-const LIGHT_LABELS: Record<CityLight, string> = { day: "白天光照", night: "夜晚光照", live: "实时光照" };
+const LIGHT_LABELS: Record<CityLight, string> = { day: "白天", dusk: "黄昏", night: "夜晚", live: "实时" };
+const WEATHER_LABELS: Record<CityWeather, string> = { live: "实时天气", clear: "晴天", rain: "雨天", snow: "雪天", fog: "雾天" };
+const WEATHER_ICONS: Record<Exclude<CityWeather, "live">, LucideIcon> = { clear: Sun, rain: CloudRain, snow: CloudSnow, fog: CloudFog };
+const KIND_ICONS: Record<WeatherKind, LucideIcon> = { clear: Sun, cloudy: CloudSun, overcast: Cloud, fog: CloudFog, rain: CloudRain, snow: CloudSnow, storm: CloudLightning };
+const KIND_LABELS: Record<WeatherKind, string> = { clear: "晴", cloudy: "多云", overcast: "阴", fog: "雾", rain: "雨", snow: "雪", storm: "雷雨" };
+const SEASON_LABELS: Record<CitySeason, string> = { live: "当前季节", spring: "春", summer: "夏", autumn: "秋", winter: "冬" };
+const SEASON_ICONS: Record<Season, LucideIcon> = { spring: Flower2, summer: TreeDeciduous, autumn: Leaf, winter: Snowflake };
 
-/** Over the globe while the 3D city view is open: its loading note, then the light switch; and the way out, since zooming out stops at the city's edge. */
+/** A button showing the choice, and the choices above it once pressed. */
+function Menu<T extends string>({ label, options, value, onChange, icon: Icon, caption, format, note }: {
+  label: string; options: readonly T[]; value: T; onChange: (value: T) => void; icon: LucideIcon; caption: string; format: (value: T) => string; note?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false), root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const press = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", press, true);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", press, true); document.removeEventListener("keydown", key); };
+  }, [open]);
+  return (
+    <div className="city-menu" ref={root}>
+      <button type="button" className="city-menu-button" aria-label={label + " · " + caption} aria-expanded={open} title={label} onClick={() => setOpen(!open)}><Icon size={15} aria-hidden="true" /><span>{caption}</span></button>
+      {open && <div className="city-menu-list" role="radiogroup" aria-label={label}>
+        {options.map((option) => (
+          <button key={option} type="button" role="radio" aria-checked={value === option} onClick={() => { onChange(option); setOpen(false); }}>{format(option)}{value === option && <Check size={13} aria-hidden="true" />}</button>
+        ))}
+        {note && <p>{note}</p>}
+      </div>}
+    </div>
+  );
+}
+
+/** Over the globe while the 3D city view is open: its loading note, then light, weather and season; and the way out, since zooming out stops at the city's edge. */
 export function CityViewBar({ playing, onLeave }: { playing: boolean; onLeave: () => void }) {
   const viewing = useSyncExternalStore(subscribeCityStatus, isCityViewing);
   const status = useSyncExternalStore(subscribeCityStatus, getCityStatus);
   const light = useSyncExternalStore(subscribeCityStatus, getCityLight);
+  const weather = useSyncExternalStore(subscribeCityStatus, getCityWeather), season = useSyncExternalStore(subscribeCityStatus, getCitySeason);
+  const now = useSyncExternalStore(subscribeCityStatus, getCityNow), launch = viewedKind() === "launch";
   // Out of the way of a show, except to say what it is waiting for.
   if (!viewing || (playing && status !== "loading")) return null;
+  const kind = now.weather ? kindOf(now.weather.code) : null, shown = season === "live" ? now.season : season;
+  const current = kind ? t(KIND_LABELS[kind]) + (now.weather!.temperature === null ? "" : " " + Math.round(now.weather!.temperature) + "°C") : null;
   return (
-    <div className="city-bar" title={status === "ready" ? t("白天与夜晚光照为示意，不代表当地此刻的昼夜") : undefined}>
+    <div className="city-bar" title={status === "ready" ? t("除“实时”外，光照、天气和季节均为示意") : undefined}>
       {status === "loading" ? <p role="status"><LoaderCircle size={14} aria-hidden="true" />{t("正在加载三维建筑…")}</p>
         : status === "failed" ? <p role="alert">{t("三维建筑加载失败，请稍后再试")}</p>
-        : <Segmented label="城市光照" options={CITY_LIGHTS} value={light} onChange={setCityLight} format={(value) => LIGHT_LABELS[value]} />}
-      <button type="button" className="city-leave" onClick={onLeave}><LogOut size={13} aria-hidden="true" />{t(viewedKind() === "launch" ? "离开发射场" : "离开城市")}</button>
+        : <>
+          <Segmented label="城市光照" options={launch ? CITY_LIGHTS.filter((value) => value !== "dusk") : CITY_LIGHTS} value={launch && light === "dusk" ? "day" : light} onChange={setCityLight} format={(value) => LIGHT_LABELS[value]} />
+          {!launch && <>
+            <Menu label={t("城市天气")} options={CITY_WEATHERS} value={weather} onChange={setCityWeather} icon={weather !== "live" ? WEATHER_ICONS[weather] : kind ? KIND_ICONS[kind] : Sun}
+              caption={weather !== "live" ? t(WEATHER_LABELS[weather]) : current ?? t("实时天气")} format={(value) => t(WEATHER_LABELS[value])}
+              note={current ? <>{t("当地：{0}", current)} · <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (CC BY 4.0)</> : weather === "live" ? t("暂时没有这一时刻的天气数据，按晴天显示") : null} />
+            <Menu label={t("季节")} options={CITY_SEASONS} value={season} onChange={setCitySeason} icon={SEASON_ICONS[shown]} caption={t(SEASON_LABELS[shown])}
+              format={(value) => value === "live" ? t("当前季节") + " · " + t(SEASON_LABELS[now.season]) : t(SEASON_LABELS[value])} />
+          </>}
+        </>}
+      <button type="button" className="city-leave" onClick={onLeave} aria-label={t(launch ? "离开发射场" : "离开城市")}><LogOut size={13} aria-hidden="true" /><span>{t(launch ? "离开发射场" : "离开城市")}</span></button>
     </div>
   );
 }

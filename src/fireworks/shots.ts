@@ -51,7 +51,7 @@ export function launchShot(time: number, east: number, altitude: number, tilt: n
   return { id, eye, target };
 }
 
-export interface CityShot { id: number; orbit: CityOrbit; night?: boolean }
+export interface CityShot { id: number; orbit: CityOrbit; light?: "day" | "dusk" | "night" }
 
 export const FIREWORK_CUTS = [0, 3.4, 6.7] as const;
 /** Around a city's stage; `round` varies the angles from show to show. */
@@ -66,18 +66,18 @@ export function fireworkShot(stage: CityStage, time: number, round: number): Cit
 
 export const TOUR_SHOT_SECONDS = 8;
 export const TOUR_SECONDS = TOUR_SHOT_SECONDS * 5;
-/** A city by day, then with its lights on. */
+/** A city by day, at dusk, then with its lights on. */
 export function tourShot(stage: CityStage, time: number): CityShot {
   const id = Math.min(4, Math.floor(time / TOUR_SHOT_SECONDS)), t = time - id * TOUR_SHOT_SECONDS, { view } = stage;
-  const around = (distance: number, turn: number, pitch: number, night: boolean, slide = 0): CityShot => {
+  const around = (distance: number, turn: number, pitch: number, light: "day" | "dusk" | "night", slide = 0): CityShot => {
     const heading = view.heading + turn;
-    return { id, night, orbit: { east: view.east + Math.sin(heading) * slide, north: view.north + Math.cos(heading) * slide, distance, heading, pitch } };
+    return { id, light, orbit: { east: view.east + Math.sin(heading) * slide, north: view.north + Math.cos(heading) * slide, distance, heading, pitch } };
   };
   switch (id) {
-    case 0: return around(2_900 - 45 * t, -0.5 + 0.02 * t, 0.26, false);
-    case 1: return around(1_050, 0.55 + 0.012 * t, 0.24, false, -420 + 60 * t);
-    case 2: return around(2_000 + 30 * t, 1.6 + 0.03 * t, 0.62, false);
-    case 3: return around(2_500 - 40 * t, 0.1 - 0.02 * t, 0.12, true);
-    default: return around(1_250, -0.8 + 0.035 * t, 0.30, true);
+    case 0: return around(2_900 - 45 * t, -0.5 + 0.02 * t, 0.26, "day");
+    case 1: return around(1_050, 0.55 + 0.012 * t, 0.24, "day", -420 + 60 * t);
+    case 2: return around(2_000 + 30 * t, 1.6 + 0.03 * t, 0.62, "dusk");
+    case 3: return around(2_500 - 40 * t, 0.1 - 0.02 * t, 0.12, "dusk");
+    default: return around(1_250, -0.8 + 0.035 * t, 0.30, "night");
   }
 }

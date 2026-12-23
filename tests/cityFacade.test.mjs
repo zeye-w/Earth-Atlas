@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Cartesian3 } from "cesium";
-import { nightAt, shadowReach } from "../src/fireworks/cityContext.ts";
+import { CITY_STAGES } from "../src/fireworks/cityStages.ts";
+import { TOUR_SECONDS, tourShot } from "../src/fireworks/shots.ts";
+import { duskAt, nightAt, shadowReach } from "../src/fireworks/cityContext.ts";
 import { setFarView } from "../src/farView.ts";
 import { layersPaused, onLayersPaused, setCityFocus } from "../src/layerPause.ts";
 
@@ -30,4 +32,12 @@ test("night falls gradually, and shadows point away from the Sun", () => {
   assert.ok(east > 0 && north > 0 && Math.abs(Math.hypot(east, north) - 1) < 0.2);
   assert.equal(shadowReach(new Cartesian3(1, 0, 0)), null);
   assert.ok(Math.hypot(...shadowReach(Cartesian3.normalize(new Cartesian3(1, 0, 0.06), new Cartesian3()))) <= 5.1, "a low Sun does not cover the city in shadow");
+});
+
+test("dusk glows around sunset only, and the city tour goes from day through dusk into night", () => {
+  assert.equal(duskAt(0.5), 0); assert.equal(duskAt(-0.4), 0); assert.equal(duskAt(0.02), 1);
+  assert.ok(duskAt(0.2) > 0 && duskAt(0.2) < 1);
+  const lights = [];
+  for (let time = 0; time < TOUR_SECONDS; time++) { const { light } = tourShot(CITY_STAGES.paris, time); if (lights.at(-1) !== light) lights.push(light); }
+  assert.deepEqual(lights, ["day", "dusk", "night"]);
 });

@@ -15,9 +15,16 @@ test("a city model opens from its button, changes its light and closes again", a
   await group.getByRole("radio", { name: "城市模型" }).click();
   await group.getByRole("button", { name: /纽约/ }).click();
   const bar = page.locator(".city-bar");
-  await expect(bar.getByRole("radio", { name: "白天光照" })).toBeChecked({ timeout: 150_000 });
-  await bar.getByRole("radio", { name: "实时光照" }).click();
-  await expect(bar.getByRole("radio", { name: "实时光照" })).toBeChecked();
+  await expect(bar.getByRole("radio", { name: "白天" })).toBeChecked({ timeout: 150_000 });
+  await bar.getByRole("radio", { name: "实时" }).click();
+  await expect(bar.getByRole("radio", { name: "实时" })).toBeChecked();
+  // Without weather data (all outside addresses are blocked here) "live" is clear, the season still follows the date.
+  await expect(bar.getByRole("button", { name: /城市天气/ })).toContainText("实时天气");
+  for (const [menu, choice] of [["城市天气", "雪天"], ["季节", "秋"], ["城市天气", "雨天"]]) {
+    await bar.getByRole("button", { name: new RegExp("^" + menu) }).click();
+    await bar.getByRole("radio", { name: choice, exact: true }).click();
+    await expect(bar.getByRole("button", { name: new RegExp("^" + menu) })).toContainText(choice);
+  }
   await bar.getByRole("button", { name: /离开城市/ }).click();
   await expect(bar).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -54,7 +61,7 @@ test("fireworks play in the city model at night, and the city stays open afterwa
   // Out of the way while it plays, back when it is over.
   await expect(bar).toHaveCount(0, { timeout: 150_000 });
   await group.getByRole("button", { name: "停止烟花表演" }).click();
-  await expect(bar.getByRole("radio", { name: "夜晚光照" })).toBeChecked();
+  await expect(bar.getByRole("radio", { name: "夜晚" })).toBeChecked();
   await bar.getByRole("button", { name: /离开城市/ }).click();
   await expect(bar).toHaveCount(0);
   expect(errors).toEqual([]);

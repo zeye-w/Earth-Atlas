@@ -1,7 +1,8 @@
 import type { Viewer } from "cesium";
 import { REGIONS } from "../cityViews.ts";
 import { CITY_STAGES, SHOW_CITIES } from "../fireworks/cityStages.ts";
-import { getCityLight, getCityStatus, prepareCity, setCityLight, type CityLight } from "../fireworks/cityContext.ts";
+import { getCityLight, getCitySeason, getCityStatus, getCityWeather, prepareCity, setCityLight, setCitySeason, setCityWeather, type CityLight } from "../fireworks/cityContext.ts";
+import type { CitySeason, CityWeather, Season } from "../fireworks/cityWeather.ts";
 import { updateExperience } from "../fireworks/experience.ts";
 import type { FireworksOverlay } from "../fireworks/FireworksOverlay.ts";
 import { COUNTDOWN_SECONDS } from "../fireworks/launchSequence.ts";
@@ -104,6 +105,8 @@ export class Cinema {
   private onStage = false;
   private playing = false;
   private light: CityLight = "day";
+  private weather: CityWeather = "live";
+  private season: CitySeason = "live";
   private readonly unhook: () => void;
 
   constructor(viewer: Viewer, overlay: FireworksOverlay) {
@@ -120,6 +123,8 @@ export class Cinema {
     this.onStage = this.playing = false;
     this.closing = 0;
     this.light = getCityLight();
+    this.weather = getCityWeather();
+    this.season = getCitySeason();
     this.dissolve = new Dissolve(this.viewer);
     this.viewer.container.append(this.curtain);
     this.curtain.style.opacity = "0";
@@ -208,6 +213,9 @@ export class Cinema {
       const { label, model } = REGIONS[round % REGIONS.length];
       this.caption(label, "城市巡礼");
       setCityLight("day");
+      const [weather, season] = CITY_ROUNDS[round % CITY_ROUNDS.length];
+      setCityWeather(weather);
+      setCitySeason(season);
       this.overlay.viewCity({ id: model.id, latitude: model.lat, longitude: model.lon }, true);
     }
     this.prepare();
@@ -286,7 +294,7 @@ export class Cinema {
     if (shot.id !== this.shot) {
       if (this.shot >= 0 || this.take > 0) this.dissolve?.cut();
       this.shot = shot.id;
-      if (!fireworks) setCityLight(shot.night ? "night" : "day");
+      if (!fireworks) setCityLight(shot.light ?? "day");
     }
     this.overlay.steer(shot.orbit);
   }
@@ -302,6 +310,8 @@ export class Cinema {
     this.overlay.steer(null);
     this.overlay.clearBackdrop();
     setCityLight(this.light);
+    setCityWeather(this.weather);
+    setCitySeason(this.season);
     this.dissolve?.dispose();
     this.dissolve = null;
     this.curtain.getAnimations().forEach((animation) => animation.cancel());
@@ -315,6 +325,9 @@ export class Cinema {
 
   dispose(): void { this.stop(); this.unhook(); }
 }
+
+/** The city tour as it is there now, then through the year. */
+const CITY_ROUNDS: readonly (readonly [CityWeather, "live" | Season])[] = [["live", "live"], ["clear", "autumn"], ["rain", "summer"], ["snow", "winter"], ["fog", "spring"]];
 
 /** Another city than the round's tour, which has just been seen. */
 export const showCity = (round: number) => SHOW_CITIES[(round + 3) % SHOW_CITIES.length];
