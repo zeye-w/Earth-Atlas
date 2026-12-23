@@ -847,6 +847,7 @@ export const ENGLISH: Readonly<Record<string, string>> = {
   "已改为手动选择画质": "Quality is now selected manually",
   "退出全屏": "Exit fullscreen",
   "全屏浏览": "Enter fullscreen",
+  "这里的浏览器不允许网页隐藏地址栏。在 Safari 里点“分享”→“添加到主屏幕”，从图标打开就是全屏": "This browser does not let a page hide the address bar. In Safari, tap Share, then Add to Home Screen, and open it from the icon for full screen",
   "正在跟踪 ": "Tracking ",
   "跟踪中": "Tracking",
   "停止跟踪": "Stop tracking",

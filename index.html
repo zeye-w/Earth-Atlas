@@ -6,6 +6,13 @@
     <meta name="theme-color" content="#05070b" />
     <meta name="description" content="Explore real-time day and night, satellite orbits, weather and surface geology on an interactive 3D Earth." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- From the home screen it opens without the browser's bars: the only full screen there is on an iPhone. -->
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-title" content="TerraScope" />
     <!-- The globe's imagery comes from NASA GIBS: open the connection while the app loads. -->
     <link rel="preconnect" href="https://gibs.earthdata.nasa.gov" crossorigin />
     <title>TerraScope | Digital Earth</title>
