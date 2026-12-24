@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { gunzipSync } from "node:zlib";
 import { REGIONS } from "../src/cityViews.ts";
-import { arrange } from "../src/fireworks/cityFestive.ts";
+import { arrange, dress } from "../src/fireworks/cityFestive.ts";
+import { boxAround, festiveTowers } from "../src/fireworks/festiveTowers.ts";
 import { festivalAt, festivePlaces, sleighAt, wishedSpot } from "../src/fireworks/cityFestival.ts";
 import { lampPlaces } from "../src/fireworks/cityFurniture.ts";
 import { checkPlan } from "../src/fireworks/cityPlan.ts";
@@ -49,4 +50,19 @@ for (const { model: { id, lat, lon } } of REGIONS) test(`decorations of ${id} ha
     assert.ok(model.vertices.every(Number.isFinite) && Math.max(...model.indices) < model.vertices.length / 9);
     assert.ok(rows.every((row) => row.length >= 8 && row.every(Number.isFinite)));
   }
+});
+
+test("loud decorations: pictures on tall walls, presents and hats on plain roofs, within bounds", () => {
+  for (const id of ["shanghai", "new-york", "paris"]) {
+    const plan = checkPlan(JSON.parse(readFileSync(new URL(`../public/data/cities/${id}.json`, import.meta.url)))), towers = festiveTowers(plan, { x: 0, y: 0 });
+    const { screens, presents, hats, figures } = towers;
+    assert.ok(screens.length / 7 > 10 && screens.length / 7 < 900 && presents.length / 6 > 30 && presents.length / 6 <= 70 && hats.length / 5 <= 34 && figures.length / 5 <= 16, id);
+    for (let i = 0; i < screens.length; i += 7) { const [, , , wide, high, low, seed] = screens.subarray(i, i + 7); assert.ok(wide > 12 && high > 24 && low >= 6 && seed >= 0 && seed < 1); }
+    for (const feast of ["christmas", "lunar"]) for (const { model, rows } of dress(feast, towers)) {
+      assert.ok(model.vertices.every(Number.isFinite) && Math.max(...model.indices) < model.vertices.length / 9 && Math.min(...model.indices) === 0);
+      assert.ok(rows.every((row) => row.every(Number.isFinite)));
+    }
+  }
+  const box = boxAround([0, 0, 30, 0, 30, 10, 0, 10]);
+  assert.deepEqual([box.x, box.y, box.long, box.wide, box.fill], [15, 5, 30, 10, 1]);
 });

@@ -7,9 +7,9 @@ import { MEADOW_KEY } from "./cityPlan.ts";
 import type { TerrainChunk, TerrainImage } from "./terrain.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-type Texture = Destroyable & { generateMipmap(): void };
-const Texture = CesiumTexture as new (options: Record<string, unknown>) => Texture;
-const Sampler = CesiumSampler as new (options: Record<string, unknown>) => unknown;
+export type Texture = Destroyable & { generateMipmap(): void };
+export const Texture = CesiumTexture as new (options: Record<string, unknown>) => Texture;
+export const Sampler = CesiumSampler as new (options: Record<string, unknown>) => unknown;
 
 const VS = `
 in vec3 a_position;

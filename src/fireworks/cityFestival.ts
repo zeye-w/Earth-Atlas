@@ -1,6 +1,7 @@
 import { AreaGrid, roadCheck } from "./cityFurniture.ts";
 import { chaletRoof } from "./cityMesh.ts";
 import { roadWidth, unpackLine, type CityPlan } from "./cityPlan.ts";
+import type { FestiveTowers } from "./festiveTowers.ts";
 import { footing, groundAt, type Terrain } from "./terrain.ts";
 
 /**
@@ -36,7 +37,7 @@ export const sleighAt = (time: number, longitude: number): boolean => { const { 
  * above the ground there, sag; the first `across` of them span streets.
  * `stalls`: place and heading of the way they open.
  */
-export interface FestivePlaces { spot: { x: number; y: number; clear: number }; strings: Float32Array; across: number; stalls: Float32Array }
+export interface FestivePlaces { spot: { x: number; y: number; clear: number }; strings: Float32Array; across: number; stalls: Float32Array; towers?: FestiveTowers }
 
 /** Where the great tree should stand, if there is room: the nearest open ground is taken. Others: the middle. */
 const WISHED: Readonly<Record<string, readonly [longitude: number, latitude: number]>> = {
