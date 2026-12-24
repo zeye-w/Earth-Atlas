@@ -4,7 +4,7 @@ import {
 } from "cesium";
 import { currentRenderQuality } from "../performance.ts";
 import { setCityFocus } from "../layerPause.ts";
-import { CITY_START, CityCamera, orbitPose, type CityOrbit } from "./cityCamera.ts";
+import { bestLook, CITY_START, CityCamera, orbitPose, type CityOrbit } from "./cityCamera.ts";
 import { roofLookup } from "./cityPlan.ts";
 import { skipBlending } from "./cityBlending.ts";
 import { MOUNTAINS, terrainUrl } from "./mountains.ts";
@@ -26,6 +26,9 @@ const SHADOW_DISTANCE_M = 5_000;
 
 /** The way to look at the great tree from: with something of the city behind it. */
 const FESTIVE_HEADINGS: Readonly<Record<string, number>> = { zermatt: 4.1, paris: 5.6, washington: 3.0, tokyo: 1.4, london: 0.9 };
+
+/** Nothing in a city is closer to the camera (cityCamera.ts keeps clear of roofs); as far out as the depth buffer can still tell surfaces apart. */
+const CITY_NEAR_M = 8, CITY_FAR_TO_NEAR = 12_500;
 
 interface Site { longitude: number; latitude: number }
 /** `id` names the ground plan in public/data/cities/. */
@@ -139,7 +142,7 @@ export class CityContext {
   private photo: CityLook | null = null;
   private readonly hiddenSkies: SkyBox[] = [];
   private airShown = true;
-  private logDepth: boolean | null = null;
+  private logDepth: { log: boolean; near: number; ratio: number } | null = null;
   private liveNight = 0;
   private arrived = false;
   private viewedId: string | null = null;
@@ -283,17 +286,8 @@ export class CityContext {
     const spot = this.scenery?.festiveSpot, { camera } = this;
     if (!spot || !camera) return null;
     const alpine = Boolean(this.viewedId && MOUNTAINS[this.viewedId]), wished = FESTIVE_HEADINGS[this.viewedId ?? ""] ?? 0.5;
-    let best: CityOrbit | null = null, least = Infinity;
-    for (const [distance, pitch] of alpine ? [[125, 0.04]] : [[140, 0.13], [115, 0.17], [115, 0.32], [130, 0.55]]) for (let i = 0; i < 24; i++) {
-      const orbit: CityOrbit = { east: spot.x, north: spot.y, distance, heading: wished + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * Math.PI / 12, pitch, focus: alpine ? 26 : 20 };
-      const { x, y, z } = camera.poseOf(orbit).position;
-      let hidden = 0;
-      // From the camera to the edge of the market.
-      for (let t = 0; t <= 0.86; t += 0.06) hidden = Math.max(hidden, camera.roofAt(x + (spot.x - x) * t, y + (spot.y - y) * t) + (alpine ? 6 : 12) * (1 - t) - (z + (orbit.focus! * 0.5 - z) * t));
-      if (hidden <= 0) return orbit;
-      if (hidden < least) { least = hidden; best = orbit; }
-    }
-    return best;
+    return bestLook(alpine ? { spot, focus: 26, heading: wished, distances: [125, 110, 145], pitches: [0.04], keep: 2.5 }
+      : { spot, focus: 20, heading: wished, distances: [135, 115, 160], pitches: [0.13, 0.2, 0.3, 0.42, 0.55], keep: 0.25 }, camera);
   }
 
   /** Night for a show; the light chosen before comes back when the city is left. */
@@ -357,8 +351,15 @@ export class CityContext {
     skipBlending(scene, on);
     // Logarithmic depth is written pixel by pixel, which keeps the card from skipping what stands behind
     // something else before it is worked out. A few kilometres do well without it.
-    if (this.logDepth === null && on) { this.logDepth = scene.logarithmicDepthBuffer; scene.logarithmicDepthBuffer = false; }
-    else if (this.logDepth !== null && !on) { scene.logarithmicDepthBuffer = this.logDepth; this.logDepth = null; }
+    // Cesium would then draw near and far apart, split 100 m away, which leaves a dark line across the ground: one range for all.
+    const frustum = this.viewer.camera.frustum as unknown as { near: number };
+    if (this.logDepth === null && on) {
+      this.logDepth = { log: scene.logarithmicDepthBuffer, near: frustum.near, ratio: scene.farToNearRatio };
+      scene.logarithmicDepthBuffer = false; frustum.near = CITY_NEAR_M; scene.farToNearRatio = CITY_FAR_TO_NEAR;
+    } else if (this.logDepth !== null && !on) {
+      scene.logarithmicDepthBuffer = this.logDepth.log; frustum.near = this.logDepth.near; scene.farToNearRatio = this.logDepth.ratio;
+      this.logDepth = null;
+    }
     if (!on) {
       for (const sky of this.hiddenSkies.splice(0)) if (!sky.isDestroyed()) sky.show = true;
     } else if (scene.skyBox?.show) {
