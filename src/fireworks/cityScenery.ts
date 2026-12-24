@@ -418,18 +418,19 @@ export class CityScenery {
   }
 
   /** Decorations for a feast, or none. `wished`: where the great tree should stand; `flying`: the sleigh is out. */
-  setFestival(feast: Festival | null, wished: readonly [number, number], flying: boolean): void {
+  setFestival(feast: Festival | null, wished: readonly [number, number], flying: boolean, place: string): void {
     if (feast && !this.festiveAsked && this.lamps) { this.festiveAsked = true; this.send({ type: "festival", wished }); }
     const { festivePlaces: places, lamps } = this, shown = places && lamps ? feast : null;
     if (this.festive && this.festive.feast !== shown) { this.viewer.scene.primitives.remove(this.festive); this.festive = null; }
     if (shown && !this.festive) {
-      this.festive = this.viewer.scene.primitives.add(new CityFestive(shown, places!, lamps!, this.frame, this.standing)) as CityFestive;
+      this.festive = this.viewer.scene.primitives.add(new CityFestive(shown, places!, lamps!, this.frame, this.standing, place, places!.towers ?? null)) as CityFestive;
       this.behind();
     }
     Cartesian4.fromElements(places?.spot.x ?? 0, places?.spot.y ?? 0, 44, shown ? 0.72 : 0, this.glow);
     Cartesian4.fromElements(places?.spot.x ?? 0, places?.spot.y ?? 0, this.options.terrain ? 520 : 1_300, shown ? (shown === "lunar" ? -1 : 1) * (this.options.terrain ? 0.12 : shown === "lunar" ? 0.28 : 0.42) : 0, this.strung);
     this.ground.uniforms.glow = this.glow;
     if (this.mountains) this.mountains.glow = this.glow;
+    if (this.buildings) this.buildings.sparkle = shown ? 1 : 0;
     if (this.trees) this.trees.strung = this.strung;
     if (!this.festive) return;
     Object.assign(this.festive, { show: this.visible, night: this.ground.uniforms.night, air: this.air, season: this.season, thin: this.options.terrain ? 0.36 : 1, flying });

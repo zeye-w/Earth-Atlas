@@ -30,7 +30,8 @@ export const TINTS = {
   landmarks: Object.values(MATERIALS),
 } as const;
 const PLASTERED = 6;
-const GLASS = 0, MASONRY = TINTS.glass.length, PLAIN = MASONRY + TINTS.masonry.length;
+export const PLAIN = TINTS.glass.length + TINTS.masonry.length;
+const GLASS = 0, MASONRY = TINTS.glass.length;
 /** Tints from here on are not facades. */
 export const FITTINGS = PLAIN + 1 + TINTS.pearl.length;
 /** Tints from here on are the landmarks'. */

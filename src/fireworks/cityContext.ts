@@ -253,7 +253,7 @@ export class CityContext {
         this.useShadows(cast && night < 1);
         this.liveNight = night;
         scenery.setSun(sun, night, cast, dusk, conditions, time);
-        if (!launch) scenery.setFestival(feast, wished, sleigh && night > 0.2);
+        if (!launch) scenery.setFestival(feast, wished, (sleigh || feast === "lunar") && night > 0.2, site.id!);
         const down = this.viewer.camera.directionWC;
         this.photo?.set(true, night, conditions.rain, Math.max(0.25, Math.sqrt(Math.max(0, 1 - Cartesian3.dot(down, up) ** 2))), conditions.snowfall);
         scenery.setFocus(camera.view.east, camera.view.north, camera.view.distance);

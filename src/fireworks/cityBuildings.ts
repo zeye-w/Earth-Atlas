@@ -3,7 +3,7 @@ import { Buffer, BufferUsage, DrawCommand, Pass, RenderState, ShaderProgram, Ver
 import { cityLean } from "../performance.ts";
 import { LEVEL, SHADE_GLSL, type Footing } from "./cityTerrain.ts";
 import { BURST_GLSL, FACADE_GLSL } from "./cityFacade.ts";
-import { FITTINGS, LANDMARK_TINTS, TINTS, VERTEX_BYTES, type MeshChunk } from "./cityMesh.ts";
+import { FITTINGS, LANDMARK_TINTS, PLAIN, TINTS, VERTEX_BYTES, type MeshChunk } from "./cityMesh.ts";
 
 const tintList = [...TINTS.glass, ...TINTS.masonry, TINTS.plain, ...TINTS.pearl, ...TINTS.fittings, ...TINTS.landmarks].map((css) => {
   const { red, green, blue } = Color.fromCssColorString(css);
@@ -51,6 +51,7 @@ uniform vec4 u_air;
 uniform vec4 u_season;
 uniform float u_wet;
 uniform float u_thin;
+uniform float u_sparkle;
 uniform sampler2D u_heights;
 uniform float u_half;
 uniform float u_top;
@@ -73,6 +74,12 @@ void main() {
     : v_tint > ${(FITTINGS - 0.5).toFixed(1)}
     ? cityFitting(v_place, n, far, tint, v_number, step(${(FITTINGS + 1.5).toFixed(1)}, v_tint), u_night, u_march)
     : cityFacade(v_place, n, ray / far, far, tint, v_number, u_night, u_march);
+  // For a feast the landmarks glitter, as the Eiffel Tower does on the hour.
+  if (u_sparkle > 0.0 && (v_tint > ${(LANDMARK_TINTS - 0.5).toFixed(1)} || (v_tint > ${(PLAIN - 0.5).toFixed(1)} && v_tint < ${(PLAIN + 2.5).toFixed(1)} && v_number < 0.5))) {
+    float size = max(1.5, far * 0.0024); vec3 cell = floor((v_place + n * 0.3) / size);
+    float spark = cityHash(cell.xy + cell.z * vec2(17.0, 59.0) + floor(u_sparkle * 3.0 + cityHash(cell.yz + cell.x * 7.0)) * vec2(3.1, 7.7));
+    color += vec3(3.4, 3.1, 2.5) * step(0.965, spark) * u_night * step(length(fract((v_place + n * 0.3) / size).xz - 0.5), 0.42);
+  }
   if (u_burstColor.r + u_burstColor.g + u_burstColor.b > 0.002) {
     color += cityBurst(vec3(v_place.xy, v_place.z + v_ground), normalize(v_facing), u_burst, u_burstColor) * 0.8;
     // Curtain walls mirror it.
@@ -99,6 +106,8 @@ export class CityBuildings {
   /** Spring, autumn, winter and lying snow; and how wet everything is. */
   season = new Cartesian4();
   wet = 0;
+  /** Landmarks glitter. */
+  sparkle = 0;
   /** Mountains around: their shade, and clearer air. */
   footing: Footing = LEVEL;
   /** Roof heights around (cityFacade.ts: HEIGHTS_GLSL), over a square of this half side; and whether shadows are worked out from them. */
@@ -163,7 +172,7 @@ export class CityBuildings {
       boundingVolume: new BoundingSphere(center, chunk.radius), modelMatrix: this.frame, pass: Pass.OPAQUE,
       castShadows: true, receiveShadows: true,
       renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
-      uniformMap: { u_sunLocal: () => this.sunLocal, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_wet: () => this.wet, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1, u_heights: () => this.heights ?? (context as { defaultTexture: unknown }).defaultTexture, u_half: () => this.heights ? this.half : 0, u_top: () => this.top, u_march: () => this.march ? 1 : 0, u_lean: cityLean, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor },
+      uniformMap: { u_sunLocal: () => this.sunLocal, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_wet: () => this.wet, u_sparkle: () => this.sparkle && this.night > 0.2 ? 1 + performance.now() / 1000 % 1000 : 0, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1, u_heights: () => this.heights ?? (context as { defaultTexture: unknown }).defaultTexture, u_half: () => this.heights ? this.half : 0, u_top: () => this.top, u_march: () => this.march ? 1 : 0, u_lean: cityLean, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor },
     });
     this.commands.push(command);
     if (chunk.reach) this.reach.set(command, chunk.reach);

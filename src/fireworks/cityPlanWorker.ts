@@ -1,4 +1,5 @@
 import { festivePlaces, type FestivePlaces } from "./cityFestival.ts";
+import { festiveTowers } from "./festiveTowers.ts";
 import { boatPlaces, lampPlaces } from "./cityFurniture.ts";
 import { buildNet } from "./cityTraffic.ts";
 import type { StreetThings } from "./cityStreets.ts";
@@ -59,8 +60,8 @@ self.onmessage = async (event: MessageEvent<PlanRequest>) => {
       }
     } else if (request.type === "festival") {
       if (!plan || plan.ground) return;
-      const places = festivePlaces(plan, request.wished, terrain);
-      post({ type: "festival", places }, [places.strings.buffer as ArrayBuffer, places.stalls.buffer as ArrayBuffer]);
+      const places = festivePlaces(plan, request.wished, terrain), towers = terrain ? undefined : festiveTowers(plan, places.spot);
+      post({ type: "festival", places: { ...places, towers } }, [places.strings, places.stalls, ...Object.values(towers ?? {})].map(({ buffer }) => buffer as ArrayBuffer));
     } else if (request.type === "sun") {
       if (!terrain) return;
       const shades = terrain.levels.map((level) => shadeImage(terrain!, level, request.sun));
