@@ -1,0 +1,39 @@
+import type { CityPlan } from "./cityPlan.ts";
+
+/**
+ * What the houses of a city are like where the map does not say: the colours
+ * of their walls, their roofs, and how green the ground between them is.
+ * Typical of the place, not of any one house.
+ */
+export interface CityStyle {
+  /** For the shader (cityFacade.ts): 1 for tall Parisian windows, balconies and zinc roofs, 2 for slate and sash windows, 0 for neither. */
+  look: 0 | 1 | 2;
+  /** Wall colours, by index into TINTS.masonry; repeated ones are commoner. */
+  walls: readonly number[];
+  /** Share of the older houses with a steep roof storey, and how high such houses are, metres. */
+  mansards: number; mansardFrom: number; mansardTo: number;
+  /** Chimney stacks instead of plant rooms on low roofs. */
+  chimneys: boolean;
+  /** Lawns and beds: share of houses that have one. */
+  green: number;
+}
+
+const PLAIN: CityStyle = { look: 0, walls: [0, 1, 2, 3, 4, 5], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: false, green: 0.35 };
+/** Indices from 9 on: TINTS.masonry in cityMesh.ts. */
+const STYLES: ReadonlyArray<{ lat: number; lon: number; style: CityStyle }> = [
+  // Cream limestone and grey zinc.
+  { lat: 48.86, lon: 2.3, style: { look: 1, walls: [9, 9, 10, 10, 11, 11, 9, 3, 0], mansards: 0.86, mansardFrom: 11, mansardTo: 34, chimneys: true, green: 0.30 } },
+  // Yellow and red stock brick, Portland stone, white stucco.
+  { lat: 51.51, lon: -0.09, style: { look: 2, walls: [12, 12, 13, 13, 14, 2, 15, 3], mansards: 0.45, mansardFrom: 8, mansardTo: 24, chimneys: true, green: 0.40 } },
+  // Red and brown brick, limestone.
+  { lat: 40.71, lon: -74.01, style: { look: 0, walls: [16, 13, 17, 16, 4, 0, 18, 3], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: false, green: 0.12 } },
+  { lat: 38.89, lon: -77.03, style: { look: 0, walls: [16, 13, 2, 3, 0, 5, 4], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: false, green: 0.55 } },
+  // White and grey tile and paint.
+  { lat: 35.68, lon: 139.77, style: { look: 0, walls: [19, 19, 20, 20, 21, 22, 5, 0], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: false, green: 0.22 } },
+  { lat: 31.24, lon: 121.5, style: { look: 0, walls: [19, 21, 21, 20, 1, 5, 22], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: false, green: 0.85 } },
+  { lat: 39.91, lon: 116.46, style: { look: 0, walls: [20, 21, 1, 22, 20, 13, 5], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: false, green: 0.70 } },
+];
+
+export function styleOf({ latitude, longitude }: Pick<CityPlan, "latitude" | "longitude">): CityStyle {
+  return STYLES.find(({ lat, lon }) => Math.abs(lat - (latitude ?? 99)) < 0.4 && Math.abs(lon - (longitude ?? 999)) < 0.5)?.style ?? PLAIN;
+}

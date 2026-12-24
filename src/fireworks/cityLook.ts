@@ -69,7 +69,7 @@ void main() {
   c = 1.0 - (1.0 - min(c, 1.0)) * (1.0 - min(glare, 1.0));
   c = mix(c, c * c * (3.0 - 2.0 * c), mix(0.34, 0.18, night));
   float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = mix(vec3(grey), c, mix(0.90, 0.98, night));
+  c = mix(vec3(grey), c, mix(1.06, 0.98, night));
   c *= mix(vec3(1.0), mix(vec3(0.97, 0.99, 1.04), vec3(1.012, 1.0, 0.985), smoothstep(0.15, 0.8, grey)), 1.0 - night);
   out_FragColor = vec4(c, 1.0);
 }`;

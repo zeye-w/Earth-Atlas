@@ -5,7 +5,8 @@ import { unpackLine, type CityPlan } from "./cityPlan.ts";
 import { landmarksOf, outpostOf, placed, replaces } from "./landmarks/index.ts";
 import { MATERIALS, type ModelFace, type Surface } from "./landmarks/shape.ts";
 import { footing, groundAt, type Terrain } from "./terrain.ts";
-import { onRoof, roofFittings, type Point3 } from "./cityRoofs.ts";
+import { styleOf, type CityStyle } from "./cityStyle.ts";
+import { drawnIn, onRoof, roofFittings, type Point3 } from "./cityRoofs.ts";
 export type { Point3 };
 
 /** Bytes per vertex: x, y (0.1 m, signed), z (0.1 m), building number (16 bits each); normal and tint (8 bits each). */
@@ -21,7 +22,9 @@ export interface MeshChunk { vertices: ArrayBuffer; indices: Uint32Array; center
 export const TINTS = {
   glass: ["#b4c8d8", "#a3bccb", "#c2ced6", "#9fb4c6"],
   /** The last ones: chalets of larch wood, new to old. */
-  masonry: ["#ead9c0", "#d3a48d", "#f2ebdf", "#ddd5c8", "#dfc4a4", "#f7f3ea", "#c08a5c", "#9c6a45", "#7a5138"],
+  masonry: ["#ead9c0", "#d3a48d", "#f2ebdf", "#ddd5c8", "#dfc4a4", "#f7f3ea", "#c08a5c", "#9c6a45", "#7a5138",
+    // By city (cityStyle.ts): cream limestone; stock brick, red brick, stucco, Portland stone; brownstone and its neighbours; tile and paint.
+    "#efe2c8", "#e6d5b4", "#f4ead6", "#cfbd9c", "#b58c7c", "#f5f2ea", "#d3cdbd", "#a98274", "#c3a693", "#97786c", "#eceae5", "#d6d5d2", "#e6d6c8", "#cdd2d2"],
   plain: "#8f8173",
   pearl: ["#a34b68", "#c4c3c0"],
   /** On the roofs (cityRoofs.ts): metal and concrete, wood, a warning light. */
@@ -30,8 +33,8 @@ export const TINTS = {
   landmarks: Object.values(MATERIALS),
 } as const;
 const PLASTERED = 6;
-export const PLAIN = TINTS.glass.length + TINTS.masonry.length;
 const GLASS = 0, MASONRY = TINTS.glass.length;
+export const PLAIN = MASONRY + TINTS.masonry.length;
 /** Tints from here on are not facades. */
 export const FITTINGS = PLAIN + 1 + TINTS.pearl.length;
 /** Tints from here on are the landmarks'. */
@@ -42,13 +45,16 @@ const FITTING_TINT = { metal: FITTINGS, wood: FITTINGS + 1, beacon: FITTINGS + 2
 
 const scatter = (n: number) => (Math.imul(n ^ (n >>> 7), 2654435761) >>> 16) & 0xffff;
 
+const TALL_M = 48;
 /** Index into TINTS (in the order glass, masonry, plain). `kind` as in build-ground.py: 1 homes, 2 offices and shops, 3 towers and monuments, 4 public and religious. */
-export function tintOf(kind: number, height: number, number: number): number {
+export function tintOf(kind: number, height: number, number: number, walls: readonly number[] = [0, 1, 2, 3, 4, 5]): number {
   const random = scatter(number + 1);
   if (kind === 3) return PLAIN;
   if (kind !== 1 && kind !== 4 && (height >= 60 || (kind === 2 && height >= 25))) return GLASS + random % TINTS.glass.length;
   if (kind === 4) return MASONRY + [0, 2, 3, 5][random % 4];
-  return MASONRY + random % PLASTERED;
+  // Tall blocks are of a later time: render, concrete and pale stone.
+  if (height >= TALL_M) return MASONRY + [2, 3, 0, 5][random % 4];
+  return MASONRY + walls[random % walls.length];
 }
 
 class ChunkBuilder {
@@ -155,6 +161,25 @@ function shapedRoof(roof: number, ring: readonly number[], eaves: number, top: n
 /** Wood for most houses in a mountain village, old and new, plaster for the others. */
 const chaletTint = (number: number, gabled: boolean): number => { const random = scatter(number + 7) % 100; return MASONRY + (random < (gabled ? 68 : 34) ? PLASTERED + random % 3 : [0, 2, 3, 5][random % 4]); };
 
+const STOREY_M = 3.2, STEEP_M = 3.7;
+/** A steep storey under a flat top, set back all round; null for houses without one. The eaves lie on a whole storey, so that the shader knows where its dormers go. */
+export function mansardRoof(style: CityStyle, rings: readonly (readonly number[])[], height: number, index: number): { eaves: number; top: number; faces: Point3[][]; lids: number[][] } | null {
+  if (height < style.mansardFrom || height > style.mansardTo || (scatter(index + 29) % 1000) / 1000 >= style.mansards || Math.abs(signedArea(rings[0])) < 45) return null;
+  const eaves = Math.max(1, Math.round((height - STEEP_M) / STOREY_M)) * STOREY_M, top = eaves + STEEP_M, lids: number[][] = [], faces: Point3[][] = [];
+  for (const ring of rings) {
+    const line = drawnIn(ring, rings, 1.75);
+    if (!line) return null;
+    lids.push(line);
+    for (let i = 0; i < ring.length; i += 2) {
+      const j = (i + 2) % ring.length;
+      faces.push([[ring[i], ring[i + 1], eaves], [ring[j], ring[j + 1], eaves], [line[j], line[j + 1], top], [line[i], line[i + 1], top]]);
+    }
+  }
+  // Drawn in too far, an outline would turn over.
+  if (signedArea(lids[0]) < 0.35 * signedArea(rings[0])) return null;
+  return { eaves, top, faces, lids };
+}
+
 const EAVES_M = 1.1;
 /** A gabled roof with wide eaves over a small house, whatever its corners; null where the house is large or far from a rectangle. `top`: its ridge. */
 export function chaletRoof(outer: readonly number[], top: number): { eaves: number; faces: Point3[][] } | null {
@@ -190,8 +215,8 @@ export function chaletRoof(outer: readonly number[], top: number): { eaves: numb
  * skyscraper mapped in stages) looks like the part below it.
  */
 export function looksOf(plan: CityPlan): Array<{ number: number; tint: number }> {
-  const CELL_M = 60, cells = new Map<string, number[]>();
-  const looks = plan.buildings.map(([top, , kind], number) => ({ number, tint: tintOf(kind, top * plan.unit, number) }));
+  const CELL_M = 60, cells = new Map<string, number[]>(), { walls } = styleOf(plan);
+  const looks = plan.buildings.map(([top, , kind], number) => ({ number, tint: tintOf(kind, top * plan.unit, number, walls) }));
   const places = plan.buildings.map((building) => {
     const outer = unpackLine(building[5][0], plan.unit);
     let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
@@ -214,6 +239,11 @@ export function looksOf(plan: CityPlan): Array<{ number: number; tint: number }>
       if (below < 0 || top > plan.buildings[below][0]) below = j;
     }
     if (below >= 0) looks[i] = looks[below];
+  }
+  // A tower that stands on a low block is as tall as its last stage: no old brick for it.
+  for (const i of raised) {
+    const look = looks[i], tall = plan.buildings[i][0] * plan.unit;
+    if (tall >= TALL_M && look.tint >= MASONRY && look.tint < PLAIN) look.tint = tintOf(1, tall, look.number);
   }
   return looks;
 }
@@ -259,10 +289,10 @@ export const landmarkFaces = (plan: CityPlan): ModelFace[] => landmarksOf(plan).
 /** All buildings within `reach` metres as meshes ready for the graphics card; `details` adds what stands on their roofs. */
 export function buildMesh(plan: CityPlan, reach: number, details = false, terrain: Terrain | null = null): MeshChunk[] {
   const chunks = new Map<string, ChunkBuilder>(), fittings = new Map<string, ChunkBuilder>();
-  const looks = looksOf(plan), carrying = details ? stoodOn(plan) : new Set<number>();
+  const looks = looksOf(plan), carrying = details || styleOf(plan).mansards ? stoodOn(plan) : new Set<number>();
   const { longitude = 0, latitude = 0 } = plan as CityPlan & { longitude?: number; latitude?: number };
   const tanks = Math.hypot(longitude + 74, latitude - 40.75) < 0.5;
-  const gone = landmarkBlocks(plan), outpost = outpostOf(plan, reach);
+  const style = styleOf(plan), gone = landmarkBlocks(plan), outpost = outpostOf(plan, reach);
   plan.buildings.forEach(([topUnits, baseUnits, kind, roof, riseUnits, packed], index) => {
     if (kind === 5 || gone.has(index)) return;
     const { number } = looks[index];
@@ -301,6 +331,8 @@ export function buildMesh(plan: CityPlan, reach: number, details = false, terrai
       shaped = shapedRoof(roof, outer, eaves, top);
       if (!shaped) eaves = top;
     }
+    const mansard = !shaped && !terrain && base < 1 && kind < 2 && !carrying.has(index) ? mansardRoof(style, rings, top, index) : null;
+    if (mansard) eaves = mansard.eaves;
     if (eaves - base > 0.05) {
       for (const ring of rings) {
         for (let i = 0; i < ring.length; i += 2) {
@@ -310,8 +342,12 @@ export function buildMesh(plan: CityPlan, reach: number, details = false, terrai
       }
     }
     if (shaped) { for (const face of shaped) chunk.face(face, number, tint); return; }
-    const flat = rings.flat(), holes: number[] = [];
-    for (let i = 1, start = outer.length / 2; i < rings.length; start += rings[i].length / 2, i++) holes.push(start);
+    if (mansard) {
+      for (const face of mansard.faces) chunk.face(face, number, tint);
+      top = mansard.top;
+    }
+    const lids = mansard?.lids ?? rings, flat = lids.flat(), holes: number[] = [];
+    for (let i = 1, start = lids[0].length / 2; i < lids.length; start += lids[i].length / 2, i++) holes.push(start);
     const triangles = earcut(flat, holes), points: Point3[] = [];
     for (let i = 0; i < flat.length; i += 2) points.push([flat[i], flat[i + 1], top]);
     const first = chunk.vertices(points, 0, 0, 1, number, tint);
@@ -322,7 +358,7 @@ export function buildMesh(plan: CityPlan, reach: number, details = false, terrai
     }
     if (!details || terrain || kind === 3 || carrying.has(index) || Math.hypot(x, y) > FITTINGS_REACH_M) return;
     const area = Math.abs(signedArea(outer)) - rings.slice(1).reduce((sum, ring) => sum + Math.abs(signedArea(ring)), 0);
-    const faces = roofFittings({ rings, top, base, area, glass: tint < MASONRY, masonry: tint >= MASONRY && tint < PLAIN, seed: index, tanks });
+    const faces = roofFittings({ rings: lids, top, chimneys: style.chimneys && top < 32, base, area, glass: tint < MASONRY, masonry: tint >= MASONRY && tint < PLAIN, seed: index, tanks });
     if (!faces.length) return;
     const square = Math.floor(x / FITTINGS_CHUNK_M) + "," + Math.floor(y / FITTINGS_CHUNK_M);
     let builder = fittings.get(square);

@@ -61,6 +61,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     linear-gradient(180deg, rgba(0,0,0,.45) 0%, transparent 20%, transparent 80%, rgba(0,0,0,.40) 100%),
     radial-gradient(ellipse 90% 86% at 50% 48%, transparent 55%, rgba(0,0,0,.55) 100%);
 }
+/* A city by day has a sky of its own. */
+.globe-panel:has(.city-bar):after { opacity:.38; }
 .globe-panel > :not(.globe-mount) { z-index:2; }
 
 .globe-top-left { position:absolute; top:94px; left:50%; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:6px; width:max-content; max-width:calc(100% - 760px); text-align:center; pointer-events:none; }

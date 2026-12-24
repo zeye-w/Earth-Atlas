@@ -52,6 +52,7 @@ uniform vec4 u_season;
 uniform float u_wet;
 uniform float u_thin;
 uniform float u_sparkle;
+uniform float u_style;
 uniform sampler2D u_heights;
 uniform float u_half;
 uniform float u_top;
@@ -108,6 +109,8 @@ export class CityBuildings {
   wet = 0;
   /** Landmarks glitter. */
   sparkle = 0;
+  /** How the older houses look (cityStyle.ts). */
+  style = 0;
   /** Mountains around: their shade, and clearer air. */
   footing: Footing = LEVEL;
   /** Roof heights around (cityFacade.ts: HEIGHTS_GLSL), over a square of this half side; and whether shadows are worked out from them. */
@@ -172,7 +175,7 @@ export class CityBuildings {
       boundingVolume: new BoundingSphere(center, chunk.radius), modelMatrix: this.frame, pass: Pass.OPAQUE,
       castShadows: true, receiveShadows: true,
       renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
-      uniformMap: { u_sunLocal: () => this.sunLocal, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_wet: () => this.wet, u_sparkle: () => this.sparkle && this.night > 0.2 ? 1 + performance.now() / 1000 % 1000 : 0, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1, u_heights: () => this.heights ?? (context as { defaultTexture: unknown }).defaultTexture, u_half: () => this.heights ? this.half : 0, u_top: () => this.top, u_march: () => this.march ? 1 : 0, u_lean: cityLean, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor },
+      uniformMap: { u_sunLocal: () => this.sunLocal, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_wet: () => this.wet, u_sparkle: () => this.sparkle && this.night > 0.2 ? 1 + performance.now() / 1000 % 1000 : 0, u_style: () => this.style, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1, u_heights: () => this.heights ?? (context as { defaultTexture: unknown }).defaultTexture, u_half: () => this.heights ? this.half : 0, u_top: () => this.top, u_march: () => this.march ? 1 : 0, u_lean: cityLean, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor },
     });
     this.commands.push(command);
     if (chunk.reach) this.reach.set(command, chunk.reach);

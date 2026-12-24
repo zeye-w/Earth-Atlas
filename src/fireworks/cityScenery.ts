@@ -113,7 +113,7 @@ export class CityScenery {
     this.options = options;
     this.ground = new Material({ translucent: false, fabric: {
       type: "TerraScopeCityGround",
-      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, outpost: new Cartesian3(0, 0, 0.001), fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, wild: 0, night: 0, cityAir: new Cartesian4(), season: new Cartesian4(), wet: 0, sun: new Cartesian3(0, 0, 1), heights: Material.DefaultImageId, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3(), glow: new Cartesian4() },
+      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, outpost: new Cartesian3(0, 0, 0.001), fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, wild: 0, night: 0, cityAir: new Cartesian4(), season: new Cartesian4(), wet: 0, sun: new Cartesian3(0, 0, 1), heights: Material.DefaultImageId, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3(), glow: new Cartesian4(), leafy: 0 },
       source: `${hazeGlsl("cityAir")}${BURST_GLSL}
       float groundHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float groundNoise(vec2 p) {
@@ -136,12 +136,33 @@ export class CityScenery {
         float close = fineDrawn * (1.0 - smoothstep(0.90, 0.98, max(abs(near.x), abs(near.y))));
         vec2 fineUv = near * 0.5 + 0.5;
         vec3 color = mix(base.rgb, mix(texture(plan, uv).rgb, texture(fine, fineUv).rgb, close), inside);
+        float bare_ground = leafy * inside * (1.0 - smoothstep(0.012, 0.045, distance(color, base.rgb)));
         vec3 lit = mix(texture(light, uv).rgb, texture(fineLight, fineUv).rgb, close) * inside;
         // Beyond the plan the city goes on, too far off to make out: roofs, streets and gardens as one mottled tone.
-        float country = groundNoise(metres / 95.0) * 0.5 + groundNoise(metres / 31.0) * 0.3 + groundNoise(metres / 420.0) * 0.2;
-        color = mix(mix(vec3(0.33, 0.36, 0.30), vec3(0.60, 0.59, 0.57), smoothstep(0.35, 0.62, country)), color, max(inside, wild));
+        float outside = 1.0 - max(inside, wild);
+        if (outside > 0.0) {
+          // Quarters, each turned its own way: streets, and roofs with a lit and a shaded side between them. From farther off, their mean.
+          float quarter = groundNoise(metres / 900.0), turn = floor(quarter * 7.0) * 0.45, span = far * 0.0012 / max(0.06, abs(dot(normalize(materialInput.positionToEyeEC), materialInput.normalEC)));
+          vec2 g = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * metres, block = g / vec2(118.0, 84.0), lot = g / vec2(23.6, 21.0);
+          float h = groundHash(floor(lot)), park = 0.75 * smoothstep(0.62, 0.84, 0.7 * groundNoise(metres / 410.0) + 0.3 * groundNoise(metres / 90.0) + 0.10 * (groundHash(floor(block)) - 0.5));
+          vec2 b = abs(fract(block) - 0.5) * vec2(118.0, 84.0), l = fract(lot) * vec2(23.6, 21.0);
+          float street = smoothstep(0.0, 1.5, max(b.x - 52.0, b.y - 35.0)), yard = step(0.80, groundHash(floor(lot) + 9.0));
+          vec3 roofs = mix(vec3(0.44, 0.43, 0.42), mix(vec3(0.70, 0.67, 0.62), vec3(0.58, 0.43, 0.36), step(0.72, groundHash(floor(lot) + 3.0))), h);
+          roofs *= 1.0 - 0.45 * max(step(l.x, 2.0 + 5.0 * h), step(l.y, 2.0 + 4.0 * h));
+          vec3 leafy = vec3(0.30, 0.345, 0.235) * (0.8 + 0.4 * groundNoise(metres / 17.0));
+          roofs = mix(mix(roofs, leafy, yard), vec3(0.36, 0.37, 0.38), street);
+          vec3 even = vec3(0.415, 0.415, 0.400) * (0.82 + 0.36 * groundNoise(metres / 210.0));
+          vec3 town = mix(mix(roofs, even, 0.85 * smoothstep(8.0, 60.0, span)), leafy, park);
+          color = mix(color, town, outside);
+        }
         // Open country, dusty under a high sun, is paler than its map colour.
         color = mix(color, mix(vec3(dot(color, vec3(0.3, 0.6, 0.1))), color, 0.62) * 0.92, wild * step(0.02, max(color.r, color.g) - color.b));
+        // Lawns and shrubs in the open spaces between the houses, as many as are usual there; paving and car parks for the rest.
+        if (bare_ground > 0.0) {
+          float bed = groundNoise(metres / 26.0) * 0.62 + groundNoise(metres / 8.0) * 0.38, garden = smoothstep(0.0, 0.035, bed - mix(0.74, 0.40, leafy));
+          color = mix(color, mix(vec3(0.405, 0.445, 0.320), vec3(0.350, 0.400, 0.275), groundNoise(metres / 5.3) * 0.6 + groundNoise(metres / 1.9) * 0.4), garden * step(0.001, bare_ground) * smoothstep(0.0, 0.3, bare_ground / max(leafy, 0.01)));
+          color = mix(color, vec3(0.47, 0.475, 0.48), 0.65 * (1.0 - garden) * smoothstep(0.50, 0.58, groundNoise(metres / 47.0 + 7.0)));
+        }
         // Wear and stains at every size, so that no area is flat paint.
         float close_by = 1.0 - smoothstep(150.0, 900.0, far);
         float wear = 0.5 * groundNoise(metres / 14.0) + 0.3 * groundNoise(metres / 3.7) + 0.2 * mix(0.5, groundNoise(metres / 0.6), close_by);
@@ -198,7 +219,7 @@ export class CityScenery {
           shine = seen * puddle * (0.14 + 0.80 * glance);
         }
         // Shade is lit by the blue sky alone.
-        vec3 day = color * mix(mix(vec3(1.05, 1.03, 0.99), vec3(1.10, 0.80, 0.62), cityAir.x), mix(vec3(0.43, 0.48, 0.57), vec3(0.42, 0.38, 0.50), cityAir.x), min(1.0, lit.r) * (1.0 - 0.75 * water) * (1.0 - 0.85 * max(cityAir.y, cityAir.z))) * (1.0 - 0.45 * lit.g);
+        vec3 day = color * mix(mix(vec3(1.14, 1.12, 1.07), vec3(1.10, 0.80, 0.62), cityAir.x), mix(vec3(0.42, 0.48, 0.59), vec3(0.42, 0.38, 0.50), cityAir.x), min(1.0, lit.r) * (1.0 - 0.75 * water) * (1.0 - 0.85 * max(cityAir.y, cityAir.z))) * (1.0 - 0.45 * lit.g);
         vec3 dark = color * mix(vec3(0.10, 0.115, 0.16) * (1.0 - 0.4 * lit.g), vec3(1.0), water) + color * vec3(1.55, 0.98, 0.50) * lit.b * (0.8 + 0.4 * wear) * (1.0 + 1.3 * puddle);
         // A great Christmas tree, or the lanterns in its place.
         if (glow.w > 0.0) { vec2 off = metres - glow.xy; dark += color * vec3(1.40, 0.92, 0.52) * glow.w * exp(-dot(off, off) / (glow.z * glow.z)); }
@@ -232,11 +253,11 @@ export class CityScenery {
         float angle = -0.35 + 1.9208 * materialInput.st.y, up = sin(max(angle, 0.0));
         float turn = materialInput.st.x * 6.2831853;
         cityToward = cos(turn - atan(sun.y, sun.x));
-        vec3 high = mix(mix(vec3(0.27, 0.49, 0.76), vec3(0.012, 0.018, 0.045), night), vec3(0.15, 0.19, 0.38), cityAir.x);
-        vec3 color = mix(cityHaze(night), high, pow(smoothstep(0.0, 0.75, up), 0.6));
+        vec3 high = mix(mix(vec3(0.20, 0.44, 0.79), vec3(0.012, 0.018, 0.045), night), vec3(0.15, 0.19, 0.38), cityAir.x);
+        vec3 color = mix(cityHaze(night), high, pow(smoothstep(0.0, 0.62, up), 0.55));
         vec2 p = vec2(cos(turn), sin(turn)) * cos(angle) / (up + 0.12);
         float cloud = 0.5 * skyNoise(p * 1.7 + 3.0) + 0.27 * skyNoise(p * 3.9) + 0.15 * skyNoise(p * 8.3) + 0.08 * skyNoise(p * 17.0);
-        color = mix(color, mix(vec3(0.96, 0.97, 0.98), vec3(0.05, 0.055, 0.08), night), smoothstep(0.52, 0.78, cloud) * smoothstep(0.02, 0.20, up) * 0.75 * (1.0 - cityAir.x));
+        color = mix(color, mix(vec3(0.96, 0.97, 0.98), vec3(0.05, 0.055, 0.08), night), smoothstep(0.52, 0.74, cloud) * smoothstep(0.015, 0.14, up) * 0.86 * (1.0 - cityAir.x));
         // Clouds catch the low Sun from below.
         color = mix(color, mix(vec3(0.44, 0.33, 0.46), vec3(1.0, 0.52, 0.34), smoothstep(-0.5, 0.9, cityToward) * (1.0 - 0.6 * up)), cityAir.x * smoothstep(0.46, 0.74, cloud) * smoothstep(0.01, 0.14, up) * 0.8);
         // The air is bright around the Sun.
@@ -288,6 +309,8 @@ export class CityScenery {
       else if (reply.type === "buildings") {
         this.buildings = this.viewer.scene.primitives.add(new CityBuildings(reply.chunks, this.frame)) as CityBuildings;
         this.buildings.show = this.visible;
+        this.buildings.style = reply.look;
+        this.ground.uniforms.leafy = reply.green;
         this.behind();
       } else if (reply.type === "streets") {
         this.streets = this.viewer.scene.primitives.add(new CityStreets(reply.things, this.options.cars, this.frame, this.standing)) as CityStreets;
