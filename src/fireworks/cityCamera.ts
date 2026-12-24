@@ -18,7 +18,9 @@ const FOLLOW_PER_S = 9;
 export function limitOrbit(orbit: CityOrbit, reach: number, lowest = MIN_PITCH): CityOrbit {
   const scale = Math.min(1, reach / Math.max(1, Math.hypot(orbit.east, orbit.north)));
   return {
-    east: orbit.east * scale, north: orbit.north * scale, heading: orbit.heading,
+    // What else belongs to the view (the height looked at) goes along.
+    ...orbit,
+    east: orbit.east * scale, north: orbit.north * scale,
     distance: Math.min(MAX_DISTANCE_M, Math.max(MIN_DISTANCE_M, orbit.distance)),
     pitch: Math.min(MAX_PITCH, Math.max(lowest, orbit.pitch)),
   };
@@ -70,6 +72,35 @@ export function orbitPose(orbit: CityOrbit, ground = 0): { position: Cartesian3;
 /** Turns by a drag in pixels: what stands in front follows the pointer, as if the city were taken hold of. */
 export function turnOrbit(orbit: CityOrbit, dx: number, dy: number): CityOrbit {
   return { ...orbit, heading: orbit.heading + dx * 0.0045, pitch: orbit.pitch + dy * 0.0035 };
+}
+
+/** What a look at something tall on the ground may choose from, and where the best picture would be taken. */
+export interface LookChoice { spot: { x: number; y: number }; focus: number; heading: number; distances: readonly number[]; pitches: readonly number[]; /** How much turning away from `heading` counts, per radian. */ keep: number }
+
+/**
+ * The best place to look at a great tree from: all of it in sight, then the
+ * market around it, then no wall across the sides of the picture; and close to
+ * the wished heading, low and at the usual distance. `camera` answers for the
+ * ground: the camera's place, how much it would be lifted, and roof heights.
+ */
+export function bestLook({ spot, focus, heading, distances, pitches, keep }: LookChoice, camera: { poseOf(orbit: CityOrbit): { position: { x: number; y: number; z: number } }; missing(orbit: CityOrbit): number; roofAt(east: number, north: number): number }): CityOrbit {
+  const floor = camera.roofAt(spot.x, spot.y), TURNS = 48;
+  /** To the right of the tree, height above the ground, what it counts. */
+  const points = [[0, 3, 2], [0, 14, 2], [0, 27, 2], [-6, 5, 1], [6, 5, 1], [-16, 3, 0.8], [16, 3, 0.8], [-38, 8, 0.45], [38, 8, 0.45], [-64, 14, 0.35], [64, 14, 0.35]] as const;
+  let best: CityOrbit | null = null, least = Infinity;
+  for (const distance of distances) for (const pitch of pitches) for (let i = 0; i < TURNS; i++) {
+    const turn = (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 2 * Math.PI / TURNS;
+    const orbit: CityOrbit = { east: spot.x, north: spot.y, distance, heading: heading + turn, pitch, focus };
+    const lift = camera.missing(orbit), { x, y, z: low } = camera.poseOf(orbit).position, z = low + lift, right = [Math.cos(orbit.heading), -Math.sin(orbit.heading)];
+    let cost = Math.abs(turn) * keep + (pitch - pitches[0]) * 1.4 + Math.abs(distance - distances[0]) / 160 + lift * 0.03;
+    for (const [aside, height, weight] of points) {
+      if (cost >= least) break;
+      const tx = spot.x + right[0] * aside, ty = spot.y + right[1] * aside, tz = floor + height;
+      for (let t = 0.02; t < 0.93; t += 0.05) if (camera.roofAt(x + (tx - x) * t, y + (ty - y) * t) > z + (tz - z) * t + 0.5) { cost += weight; break; }
+    }
+    if (cost < least) { least = cost; best = orbit; }
+  }
+  return best!;
 }
 
 type Pointer = { x: number; y: number };
@@ -153,7 +184,7 @@ export class CityCamera {
   poseOf(orbit: CityOrbit): ReturnType<typeof orbitPose> { return orbitPose(orbit, this.ground?.gentle(orbit.east, orbit.north)); }
 
   /** Metres the camera is too low there to clear roofs and slopes. */
-  private missing(orbit: CityOrbit): number {
+  missing(orbit: CityOrbit): number {
     const { x, y, z } = this.poseOf(orbit).position;
     return Math.max(0, (this.roofs?.(x, y) ?? 0) + (this.ground?.gentle(x, y) ?? 0) + ROOF_CLEARANCE_M - z);
   }

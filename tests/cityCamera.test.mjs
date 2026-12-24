@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Cartesian3 } from "cesium";
-import { CITY_START, followOrbit, liftOrbit, limitOrbit, orbitPose, orbitSettled, panOrbit, turnOrbit } from "../src/fireworks/cityCamera.ts";
+import { bestLook, CITY_START, followOrbit, liftOrbit, limitOrbit, orbitPose, orbitSettled, panOrbit, turnOrbit } from "../src/fireworks/cityCamera.ts";
 import { checkPlan, roadWidth, roofLookup, unpackLine } from "../src/fireworks/cityPlan.ts";
 
 const near = (a, b, epsilon = 1e-6) => assert.ok(Math.abs(a - b) < epsilon, `${a} ~ ${b}`);
@@ -66,4 +66,28 @@ test("what stands in front follows a turning drag", () => {
   assert.ok(onScreen(turnOrbit(start, 60, 0), ...near)[0] > before[0], "right");
   assert.ok(onScreen(turnOrbit(start, -60, 0), ...near)[0] < before[0], "left");
   assert.ok(onScreen(turnOrbit(start, 0, 60), ...near)[1] < before[1], "down");
+});
+
+test("a look at something low stays aimed at it", () => {
+  const tree = { ...CITY_START, distance: 140, pitch: 0.13, focus: 20 };
+  assert.equal(limitOrbit(tree, 2400).focus, 20);
+  assert.ok(!("focus" in limitOrbit(CITY_START, 2400)));
+  let now = CITY_START;
+  for (let i = 0; i < 400 && !orbitSettled(now, tree); i++) now = followOrbit(now, limitOrbit(tree, 2400), 1 / 60);
+  const { position, direction } = orbitPose(now);
+  // The middle of the picture, at the tree's distance.
+  assert.ok(Math.abs(position.z + direction.z * now.distance - 20) < 1);
+});
+
+test("the look at the great tree goes round what stands in the way", () => {
+  // A tower south of the tree; heading 0 looks north, over it.
+  const roofAt = (x, y) => Math.abs(x) < 30 && y < -40 && y > -90 ? 120 : 0;
+  const camera = { poseOf: (orbit) => orbitPose(orbit), roofAt, missing: (orbit) => { const { x, y, z } = orbitPose(orbit).position; return Math.max(0, roofAt(x, y) + 35 - z); } };
+  const wish = { spot: { x: 0, y: 0 }, focus: 20, heading: 0, distances: [135, 115], pitches: [0.13, 0.3], keep: 0.25 };
+  const look = bestLook(wish, camera), { x, y, z } = orbitPose(look).position;
+  for (let t = 0; t < 1; t += 0.02) assert.ok(roofAt(x * (1 - t), y * (1 - t)) < z + (14 - z) * t);
+  assert.ok(Math.abs(look.heading) > 0.3);
+  // On open ground: just as wished.
+  const open = bestLook(wish, { ...camera, roofAt: () => 0, missing: () => 0 });
+  assert.deepEqual([open.heading, open.distance, open.pitch, open.focus], [0, 135, 0.13, 20]);
 });
