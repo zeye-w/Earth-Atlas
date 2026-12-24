@@ -425,7 +425,8 @@ void main() {
     float apart = 1.0 - smoothstep(0.25, 0.8, wide / pitch);
     vec3 shown = picture(scheme, (floor(m / pitch) + 0.5) * pitch, v_sizes, v_seed) * smoothstep(0.05, 0.6, u_night + 0.12);
     float bright = max(shown.r, max(shown.g, shown.b));
-    if (bright < 0.05 || (apart > 0.02 && length(q) > mix(0.75, 0.40, apart))) discard;
+    // Switched off by day: what is left of the picture would show as black specks.
+    if (u_night < 0.1 || bright < 0.05 || (apart > 0.02 && length(q) > mix(0.75, 0.40, apart))) discard;
     color = shown * (0.92 + 0.35 * apart);
     glow = lamps;
   } else if (part == ${RIBBON}) {
