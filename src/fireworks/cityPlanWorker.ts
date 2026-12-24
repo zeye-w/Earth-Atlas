@@ -1,3 +1,4 @@
+import { festivePlaces, type FestivePlaces } from "./cityFestival.ts";
 import { boatPlaces, lampPlaces } from "./cityFurniture.ts";
 import { buildNet } from "./cityTraffic.ts";
 import type { StreetThings } from "./cityStreets.ts";
@@ -9,9 +10,9 @@ import { checkPlan, drawHeights, drawLight, drawPlan, emptyPlan, plantTrees, roo
 
 /** Loads a city's plan, builds its buildings, then draws its ground, its light again whenever the Sun has moved, and a finer piece of both around the point looked at. */
 export type PlanRequest = { type: "plan"; url: string | null; terrain?: string; size: number; trees: number; reach: number; lamps: number } | { type: "light"; shadow: readonly [number, number] | null }
-  | { type: "detail"; window: PlanWindow; size: number; shadow: readonly [number, number] | null } | { type: "sun"; sun: readonly [number, number, number] };
+  | { type: "detail"; window: PlanWindow; size: number; shadow: readonly [number, number] | null } | { type: "festival"; wished: readonly [number, number] } | { type: "sun"; sun: readonly [number, number, number] };
 export type PlanReply = { type: "buildings"; chunks: MeshChunk[] } | { type: "plan"; half: number; base: string | null; ground: ImageBitmap; heights: ImageBitmap; outpost: [number, number, number] | null; trees: Tree[]; roofs: Uint8Array } | { type: "light"; light: ImageBitmap }
-  | { type: "detail"; window: PlanWindow; ground: ImageBitmap; light: ImageBitmap } | { type: "streets"; things: StreetThings } | { type: "terrain"; terrain: Terrain; chunks: TerrainChunk[]; relief: TerrainImage[]; cover: TerrainImage[] } | { type: "shade"; shades: TerrainImage[] } | { type: "error"; message: string };
+  | { type: "detail"; window: PlanWindow; ground: ImageBitmap; light: ImageBitmap } | { type: "streets"; things: StreetThings } | { type: "terrain"; terrain: Terrain; chunks: TerrainChunk[]; relief: TerrainImage[]; cover: TerrainImage[] } | { type: "festival"; places: FestivePlaces } | { type: "shade"; shades: TerrainImage[] } | { type: "error"; message: string };
 
 const post = (reply: PlanReply, transfer: Transferable[] = []) => (self as unknown as { postMessage(message: PlanReply, transfer: Transferable[]): void }).postMessage(reply, transfer);
 /** How far from the centre cars drive and street lamps stand. */
@@ -56,6 +57,10 @@ self.onmessage = async (event: MessageEvent<PlanRequest>) => {
         const things = { net: buildNet(plan, STREETS_REACH_M), lamps: lampPlaces(plan, request.lamps, LAMPS_REACH_M), boats: boatPlaces(plan, 40, request.reach) };
         post({ type: "streets", things }, [things.lamps.buffer as ArrayBuffer, things.boats.buffer as ArrayBuffer]);
       }
+    } else if (request.type === "festival") {
+      if (!plan || plan.ground) return;
+      const places = festivePlaces(plan, request.wished, terrain);
+      post({ type: "festival", places }, [places.strings.buffer as ArrayBuffer, places.stalls.buffer as ArrayBuffer]);
     } else if (request.type === "sun") {
       if (!terrain) return;
       const shades = terrain.levels.map((level) => shadeImage(terrain!, level, request.sun));

@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { gunzipSync } from "node:zlib";
+import { REGIONS } from "../src/cityViews.ts";
+import { arrange } from "../src/fireworks/cityFestive.ts";
+import { festivalAt, festivePlaces, sleighAt, wishedSpot } from "../src/fireworks/cityFestival.ts";
+import { lampPlaces } from "../src/fireworks/cityFurniture.ts";
+import { checkPlan } from "../src/fireworks/cityPlan.ts";
+import { villageRoads } from "../src/fireworks/mountains.ts";
+import { groundAt, readTerrain } from "../src/fireworks/terrain.ts";
+
+const at = (day, city = "paris", longitude = 2.3) => festivalAt(Date.parse(day + "T04:00:00Z"), city, longitude);
+
+test("Christmas lasts from the first of December to Epiphany, by local date", () => {
+  assert.deepEqual(["2026-11-30", "2026-12-01", "2026-12-24", "2027-01-06", "2027-01-07"].map((day) => at(day)), [null, "christmas", "christmas", "christmas", null]);
+  // Still November in New York.
+  assert.equal(festivalAt(Date.parse("2026-12-01T02:00:00Z"), "new-york", -74), null);
+  assert.equal(sleighAt(Date.parse("2026-12-24T12:00:00Z"), 0), true);
+  assert.equal(sleighAt(Date.parse("2026-12-26T12:00:00Z"), 0), false);
+});
+
+test("the lunar New Year is kept in Beijing and Shanghai until the Lantern Festival", () => {
+  const days = ["2027-01-29", "2027-01-30", "2027-02-06", "2027-02-20", "2027-02-21"];
+  assert.deepEqual(days.map((day) => at(day, "beijing", 116)), [null, "lunar", "lunar", "lunar", null]);
+  assert.equal(at("2027-02-06"), null);
+});
+
+for (const { model: { id, lat, lon } } of REGIONS) test(`decorations of ${id} have room and stand on the ground`, () => {
+  const plan = checkPlan(JSON.parse(readFileSync(new URL(`../public/data/cities/${id}.json`, import.meta.url))));
+  let terrain = null;
+  if (id === "zermatt") {
+    const raw = gunzipSync(readFileSync(new URL("../public/data/cities/zermatt-terrain.bin", import.meta.url)));
+    ({ terrain } = readTerrain(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length)));
+    plan.alpine = true; plan.roads = villageRoads(plan);
+  }
+  const places = festivePlaces(plan, wishedSpot({ lat, lon }, id), terrain), { spot, strings, across, stalls } = places;
+  assert.ok(spot.clear >= 15 && Math.hypot(spot.x, spot.y) < 1_000, JSON.stringify(spot));
+  assert.ok(across > 50 && strings.length / 6 > across + 14 && strings.length / 6 <= 560 + 14 + 2_400);
+  assert.ok(stalls.length / 3 >= 6);
+  for (let i = 0; i < strings.length; i += 6) {
+    const [x, y, , long, high, sag] = strings.subarray(i, i + 6);
+    assert.ok([x, y, long, high, sag].every(Number.isFinite) && long > 0 && long < 90);
+    if (!terrain) assert.ok(high - sag > 3 && high < 9);
+  }
+  if (terrain) assert.ok(Math.abs(groundAt(terrain, spot.x + 10, spot.y) - groundAt(terrain, spot.x - 10, spot.y)) < 4);
+  const lamps = lampPlaces(plan, 3_500, 1_600);
+  for (const feast of ["christmas", "lunar"]) for (const { model, rows } of arrange(feast, places, lamps)) {
+    assert.ok(model.vertices.every(Number.isFinite) && Math.max(...model.indices) < model.vertices.length / 9);
+    assert.ok(rows.every((row) => row.length >= 8 && row.every(Number.isFinite)));
+  }
+});

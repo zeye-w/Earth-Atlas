@@ -1,12 +1,13 @@
 import { Cartesian3, Matrix4, type Viewer } from "cesium";
 
 /** An orbit around a point near the ground: metres east and north of the city's centre, metres away, radians. */
-export interface CityOrbit { east: number; north: number; distance: number; heading: number; pitch: number }
+export interface CityOrbit { east: number; north: number; distance: number; heading: number; pitch: number; /** Height of the point looked at, for something low close by; from farther off the usual one. */ focus?: number }
 
 export const CITY_START: Readonly<CityOrbit> = { east: 0, north: 0, distance: 2_300, heading: 0, pitch: 0.25 };
 /** The point looked at stands a little above the ground, so towers sit in the middle of the view. */
 export const CITY_FOCUS_HEIGHT_M = 90;
-const MIN_DISTANCE_M = 220, MAX_DISTANCE_M = 4_200;
+const focusOf = ({ focus, distance }: CityOrbit): number => focus === undefined ? CITY_FOCUS_HEIGHT_M : focus + (CITY_FOCUS_HEIGHT_M - focus) * Math.min(1, Math.max(0, (distance - 300) / 900));
+const MIN_DISTANCE_M = 110, MAX_DISTANCE_M = 4_200;
 /** Among mountains one may look up at them. */
 const MIN_PITCH = 0.07, ALPINE_PITCH = -0.22, MAX_PITCH = 1.5;
 const ROOF_CLEARANCE_M = 35;
@@ -44,6 +45,7 @@ export function followOrbit(from: CityOrbit, to: CityOrbit, seconds: number): Ci
   const mix = (a: number, b: number) => a + (b - a) * part;
   return {
     east: mix(from.east, to.east), north: mix(from.north, to.north), heading: mix(from.heading, to.heading), pitch: mix(from.pitch, to.pitch),
+    ...(from.focus === undefined && to.focus === undefined ? {} : { focus: mix(from.focus ?? CITY_FOCUS_HEIGHT_M, to.focus ?? CITY_FOCUS_HEIGHT_M) }),
     // Zooming feels even when each step is a ratio.
     distance: from.distance * Math.pow(to.distance / from.distance, part),
   };
@@ -61,7 +63,7 @@ export function orbitPose(orbit: CityOrbit, ground = 0): { position: Cartesian3;
   return {
     direction,
     up: new Cartesian3(Math.sin(heading) * Math.sin(pitch), Math.cos(heading) * Math.sin(pitch), flat),
-    position: new Cartesian3(orbit.east - direction.x * distance, orbit.north - direction.y * distance, ground + CITY_FOCUS_HEIGHT_M - direction.z * distance),
+    position: new Cartesian3(orbit.east - direction.x * distance, orbit.north - direction.y * distance, ground + focusOf(orbit) - direction.z * distance),
   };
 }
 
