@@ -1,6 +1,24 @@
-import { parseWeather } from "../src/weatherData.ts";
+import { WEATHER_MAX_AGE } from "../src/weatherData.ts";
 import type { LastGood } from "./lastGood.ts";
-let cached: { body: string; at: number } | undefined;
+/**
+ * The free Workers plan allows 10 ms of CPU per request, and JSON.parse plus
+ * parseWeather on the ~0.8 MB snapshot takes about that much on its own (more
+ * in a fresh isolate). So the Worker never parses it: it reads the header
+ * fields at the start of the text, checks that the text is complete and keeps
+ * the valid time, and the browser runs the full check (src/layers/useWeather.ts).
+ */
+const HEAD =
+  /^\{"version":1,"source":"NOAA GFS","validTime":"([^"]+)",.*?"nx":360,"ny":181,"temperatureScale":0\.1,"windScale":0\.01,/;
+/** The valid time (ms) of a snapshot that looks complete and is not expired; throws otherwise. */
+export function checkWeather(body: string, now = Date.now()): number {
+  const head = HEAD.exec(body.slice(0, 600));
+  if (!head || !/\]\s*\}\s*$/.test(body.slice(-16))) throw Error("Unexpected weather snapshot");
+  const time = Date.parse(head[1]);
+  if (!Number.isFinite(time) || time > now + 900_000 || now - time > WEATHER_MAX_AGE)
+    throw Error("Weather snapshot expired");
+  return time;
+}
+let cached: { body: string; at: number; validTime: number } | undefined;
 let pending: Promise<string> | undefined;
 const RELEASE =
   "https://github.com/zeye-w/Earth-Atlas/releases/download/weather-data/latest.json";
@@ -41,29 +59,28 @@ export async function weatherResponse(
         offset += chunk.length;
       }
       const body = new TextDecoder().decode(buffer);
-      parseWeather(JSON.parse(body));
+      const validTime = checkWeather(body);
       store?.save("weather", body);
-      return body;
+      return { body, validTime };
     } catch {
       // Another isolate's last good release, while it is still valid.
       const saved = await store?.read("weather", 24 * 3_600_000);
       if (saved) {
-        try { parseWeather(JSON.parse(saved)); return saved; } catch { /* expired: try the bundled copy */ }
+        try { return { body: saved, validTime: checkWeather(saved) }; } catch { /* expired: try the bundled copy */ }
       }
       const fallback = await assets.fetch(
         new Request(new URL("/data/weather/latest.json", request.url)),
       );
       if (!fallback.ok) throw Error("No weather snapshot");
       const body = await fallback.text();
-      parseWeather(JSON.parse(body));
-      return body;
+      return { body, validTime: checkWeather(body) };
     }
   };
   try {
     if (!cached || now - cached.at > 900_000) {
       pending ??= load()
-        .then((body) => {
-          cached = { body, at: Date.now() };
+        .then(({ body, validTime }) => {
+          cached = { body, at: Date.now(), validTime };
           return body;
         })
         .finally(() => {
@@ -71,7 +88,8 @@ export async function weatherResponse(
         });
       await pending;
     }
-    parseWeather(JSON.parse(cached!.body));
+    // Only the expiry can change between requests; the text was checked when it was loaded.
+    if (now - cached!.validTime > WEATHER_MAX_AGE) throw Error("Weather snapshot expired");
     return new Response(request.method === "HEAD" ? null : cached!.body, {
       headers: {
         "Content-Type": "application/json",

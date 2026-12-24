@@ -101,3 +101,13 @@ test("weather worker uses release, cache, bundled fallback and refuses expired d
     globalThis.fetch = original;
   }
 });
+
+test("weather worker checks the snapshot text without parsing it", async () => {
+  const { checkWeather } = await import("../worker/weather.ts?check");
+  const now = Date.now();
+  const fresh = JSON.stringify({ ...snapshot, validTime: new Date(now).toISOString() });
+  assert.equal(checkWeather(fresh, now), Date.parse(new Date(now).toISOString()));
+  assert.throws(() => checkWeather(fresh.slice(0, fresh.length - 1000), now), /Unexpected weather snapshot/);
+  assert.throws(() => checkWeather(fresh.replace('"nx":360', '"nx":180'), now), /Unexpected weather snapshot/);
+  assert.throws(() => checkWeather(JSON.stringify({ ...snapshot, validTime: "2000-01-01T00:00:00Z" }), now), /expired/);
+});

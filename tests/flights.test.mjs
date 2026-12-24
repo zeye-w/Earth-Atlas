@@ -123,6 +123,8 @@ test("worker: refuses old, thin or missing snapshots without inventing data, and
     [() => Response.json(snapshot(3)), /^flight snapshot: only 3 aircraft$/],
     [() => new Response("Not Found", { status: 404 }), /^flight snapshot: HTTP 404$/],
     [() => Response.json({ error: "nope" }), /Unexpected flight snapshot/],
+    // Cut off mid-download: the Worker checks the text without parsing it, so the ending must be complete.
+    [() => new Response(JSON.stringify(snapshot(300)).slice(0, 2000)), /Unexpected flight snapshot/],
   ];
   for (const [answer, reason] of cases) {
     const worker = await loadWorker();
