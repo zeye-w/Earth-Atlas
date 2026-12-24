@@ -5,6 +5,8 @@ import {
 // @ts-expect-error -- exported by Cesium, not in its type definitions (see src/stars/cesiumRenderer.ts)
 import { Sampler as CesiumSampler, Texture as CesiumTexture } from "cesium";
 import { CityBuildings } from "./cityBuildings.ts";
+import { CityFestive } from "./cityFestive.ts";
+import type { Festival, FestivePlaces } from "./cityFestival.ts";
 import { CityTerrain, LEVEL } from "./cityTerrain.ts";
 import { gentleGround, groundAt, type Terrain } from "./terrain.ts";
 import { CityStreets } from "./cityStreets.ts";
@@ -73,6 +75,14 @@ export class CityScenery {
   private buildings: CityBuildings | null = null;
   private streets: CityStreets | null = null;
   private trees: CityStreets | null = null;
+  private festive: CityFestive | null = null;
+  private lamps: Float32Array | null = null;
+  private festivePlaces: FestivePlaces | null = null;
+  private festiveAsked = false;
+  /** Middle, reach and strength of the great tree's light on the ground. */
+  private readonly glow = new Cartesian4();
+  /** Lights in the street trees: middle, reach, share of them; the kind of light is its sign's. */
+  private readonly strung = new Cartesian4();
   private mountains: CityTerrain | null = null;
   private terrain: Terrain | null = null;
   private shaded: readonly [number, number, number] | null = null;
@@ -103,7 +113,7 @@ export class CityScenery {
     this.options = options;
     this.ground = new Material({ translucent: false, fabric: {
       type: "TerraScopeCityGround",
-      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, outpost: new Cartesian3(0, 0, 0.001), fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, wild: 0, night: 0, cityAir: new Cartesian4(), season: new Cartesian4(), wet: 0, sun: new Cartesian3(0, 0, 1), heights: Material.DefaultImageId, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3() },
+      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, outpost: new Cartesian3(0, 0, 0.001), fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, wild: 0, night: 0, cityAir: new Cartesian4(), season: new Cartesian4(), wet: 0, sun: new Cartesian3(0, 0, 1), heights: Material.DefaultImageId, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3(), glow: new Cartesian4() },
       source: `${hazeGlsl("cityAir")}${BURST_GLSL}
       float groundHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float groundNoise(vec2 p) {
@@ -190,6 +200,8 @@ export class CityScenery {
         // Shade is lit by the blue sky alone.
         vec3 day = color * mix(mix(vec3(1.05, 1.03, 0.99), vec3(1.10, 0.80, 0.62), cityAir.x), mix(vec3(0.43, 0.48, 0.57), vec3(0.42, 0.38, 0.50), cityAir.x), min(1.0, lit.r) * (1.0 - 0.75 * water) * (1.0 - 0.85 * max(cityAir.y, cityAir.z))) * (1.0 - 0.45 * lit.g);
         vec3 dark = color * mix(vec3(0.10, 0.115, 0.16) * (1.0 - 0.4 * lit.g), vec3(1.0), water) + color * vec3(1.55, 0.98, 0.50) * lit.b * (0.8 + 0.4 * wear) * (1.0 + 1.3 * puddle);
+        // A great Christmas tree, or the lanterns in its place.
+        if (glow.w > 0.0) { vec2 off = metres - glow.xy; dark += color * vec3(1.40, 0.92, 0.52) * glow.w * exp(-dot(off, off) / (glow.z * glow.z)); }
         // Snow keeps a night from being quite dark.
         dark += color * vec3(0.07, 0.075, 0.09) * season.w * (1.0 - water);
         // Under a dusk sky the street lamps are already on.
@@ -280,6 +292,7 @@ export class CityScenery {
       } else if (reply.type === "streets") {
         this.streets = this.viewer.scene.primitives.add(new CityStreets(reply.things, this.options.cars, this.frame, this.standing)) as CityStreets;
         this.streets.show = this.visible;
+        this.lamps = reply.things.lamps ?? null;
         this.behind();
       } else if (reply.type === "terrain") {
         const { terrain } = reply;
@@ -290,6 +303,8 @@ export class CityScenery {
         if (this.shaded) this.send({ type: "sun", sun: this.shaded });
         this.options.onTerrain?.({ at: (x, y) => groundAt(terrain, x, y), gentle: (x, y) => gentleGround(terrain, x, y) });
         this.behind();
+      } else if (reply.type === "festival") {
+        this.festivePlaces = reply.places;
       } else if (reply.type === "shade") {
         this.mountains?.setShades(reply.shades);
       } else if (reply.type === "light") {
@@ -402,6 +417,28 @@ export class CityScenery {
     if (this.buildings) { this.buildings.heights = this.heights; this.buildings.half = this.half; this.buildings.march = !cast; }
   }
 
+  /** Decorations for a feast, or none. `wished`: where the great tree should stand; `flying`: the sleigh is out. */
+  setFestival(feast: Festival | null, wished: readonly [number, number], flying: boolean): void {
+    if (feast && !this.festiveAsked && this.lamps) { this.festiveAsked = true; this.send({ type: "festival", wished }); }
+    const { festivePlaces: places, lamps } = this, shown = places && lamps ? feast : null;
+    if (this.festive && this.festive.feast !== shown) { this.viewer.scene.primitives.remove(this.festive); this.festive = null; }
+    if (shown && !this.festive) {
+      this.festive = this.viewer.scene.primitives.add(new CityFestive(shown, places!, lamps!, this.frame, this.standing)) as CityFestive;
+      this.behind();
+    }
+    Cartesian4.fromElements(places?.spot.x ?? 0, places?.spot.y ?? 0, 44, shown ? 0.72 : 0, this.glow);
+    Cartesian4.fromElements(places?.spot.x ?? 0, places?.spot.y ?? 0, this.options.terrain ? 520 : 1_300, shown ? (shown === "lunar" ? -1 : 1) * (this.options.terrain ? 0.12 : shown === "lunar" ? 0.28 : 0.42) : 0, this.strung);
+    this.ground.uniforms.glow = this.glow;
+    if (this.mountains) this.mountains.glow = this.glow;
+    if (this.trees) this.trees.strung = this.strung;
+    if (!this.festive) return;
+    Object.assign(this.festive, { show: this.visible, night: this.ground.uniforms.night, air: this.air, season: this.season, thin: this.options.terrain ? 0.36 : 1, flying });
+    Cartesian3.clone(this.sunLocal, this.festive.sunLocal);
+  }
+
+  /** Where the great tree stands, once known. */
+  get festiveSpot(): { x: number; y: number } | null { return this.festive ? this.festivePlaces?.spot ?? null : null; }
+
   /** Light of a firework at `at` (metres in the city's frame); black for none. */
   setBurst(at: Cartesian3, color: Cartesian3): void {
     Cartesian3.clone(at, this.ground.uniforms.burst);
@@ -414,6 +451,7 @@ export class CityScenery {
     if (this.buildings) this.buildings.show = visible;
     for (const things of [this.streets, this.trees]) if (things) things.show = visible;
     if (this.mountains) this.mountains.show = visible;
+    if (this.festive) this.festive.show = visible;
     // Among mountains there is no level sheet.
     this.primitives.forEach((primitive, i) => { primitive.show = visible && !(i === 0 && this.options.terrain); });
   }
@@ -427,7 +465,9 @@ export class CityScenery {
     this.buildings = null;
     for (const things of [this.streets, this.trees]) if (things) this.viewer.scene.primitives.remove(things);
     if (this.mountains) this.viewer.scene.primitives.remove(this.mountains);
+    if (this.festive) this.viewer.scene.primitives.remove(this.festive);
     this.mountains = null;
+    this.festive = null;
     this.streets = this.trees = null;
     this.heights = null;
     for (const primitive of this.primitives.splice(0)) this.viewer.scene.primitives.remove(primitive);

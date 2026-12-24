@@ -11,6 +11,7 @@ import { MOUNTAINS, terrainUrl } from "./mountains.ts";
 import { CityLook } from "./cityLook.ts";
 import { FramePacer } from "./framePacer.ts";
 import { CLEAR, conditionsFor, hourlyWeather, seasonAt, weatherAt, type CitySeason, type CityWeather, type Season, type WeatherNow } from "./cityWeather.ts";
+import { festivalAt, sleighAt, wishedSpot, type CityFestival, type Festival } from "./cityFestival.ts";
 import { CLOUD_M, SkyVeil, veilAt } from "./skyVeil.ts";
 import { CityScenery } from "./cityScenery.ts";
 
@@ -22,6 +23,9 @@ const CAMERA_REACH = 0.8;
 const SCENERY_HEIGHT_M = CLOUD_M;
 /** Shadows reach this far from the camera (metres). */
 const SHADOW_DISTANCE_M = 5_000;
+
+/** The way to look at the great tree from: with something of the city behind it. */
+const FESTIVE_HEADINGS: Readonly<Record<string, number>> = { zermatt: 4.1, paris: 5.6, washington: 3.0, tokyo: 1.4, london: 0.9 };
 
 interface Site { longitude: number; latitude: number }
 /** `id` names the ground plan in public/data/cities/. */
@@ -54,16 +58,23 @@ export function setCityLight(next: CityLight) {
 // Weather and season over a city (cityWeather.ts); launch sites keep a clear sky.
 let weather: CityWeather = "live", season: CitySeason = "live";
 /** What "live" stands for at the moment: the season by the calendar, and the weather once it is known. */
-export interface CityNow { season: Season; weather: WeatherNow | null; known: boolean }
-let present: CityNow = { season: "summer", weather: null, known: false };
+export interface CityNow { /** The feast by the calendar. */ festival: Festival | null; season: Season; weather: WeatherNow | null; known: boolean }
+// Decorations for a feast (cityFestival.ts).
+let festival: CityFestival = "live";
+let present: CityNow = { festival: null, season: "summer", weather: null, known: false };
 export const getCityWeather = () => weather;
 export const getCitySeason = () => season;
 export const getCityNow = () => present;
+export const getCityFestival = () => festival;
+export function setCityFestival(next: CityFestival) { festival = next; listeners.forEach(listener => listener()); }
+let visit: (() => void) | null = null;
+/** Takes the open city's camera to the great tree or lanterns, with the lights on. */
+export function visitFestival(): void { visit?.(); }
 export function setCityWeather(next: CityWeather) { weather = next; listeners.forEach(listener => listener()); }
 export function setCitySeason(next: CitySeason) { season = next; listeners.forEach(listener => listener()); }
 function publishNow(next: CityNow) {
   const { weather: a } = present, { weather: b } = next;
-  if (present.season === next.season && present.known === next.known && a?.code === b?.code && a?.temperature === b?.temperature) return;
+  if (present.festival === next.festival && present.season === next.season && present.known === next.known && a?.code === b?.code && a?.temperature === b?.temperature) return;
   present = next;
   listeners.forEach(listener => listener());
 }
@@ -186,6 +197,19 @@ export class CityContext {
         this.viewer.scene.requestRender();
       },
     });
+    if (!launch) {
+      const go = () => {
+        const view = active() && this.arrived ? this.festiveView() : null;
+        if (!view) return;
+        // By day nobody sees the lights.
+        if (this.night < 0.4) setCityLight("dusk");
+        camera.glide(view);
+      };
+      visit = go;
+      this.removers.push(() => { if (visit === go) visit = null; });
+    }
+    const wished: readonly [number, number] = launch ? [0, 0] : wishedSpot({ lat: site.latitude, lon: site.longitude }, site.id);
+    let feast: Festival | null = null, sleigh = false;
     this.removers.push(subscribeCityStatus(() => { if (active()) this.viewer.scene.requestRender(); }));
     this.eachFrame(active, () => {
       const { scene } = this.viewer;
@@ -206,7 +230,11 @@ export class CityContext {
         const now = hours && weatherAt(hours, at);
         time = season === "live" ? seasonAt(at, site.latitude) : season;
         conditions = conditionsFor(weather, season, now);
-        publishNow({ season: seasonAt(at, site.latitude), weather: now, known: now !== null });
+        const calendar = festivalAt(at, site.id, site.longitude);
+        // A summer chosen by hand has no Christmas; one chosen by hand comes in any season.
+        feast = festival === "live" ? (season === "live" || season === "winter" ? calendar : null) : festival === "none" ? null : festival;
+        sleigh = feast === "christmas" && (festival !== "live" || sleighAt(at, site.longitude));
+        publishNow({ festival: calendar, season: seasonAt(at, site.latitude), weather: now, known: now !== null });
       }
       if (this.pacer) this.pacer.living = holding && status === "ready" && (scenery.lively || conditions.rain + conditions.snowfall > 0) && !stillLife;
       // There is no dusk at a launch site: a rocket and its smoke know only day and night.
@@ -225,6 +253,7 @@ export class CityContext {
         this.useShadows(cast && night < 1);
         this.liveNight = night;
         scenery.setSun(sun, night, cast, dusk, conditions, time);
+        if (!launch) scenery.setFestival(feast, wished, sleigh && night > 0.2);
         const down = this.viewer.camera.directionWC;
         this.photo?.set(true, night, conditions.rain, Math.max(0.25, Math.sqrt(Math.max(0, 1 - Cartesian3.dot(down, up) ** 2))), conditions.snowfall);
         scenery.setFocus(camera.view.east, camera.view.north, camera.view.distance);
@@ -248,6 +277,24 @@ export class CityContext {
 
   /** Whether a roof reaches above `height` metres at a place (metres east and north). */
   blocked(east: number, north: number, height: number): boolean { return (this.camera?.roofAt(east, north) ?? 0) > height; }
+
+  /** A look at the great tree or lanterns with no house in between, or null where there are none. */
+  festiveView(): CityOrbit | null {
+    const spot = this.scenery?.festiveSpot, { camera } = this;
+    if (!spot || !camera) return null;
+    const alpine = Boolean(this.viewedId && MOUNTAINS[this.viewedId]), wished = FESTIVE_HEADINGS[this.viewedId ?? ""] ?? 0.5;
+    let best: CityOrbit | null = null, least = Infinity;
+    for (const [distance, pitch] of alpine ? [[125, 0.04]] : [[140, 0.13], [115, 0.17], [115, 0.32], [130, 0.55]]) for (let i = 0; i < 24; i++) {
+      const orbit: CityOrbit = { east: spot.x, north: spot.y, distance, heading: wished + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * Math.PI / 12, pitch, focus: alpine ? 26 : 20 };
+      const { x, y, z } = camera.poseOf(orbit).position;
+      let hidden = 0;
+      // From the camera to the edge of the market.
+      for (let t = 0; t <= 0.86; t += 0.06) hidden = Math.max(hidden, camera.roofAt(x + (spot.x - x) * t, y + (spot.y - y) * t) + (alpine ? 6 : 12) * (1 - t) - (z + (orbit.focus! * 0.5 - z) * t));
+      if (hidden <= 0) return orbit;
+      if (hidden < least) { least = hidden; best = orbit; }
+    }
+    return best;
+  }
 
   /** Night for a show; the light chosen before comes back when the city is left. */
   darken(): void {

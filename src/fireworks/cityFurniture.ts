@@ -6,7 +6,7 @@ import { roadWidth, unpackLine, type CityPlan } from "./cityPlan.ts";
  */
 
 /** Which cells of a grid over the plan lie inside outlines (each a ring with holes). */
-class AreaGrid {
+export class AreaGrid {
   readonly side: number;
   readonly cells: Uint8Array;
   private readonly half: number;
@@ -43,7 +43,7 @@ class AreaGrid {
 
 const ROAD_CELL_M = 40;
 /** Whether a point is on, or within `margin` metres of, any road. */
-function roadCheck(plan: CityPlan, reach: number): (x: number, y: number, margin: number) => boolean {
+export function roadCheck(plan: CityPlan, reach: number): (x: number, y: number, margin: number) => boolean {
   const cells = new Map<number, number[]>(), key = (column: number, row: number) => (column + 1000) * 2000 + row + 1000;
   for (const [kind, lanes, packed] of plan.roads) {
     const points = unpackLine(packed, plan.unit), half = roadWidth(kind, lanes) / 2, pad = half + 26;

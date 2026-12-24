@@ -1,8 +1,9 @@
 import { t } from "../i18n";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Check, Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Flower2, Leaf, LoaderCircle, LogOut, Snowflake, Sun, TreeDeciduous, type LucideIcon } from "lucide-react";
-import { CITY_LIGHTS, getCityLight, getCityNow, getCitySeason, getCityStatus, getCityWeather, isCityViewing, setCityLight, setCitySeason, setCityWeather, subscribeCityStatus, viewedKind, type CityLight } from "../fireworks/cityContext";
+import { Check, Gift, Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Flower2, Leaf, LoaderCircle, LogOut, Snowflake, Sun, TreeDeciduous, type LucideIcon } from "lucide-react";
+import { CITY_LIGHTS, getCityFestival, getCityLight, getCityNow, getCitySeason, getCityStatus, getCityWeather, isCityViewing, setCityFestival, visitFestival, setCityLight, setCitySeason, setCityWeather, subscribeCityStatus, viewedKind, type CityLight } from "../fireworks/cityContext";
 import { CITY_SEASONS, CITY_WEATHERS, kindOf, type CitySeason, type CityWeather, type Season, type WeatherKind } from "../fireworks/cityWeather";
+import { CITY_FESTIVALS, type CityFestival, type Festival } from "../fireworks/cityFestival";
 import { Segmented } from "../ui/controls";
 
 const LIGHT_LABELS: Record<CityLight, string> = { day: "白天", dusk: "黄昏", night: "夜晚", live: "实时" };
@@ -11,6 +12,8 @@ const WEATHER_ICONS: Record<Exclude<CityWeather, "live">, LucideIcon> = { clear:
 const KIND_ICONS: Record<WeatherKind, LucideIcon> = { clear: Sun, cloudy: CloudSun, overcast: Cloud, fog: CloudFog, rain: CloudRain, snow: CloudSnow, storm: CloudLightning };
 const KIND_LABELS: Record<WeatherKind, string> = { clear: "晴", cloudy: "多云", overcast: "阴", fog: "雾", rain: "雨", snow: "雪", storm: "雷雨" };
 const SEASON_LABELS: Record<CitySeason, string> = { live: "当前季节", spring: "春", summer: "夏", autumn: "秋", winter: "冬" };
+const FESTIVAL_LABELS: Record<Exclude<CityFestival, "live">, string> = { none: "无装扮", christmas: "圣诞节", lunar: "春节" };
+const VISIT_LABELS: Record<Festival, string> = { christmas: "去看圣诞树", lunar: "去看灯会" };
 const SEASON_ICONS: Record<Season, LucideIcon> = { spring: Flower2, summer: TreeDeciduous, autumn: Leaf, winter: Snowflake };
 
 /** A button showing the choice, and the choices above it once pressed. */
@@ -44,14 +47,15 @@ export function CityViewBar({ playing, onLeave }: { playing: boolean; onLeave: (
   const viewing = useSyncExternalStore(subscribeCityStatus, isCityViewing);
   const status = useSyncExternalStore(subscribeCityStatus, getCityStatus);
   const light = useSyncExternalStore(subscribeCityStatus, getCityLight);
-  const weather = useSyncExternalStore(subscribeCityStatus, getCityWeather), season = useSyncExternalStore(subscribeCityStatus, getCitySeason);
+  const weather = useSyncExternalStore(subscribeCityStatus, getCityWeather), season = useSyncExternalStore(subscribeCityStatus, getCitySeason), festival = useSyncExternalStore(subscribeCityStatus, getCityFestival);
   const now = useSyncExternalStore(subscribeCityStatus, getCityNow), launch = viewedKind() === "launch";
   // Out of the way of a show, except to say what it is waiting for.
   if (!viewing || (playing && status !== "loading")) return null;
   const kind = now.weather ? kindOf(now.weather.code) : null, shown = season === "live" ? now.season : season;
+  const feast = festival === "live" ? (season === "live" || season === "winter" ? now.festival : null) : festival === "none" ? null : festival;
   const current = kind ? t(KIND_LABELS[kind]) + (now.weather!.temperature === null ? "" : " " + Math.round(now.weather!.temperature) + "°C") : null;
   return (
-    <div className="city-bar" title={status === "ready" ? t("除“实时”外，光照、天气和季节均为示意") : undefined}>
+    <div className="city-bar" title={status === "ready" ? t("除“实时”外，光照、天气、季节和节日装扮均为示意") : undefined}>
       {status === "loading" ? <p role="status"><LoaderCircle size={14} aria-hidden="true" />{t("正在加载三维建筑…")}</p>
         : status === "failed" ? <p role="alert">{t("三维建筑加载失败，请稍后再试")}</p>
         : <>
@@ -62,6 +66,9 @@ export function CityViewBar({ playing, onLeave }: { playing: boolean; onLeave: (
               note={current ? <>{t("当地：{0}", current)} · <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (CC BY 4.0)</> : weather === "live" ? t("暂时没有这一时刻的天气数据，按晴天显示") : null} />
             <Menu label={t("季节")} options={CITY_SEASONS} value={season} onChange={setCitySeason} icon={SEASON_ICONS[shown]} caption={t(SEASON_LABELS[shown])}
               format={(value) => value === "live" ? t("当前季节") + " · " + t(SEASON_LABELS[now.season]) : t(SEASON_LABELS[value])} />
+            <Menu label={t("节日")} options={CITY_FESTIVALS} value={festival} onChange={setCityFestival} icon={Gift} caption={t(feast ? FESTIVAL_LABELS[feast] : "节日")}
+              format={(value) => value === "live" ? t("按日期") + " · " + t(now.festival ? FESTIVAL_LABELS[now.festival] : "平日") : t(FESTIVAL_LABELS[value])} />
+            {feast && status === "ready" && <button type="button" className="city-menu-button city-visit" onClick={visitFestival}>{t(VISIT_LABELS[feast])}</button>}
           </>}
         </>}
       <button type="button" className="city-leave" onClick={onLeave} aria-label={t(launch ? "离开发射场" : "离开城市")}><LogOut size={13} aria-hidden="true" /><span>{t(launch ? "离开发射场" : "离开城市")}</span></button>

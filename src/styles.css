@@ -296,6 +296,7 @@ h1.compact em { margin-left:.25em; }
 .city-menu-list a { color:inherit; }
 .city-menu button:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
 @media(max-width:600px) { .city-bar { gap:4px; } .city-bar .segmented { width:auto; } .city-menu-button { padding:0 8px; gap:4px; } .city-leave { padding:8px 9px; } .city-leave span, .city-menu ~ .city-menu .city-menu-button span { display:none; } .city-bar .segmented button { min-width:38px; padding-inline:4px; } }
+@media(max-width:600px) { .city-visit { position:absolute; right:0; bottom:calc(100% + 8px); height:34px; padding:0 14px; border:1px solid var(--line); background:var(--glass-sheen), var(--glass-tint-solid); } .city-menu-list { z-index:1; } }
 @media(max-width:760px) { .globe-panel:has(.timebar) .city-menu-list { bottom:auto; top:calc(100% + 12px); } }
 .city-view .segmented { grid-template-columns:repeat(2,1fr); }
 .city-leave { display:flex; align-items:center; gap:6px; padding:8px 13px; border:0; border-radius:999px; background:transparent; color:var(--text-2); font-size:11px; }

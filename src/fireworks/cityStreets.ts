@@ -98,6 +98,7 @@ in vec4 a_body;
 in vec2 a_ground;
 out float v_sun;
 uniform float u_reach;
+uniform vec4 u_strung;
 uniform float u_night;
 out vec3 v_place;
 out vec3 v_normal;
@@ -135,6 +136,8 @@ void main() {
   gl_Position = czm_projection * vec4(v_positionEC, 1.0);
   // No tree right in front of the camera on a wooded slope.
   if (u_shadeHalf > 0.0 && a_normalPart.w > ${LEAVES - 0.5} && far < 130.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  // The market around the great tree has no other trees in it.
+  if (u_strung.w != 0.0 && a_normalPart.w > ${LEAVES - 0.5} && distance(a_place.xy, u_strung.xy) < 23.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   if (far > u_reach) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
@@ -155,6 +158,7 @@ uniform vec3 u_eye;
 uniform vec4 u_air;
 uniform vec4 u_season;
 uniform vec3 u_sunLocal;
+uniform vec4 u_strung;
 float leafHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
 float leafNoise(vec3 p) {
   vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -178,6 +182,15 @@ void main() {
   if (part >= ${LEAVES}) {
     vec3 leaf = vec3(0.20, 0.16, 0.12);
     float dense = 1.0;
+    // Fairy lights in some of them, for a feast; from afar they are a shimmer.
+    vec2 off = v_place.xy - u_strung.xy;
+    float shimmer = 0.0;
+    if (u_strung.w != 0.0 && part != ${BARK} && fract(v_paint * 37.3) < abs(u_strung.w) && dot(off, off) < u_strung.z * u_strung.z) {
+      vec3 cell = v_place * 1.25; float seed = leafHash(floor(cell)), close = 1.0 - smoothstep(160.0, 520.0, far);
+      vec3 bulb = u_strung.w < 0.0 ? (seed > 0.90 ? vec3(1.0, 0.72, 0.28) : vec3(1.0, 0.20, 0.10)) : vec3(1.0, 0.80, 0.48);
+      if (seed > 0.76 && close > 0.0 && length(fract(cell) - 0.5) < 0.24 + far * 0.0009) { out_FragColor = vec4(mix(mix(leaf, bulb, 0.35 + 0.65 * lamps), bulb * 0.55, 1.0 - close), 1.0); return; }
+      shimmer = lamps * (0.35 + 0.65 * (1.0 - close));
+    }
     if (part == ${NEEDLES}) {
       float detail = 1.0 - smoothstep(350.0, 900.0, far), clump = detail > 0.0 ? mix(0.5, leafNoise(v_place * vec3(1.9, 1.9, 1.1)), detail) : 0.5;
       if (abs(dot(n, normalize(v_place - u_eye))) < 0.55 * clump * detail) discard;
@@ -214,7 +227,7 @@ void main() {
     }
     float top = max(0.0, dot(n, u_sunLocal));
     vec3 shade = mix(vec3(0.52, 0.60, 0.70) * (0.75 + 0.45 * n.z) + mix(vec3(1.45, 1.30, 0.95), vec3(2.6, 1.25, 0.50), u_air.x) * top * v_sun * (1.0 - 0.9 * overcast), vec3(0.13, 0.12, 0.13), u_night);
-    vec3 crown = leaf * shade * dense;
+    vec3 crown = leaf * shade * dense + (u_strung.w < 0.0 ? vec3(0.36, 0.075, 0.03) : vec3(0.34, 0.235, 0.10)) * shimmer * (0.5 + 0.7 * dense);
     if (u_burstColor.r + u_burstColor.g + u_burstColor.b > 0.002) crown += leaf * cityBurst(v_place, n, u_burst, u_burstColor);
     out_FragColor = vec4(behindAir(crown, cityHazeAmount(far)), 1.0);
     return;
@@ -243,6 +256,8 @@ export class CityStreets {
   night = 0;
   air = new Cartesian4();
   season = new Cartesian4();
+  /** Lights in the trees (cityScenery.ts). */
+  strung = new Cartesian4();
   readonly sun = new Cartesian3(0, 0, 1);
   readonly burst = new Cartesian3(0, 0, 300);
   readonly burstColor = new Cartesian3();
@@ -312,7 +327,7 @@ export class CityStreets {
         vertexArray, shaderProgram: shader, owner: this, primitiveType: PrimitiveType.TRIANGLES, count: model.indices.length, instanceCount: places.length / 4,
         boundingVolume: new BoundingSphere(Matrix4.getTranslation(this.frame, new Cartesian3()), 4_500), modelMatrix: this.frame, pass: Pass.OPAQUE, castShadows,
         renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
-        uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_sunLocal: () => this.sunLocal, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1 },
+        uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_strung: () => this.strung, u_sunLocal: () => this.sunLocal, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1 },
       }), where];
     };
     const commands: CesiumCommand[] = [];

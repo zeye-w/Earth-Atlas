@@ -43,6 +43,7 @@ uniform vec4 u_air;
 uniform vec4 u_season;
 uniform float u_wet;
 uniform float u_night;
+uniform vec4 u_glow;
 uniform vec3 u_burst;
 uniform vec3 u_burstColor;
 ${HAZE_GLSL}
@@ -144,6 +145,7 @@ void main() {
   vec3 dark = ground * vec3(0.042, 0.051, 0.084) * moon * hollow;
   float lamps = max(u_night, min(1.0, 1.7 * u_night * u_air.x));
   vec3 color = mix(day, dark, u_night) + ground * vec3(1.55, 0.72, 0.24) * lit.b * lamps;
+  if (u_glow.w > 0.0) { vec2 off = v_place.xy - u_glow.xy; color += ground * vec3(1.55, 0.72, 0.24) * u_glow.w * exp(-dot(off, off) / (u_glow.z * u_glow.z)) * lamps; }
   if (u_burstColor.r + u_burstColor.g + u_burstColor.b > 0.002) color += ground * cityBurst(v_place, n, u_burst, u_burstColor);
   float hidden = max(cityHazeAmount(far), smoothstep(12500.0, 16200.0, max(abs(v_place.x), abs(v_place.y))));
   // Far slopes turn blue before they turn pale.
@@ -173,6 +175,8 @@ export class CityTerrain {
   uniforms: Record<string, any> | null = null;
   readonly sunLocal = new Cartesian3(0, 0, 1);
   air = new Cartesian4();
+  /** Middle, reach and strength of a feast's lights (cityScenery.ts). */
+  glow = new Cartesian4();
   season = new Cartesian4();
   private readonly frame: Matrix4;
   private readonly toCity: Matrix4;
@@ -252,7 +256,7 @@ export class CityTerrain {
           u_level: () => this.places[level], u_noise: () => this.noise, u_base: () => this.base, u_relief: () => this.relief[level], u_cover: () => this.cover[level], u_shade: () => this.shade[level],
           u_plan: own("plan"), u_light: own("light"), u_fine: own("fine"), u_fineLight: own("fineLight"), u_finePlace: own("finePlace"), u_fineDrawn: own("fineDrawn"),
           u_planHalf: () => level === 1 && this.uniforms!.drawn ? this.uniforms!.half : 0,
-          u_eye: () => this.eye, u_sunLocal: () => this.sunLocal, u_air: () => this.air, u_season: () => this.season, u_wet: own("wet"), u_night: own("night"), u_burst: own("burst"), u_burstColor: own("burstColor"),
+          u_eye: () => this.eye, u_sunLocal: () => this.sunLocal, u_air: () => this.air, u_season: () => this.season, u_glow: () => this.glow, u_wet: own("wet"), u_night: own("night"), u_burst: own("burst"), u_burstColor: own("burstColor"),
         },
       }) as CesiumCommand & Record<string, any>;
     });
