@@ -17,7 +17,7 @@ export const hazeGlsl = (air: string) => `
   // Near the ground fog is dense; towers stand out of it.
   const float FOG_TOP = 95.0;
   vec3 cityHaze(float night) {
-    vec3 color = mix(vec3(0.74, 0.81, 0.87), vec3(0.105, 0.105, 0.135), night);
+    vec3 color = mix(vec3(0.72, 0.815, 0.905), vec3(0.105, 0.105, 0.135), night);
     vec3 dusk = mix(vec3(0.42, 0.38, 0.49), vec3(0.93, 0.58, 0.36), smoothstep(-0.35, 1.0, cityToward));
     color = mix(color, dusk, ${air}.x);
     float grey = dot(color, vec3(0.3, 0.5, 0.2));
@@ -25,16 +25,16 @@ export const hazeGlsl = (air: string) => `
     return mix(color, mix(vec3(0.80, 0.82, 0.83), vec3(0.200, 0.165, 0.140), night) * mix(vec3(1.0), vec3(1.25, 0.98, 0.85), ${air}.x), 0.75 * ${air}.z);
   }
   float cityHazeAmount(float metres) {
-    float clear = 1.0 - exp(-pow(metres * mix(cityThin, 1.0, ${air}.y) / mix(8500.0, 4300.0, ${air}.y), 1.5));
+    float clear = 1.0 - exp(-pow(metres * mix(cityThin, 1.0, ${air}.y) / mix(10500.0, 4300.0, ${air}.y), 1.5));
     if (${air}.z <= 0.0) return clear;
     float a = max(${air}.w, 0.0), b = max(cityAt, 0.0);
     float dense = abs(a - b) < 2.0 ? exp(-a / FOG_TOP) : FOG_TOP * (exp(-b / FOG_TOP) - exp(-a / FOG_TOP)) / (a - b);
     return 1.0 - (1.0 - clear) * exp(-${air}.z * metres * (dense / 330.0 + 1.0 / 9000.0));
   }
   // Sunlight reaching the city, and the light of the sky.
-  vec3 citySunColor() { return mix(vec3(1.32, 1.15, 0.92), vec3(3.4, 1.45, 0.52), ${air}.x) * (1.0 - 0.93 * max(${air}.y, 0.8 * ${air}.z)) * citySunShare; }
+  vec3 citySunColor() { return mix(vec3(1.78, 1.50, 1.13), vec3(3.4, 1.45, 0.52), ${air}.x) * (1.0 - 0.93 * max(${air}.y, 0.8 * ${air}.z)) * citySunShare; }
   vec3 citySkyColor(float up) {
-    vec3 color = mix(vec3(0.17, 0.17, 0.17), vec3(0.30, 0.37, 0.48), up);
+    vec3 color = mix(vec3(0.185, 0.175, 0.160), vec3(0.27, 0.355, 0.50), up);
     color = mix(color, mix(vec3(0.22, 0.15, 0.14), vec3(0.34, 0.33, 0.50), up), ${air}.x);
     return mix(color, vec3(mix(0.20, 0.42, up)) * vec3(0.96, 1.0, 1.05), max(${air}.y, ${air}.z));
   }
@@ -234,7 +234,8 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         if (n.z > 0.94) {
           // Felt, gravel or concrete: stained by rain, patched, with faint seams.
           vec3 felt = mix(vec3(0.17, 0.17, 0.168), vec3(0.36, 0.35, 0.33), seed);
-          if (seed > 0.93) felt = vec3(0.13, 0.17, 0.08);
+          if (u_style > 0.5 && cityHash(vec2(number, 19.0)) < 0.75) felt = (u_style < 1.5 ? vec3(0.250, 0.275, 0.310) : vec3(0.150, 0.155, 0.168)) * (0.85 + 0.3 * seed);
+          else if (seed > 0.93) felt = vec3(0.13, 0.17, 0.08);
           if (seed < 0.10) felt = vec3(0.47);
           float stains = 0.5 * cityNoise(p.xy / 11.0 + number) + 0.3 * cityNoise(p.xy / 3.1) + 0.2 * cityNoise(p.xy / 0.8) * (1.0 - smoothstep(200.0, 700.0, far));
           vec2 seam = vec2(cityBand(p.x / 6.0, 0.0, 0.02, max(fwidth(p.x / 6.0), 1e-4)), cityBand(p.y / 6.0, 0.0, 0.02, max(fwidth(p.y / 6.0), 1e-4)));
@@ -242,9 +243,24 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
           surface = felt * (0.72 + 0.56 * stains) * (1.0 - 0.25 * max(seam.x, seam.y)) * untint;
           surface = citySnow(surface, p, 1.0, untint);
         } else {
+          if (u_style > 0.5 && abs(n.z) < 0.62) {
+            // A steep roof storey: standing seams of zinc, or slate, and dormers between them.
+            vec3 along3 = normalize(vec3(-n.y, n.x, 0.0) + vec3(1e-5, 0.0, 0.0));
+            float a = dot(p, along3), up = fract(p.z / 3.2 + 0.002) * step(fract(p.z / 3.2 + 0.002), 0.999), wa = max(fwidth(a), 1e-4), wz = max(fwidth(p.z / 3.2), 1e-4);
+            vec3 metal = u_style < 1.5 ? vec3(0.235, 0.262, 0.300) : vec3(0.120, 0.128, 0.145);
+            metal *= (0.86 + 0.28 * seed) * (0.88 + 0.24 * cityNoise(vec2(a, p.z) / 2.3)) * (1.0 - 0.28 * (u_style < 1.5 ? cityBand(a / 0.65, 0.0, 0.10, wa / 0.65) : cityBand(p.z / 0.30, 0.0, 0.18, wz * 3.2 / 0.30)));
+            float bay = a / 3.1 + seed, wb = wa / 3.1, inz = clamp((up - 0.14) / wz, 0.0, 1.0) * clamp((0.78 - up) / wz, 0.0, 1.0);
+            float frame = cityBand(bay, 0.26, 0.74, wb) * inz, pane = cityBand(bay, 0.34, 0.66, wb) * clamp((up - 0.20) / wz, 0.0, 1.0) * clamp((0.68 - up) / wz, 0.0, 1.0);
+            surface = mix(metal, vec3(0.52, 0.50, 0.46), frame) * untint;
+            surface = citySnow(surface, p, 0.45 * (1.0 - frame), untint);
+            float lit = step(cityHash(vec2(floor(bay), number + 3.0)), 0.26);
+            surface *= 1.0 - pane;
+            glow += untint * pane * mix(vec3(0.10, 0.125, 0.155) * (0.5 + 0.8 * sky), vec3(1.0, 0.66, 0.34) * 0.75 * lit + 0.004, lamps);
+          } else {
           float course = cityBand(p.z / 0.35, 0.0, 0.8, max(fwidth(p.z / 0.35), 1e-4));
           surface = mix(vec3(0.27, 0.13, 0.085), vec3(0.12, 0.135, 0.155), max(max(step(0.45, seed), step(cityThin, 0.99)), step(tint.r + 0.015, tint.b))) * (0.75 + 0.25 * course) * (0.8 + 0.4 * cityNoise(p.xy / 2.7)) * untint;
           surface = citySnow(surface, p, smoothstep(0.35, 0.75, abs(n.z)), untint);
+          }
         }
       } else {
         // Walls: metres along the wall and up it.
@@ -252,11 +268,14 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         vec3 across = normalize(vec3(-n.y, n.x, 0.0) + vec3(1e-5, 0.0, 0.0));
         float along = dot(p, across);
         vec2 module = curtain ? vec2(1.5 + 0.6 * cityHash(vec2(number, 23.0)), 3.9) : vec2(2.6 + 1.2 * seed, 3.2);
+        bool french = u_style > 0.5 && u_style < 1.5 && !curtain;
+        if (french) module = vec2(2.35 + 0.5 * seed, 3.2);
         vec2 q = vec2(along, p.z) / module;
         vec2 w = max(fwidth(q), vec2(1e-4));
         vec4 opening = curtain
           ? (seed < 0.35 ? vec4(0.0, 1.0, 0.24, 0.97) : seed < 0.55 ? vec4(0.16, 0.97, 0.0, 1.0) : vec4(0.05, 0.95, 0.10, 0.97))
           : (seed < 0.25 ? vec4(0.03, 0.97, 0.34, 0.82) : vec4(0.27, 0.73, 0.26, 0.80));
+        if (french) opening = vec4(0.29, 0.71, 0.07, 0.83); else if (u_style > 1.5 && !curtain && seed >= 0.25) opening = vec4(0.31, 0.69, 0.24, 0.80);
         bool plain = pearl || distance(tint, vec3(0.561, 0.506, 0.451)) < 0.01;
         if (pearl) glow += vec3(sphere ? 0.75 : 0.18) * mix(0.18, 1.0, pow(max(0.0, -dot(n, ray)), 1.5)) * night;
         // Monuments and the Eiffel Tower stand in warm floodlight.
@@ -274,6 +293,32 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
           // Timber: beams one on another.
           if (tint.r > tint.b + 0.17 && cityThin < 1.0) wall *= 1.0 - 0.40 * cityBand(p.z / 0.32, 0.0, 0.22, max(fwidth(p.z / 0.32), 1e-4));
         } else wall *= 0.90 + 0.20 * cityNoise(vec2(along, p.z) / 9.0 + number);
+
+        // Dressed stone round the windows, a sill under them, bars between the panes.
+        float trim = 0.0, bars = 0.0, rail = 0.0;
+        if (!curtain && !plain && near > 0.0 && seed >= (u_style > 0.5 ? 0.0 : 0.25)) {
+          vec2 edge = vec2(0.13, 0.11) / module;
+          trim = near * max(0.0, cityBand(q.x, opening.x - edge.x, opening.y + edge.x, w.x) * cityBand(q.y, opening.z - edge.y * 1.4, opening.w + edge.y, w.y) - window);
+          wall = mix(wall, wall * 0.35 + vec3(0.50), 0.55 * trim);
+          vec2 f = fract(q), middle = 0.5 * (opening.xz + opening.yw), thin = 0.032 / module;
+          float fine = 1.0 - smoothstep(0.02, 0.07, w.x);
+          bars = fine * window * max(step(abs(f.x - middle.x), thin.x), max(step(abs(f.y - mix(opening.z, opening.w, french ? 0.74 : 0.5)), thin.y), max(step(f.x, opening.x + 2.2 * thin.x), max(step(opening.y - 2.2 * thin.x, f.x), step(opening.w - 2.0 * thin.y, f.y)))));
+          if (french) {
+            // Iron balconies: along the whole front on the second and fifth storeys, elsewhere before each window.
+            float storey = floor(q.y), whole = (storey == 2.0 || storey == 5.0) ? 1.0 : 0.0;
+            float low = cityBand(q.y, 0.03, 0.31, w.y) * max(whole, cityBand(q.x, opening.x - 0.03, opening.y + 0.03, w.x));
+            rail = low * mix(0.45, 0.30 + 0.70 * max(cityBand(along / 0.14, 0.0, 0.3, max(fwidth(along / 0.14), 1e-4)), max(step(0.29, f.y) , 1.0 - step(0.05, f.y))), fine) * step(4.3, height);
+            // The slab under a long one, and its shadow.
+            wall *= 1.0 - 0.40 * ((storey == 1.0 || storey == 4.0) ? cityBand(q.y, 0.86, 1.0, w.y) : 0.0);
+            // Courses of cut stone on the lower storeys.
+            wall *= 1.0 - 0.22 * fine * step(height, 9.6) * cityBand(p.z / 0.53, 0.0, 0.09, max(fwidth(p.z / 0.53), 1e-4));
+          } else if (tint.r > tint.g * 1.12) {
+            // Brick, course over course.
+            float brick = 1.0 - smoothstep(0.05, 0.30, fwidth(p.z / 0.075));
+            vec2 b = vec2(along / 0.23, p.z / 0.075); b.x += 0.5 * mod(floor(b.y), 2.0);
+            wall *= mix(1.0, (0.80 + 0.34 * cityHash(floor(b))) * (1.0 - 0.25 * max(step(fract(b.y), 0.14), step(fract(b.x), 0.05))), brick * (1.0 - trim));
+          }
+        }
 
         // Shop fronts: wide panes under a plain band, on the lowest storey.
         float shop = smoothstep(0.0, 0.3, height + 0.5) * (1.0 - smoothstep(4.0, 4.3, height));
@@ -329,6 +374,10 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         float reveal = curtain ? 0.12 : 0.42, side = dot(u_sunLocal, across) > 0.0 ? 1.0 - within.x : within.x;
         pane_color *= 1.0 - reveal * inside * (1.0 - step(0.5, shop)) * max(1.0 - smoothstep(0.0, 0.18, 1.0 - within.y), 0.7 * (1.0 - smoothstep(0.0, 0.14, side))) * (1.0 - 0.7 * night);
         surface = wall * (1.0 - window);
+        surface = mix(surface, vec3(0.62) * (tint.r + 0.2) * window, bars);
+        window *= 1.0 - bars;
+        surface *= 1.0 - rail; window *= 1.0 - rail;
+        surface += vec3(0.022) * rail;
         glow += pane_color * untint * window;
       }
 

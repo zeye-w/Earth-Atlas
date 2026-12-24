@@ -1,4 +1,5 @@
 import { festivePlaces, type FestivePlaces } from "./cityFestival.ts";
+import { styleOf } from "./cityStyle.ts";
 import { boatPlaces, lampPlaces } from "./cityFurniture.ts";
 import { buildNet } from "./cityTraffic.ts";
 import type { StreetThings } from "./cityStreets.ts";
@@ -11,7 +12,7 @@ import { checkPlan, drawHeights, drawLight, drawPlan, emptyPlan, plantTrees, roo
 /** Loads a city's plan, builds its buildings, then draws its ground, its light again whenever the Sun has moved, and a finer piece of both around the point looked at. */
 export type PlanRequest = { type: "plan"; url: string | null; terrain?: string; size: number; trees: number; reach: number; lamps: number } | { type: "light"; shadow: readonly [number, number] | null }
   | { type: "detail"; window: PlanWindow; size: number; shadow: readonly [number, number] | null } | { type: "festival"; wished: readonly [number, number] } | { type: "sun"; sun: readonly [number, number, number] };
-export type PlanReply = { type: "buildings"; chunks: MeshChunk[] } | { type: "plan"; half: number; base: string | null; ground: ImageBitmap; heights: ImageBitmap; outpost: [number, number, number] | null; trees: Tree[]; roofs: Uint8Array } | { type: "light"; light: ImageBitmap }
+export type PlanReply = { type: "buildings"; chunks: MeshChunk[]; look: number; green: number } | { type: "plan"; half: number; base: string | null; ground: ImageBitmap; heights: ImageBitmap; outpost: [number, number, number] | null; trees: Tree[]; roofs: Uint8Array } | { type: "light"; light: ImageBitmap }
   | { type: "detail"; window: PlanWindow; ground: ImageBitmap; light: ImageBitmap } | { type: "streets"; things: StreetThings } | { type: "terrain"; terrain: Terrain; chunks: TerrainChunk[]; relief: TerrainImage[]; cover: TerrainImage[] } | { type: "festival"; places: FestivePlaces } | { type: "shade"; shades: TerrainImage[] } | { type: "error"; message: string };
 
 const post = (reply: PlanReply, transfer: Transferable[] = []) => (self as unknown as { postMessage(message: PlanReply, transfer: Transferable[]): void }).postMessage(reply, transfer);
@@ -49,7 +50,7 @@ self.onmessage = async (event: MessageEvent<PlanRequest>) => {
       } else plan = emptyPlan();
       size = request.size;
       const chunks = buildMesh(plan, request.reach, true, terrain);
-      post({ type: "buildings", chunks }, chunks.flatMap((chunk) => [chunk.vertices, chunk.indices.buffer as ArrayBuffer, ...(chunk.ground ? [chunk.ground.buffer as ArrayBuffer] : [])]));
+      post({ type: "buildings", chunks, look: styleOf(plan).look, green: plan.ground ? 0 : styleOf(plan).green }, chunks.flatMap((chunk) => [chunk.vertices, chunk.indices.buffer as ArrayBuffer, ...(chunk.ground ? [chunk.ground.buffer as ArrayBuffer] : [])]));
       const ground = drawPlan(plan, size).transferToImageBitmap(), roofs = roofLevels(plan), heights = drawHeights(plan, size / 2, landmarkBlocks(plan), landmarkFaces(plan)).transferToImageBitmap();
       trees = plantTrees(plan, request.trees, request.reach);
       post({ type: "plan", half: plan.half, base: plan.ground ?? null, ground, heights, outpost: outpostOf(plan, request.reach), trees, roofs }, [ground, heights, roofs.buffer as ArrayBuffer]);

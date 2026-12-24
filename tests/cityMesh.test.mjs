@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { buildMesh, looksOf, tintOf, VERTEX_BYTES } from "../src/fireworks/cityMesh.ts";
+import { buildMesh, looksOf, mansardRoof, PLAIN, signedArea, tintOf, VERTEX_BYTES } from "../src/fireworks/cityMesh.ts";
 import { eiffelTower } from "../src/fireworks/eiffelTower.ts";
 import { orientalPearl } from "../src/fireworks/orientalPearl.ts";
-import { checkPlan } from "../src/fireworks/cityPlan.ts";
+import { styleOf } from "../src/fireworks/cityStyle.ts";
+import { checkPlan, yardsOf } from "../src/fireworks/cityPlan.ts";
 
 const plan = (buildings) => ({ half: 3300, unit: 0.5, water: [], wooded: [], grass: [], roads: [], rails: [], buildings });
 /** 40 x 20 m, wound either way. */
@@ -55,8 +56,8 @@ test("parts may hang above the ground, and what is out of reach is left out", ()
 test("materials follow use and height", () => {
   for (let i = 0; i < 40; i++) {
     assert.ok(tintOf(0, 200, i) < 4 && tintOf(2, 40, i) < 4, "glass");
-    for (const tint of [tintOf(1, 90, i), tintOf(0, 12, i), tintOf(4, 70, i)]) assert.ok(tint >= 4 && tint < 10, "masonry");
-    assert.equal(tintOf(3, 330, i), 13);
+    for (const tint of [tintOf(1, 90, i), tintOf(0, 12, i), tintOf(4, 70, i)]) assert.ok(tint >= 4 && tint < PLAIN, "masonry");
+    assert.equal(tintOf(3, 330, i), PLAIN);
   }
 });
 
@@ -95,4 +96,36 @@ test("stages of one skyscraper look alike, neighbours keep their own look", () =
   const looks = looksOf(plan([stage(600, 400), stage(200, 0), stage(400, 200), [300, 0, 2, 0, 0, [[600, 0, 80, 0, 0, 40, -80, 0]]]]));
   assert.deepEqual(looks[0], looks[1]); assert.deepEqual(looks[2], looks[1]);
   assert.equal(looks[1].number, 1); assert.equal(looks[3].number, 3);
+});
+
+const PARIS = { latitude: 48.86, longitude: 2.3 };
+test("houses are built the way their city builds", () => {
+  assert.equal(styleOf(PARIS).look, 1);
+  assert.equal(styleOf({ latitude: 51.51, longitude: -0.09 }).look, 2);
+  assert.equal(styleOf({}).look, 0);
+  assert.ok(styleOf({ latitude: 31.24, longitude: 121.5 }).green > styleOf({ latitude: 40.71, longitude: -74.01 }).green);
+  const walls = styleOf(PARIS).walls.map((i) => i + 4);
+  for (let i = 0; i < 40; i++) {
+    assert.ok(walls.includes(tintOf(1, 18, i, styleOf(PARIS).walls)));
+    assert.ok(tintOf(1, 90, i, styleOf({ latitude: 51.51, longitude: -0.09 }).walls) < 10, "no brick towers");
+  }
+});
+
+test("a mansard storey starts on a whole storey and leans in, courtyards included", () => {
+  const style = { ...styleOf(PARIS), mansards: 1 }, outer = [-20, -15, 20, -15, 20, 15, -20, 15], court = [-6, -4, -6, 4, 6, 4, 6, -4];
+  const roof = mansardRoof(style, [outer, court], 20, 1);
+  assert.ok(Math.abs(roof.eaves / 3.2 - Math.round(roof.eaves / 3.2)) < 1e-9);
+  assert.equal(roof.faces.length, 8);
+  assert.ok(roof.top > roof.eaves && Math.abs(roof.top - 20) < 1.7);
+  assert.ok(signedArea(roof.lids[0]) < signedArea(outer));
+  assert.ok(Math.abs(signedArea(roof.lids[1])) > Math.abs(signedArea(court)));
+  assert.equal(mansardRoof(style, [outer], 60, 1), null, "too tall");
+  assert.equal(mansardRoof(style, [[0, 0, 2.5, 0, 2.5, 30, 0, 30]], 20, 1), null, "too narrow");
+});
+
+test("lawns lie outside the house they belong to, and none are made up among mountains", () => {
+  const city = { ...plan(Array.from({ length: 60 }, () => [40, 0, 1, 0, 0, [BOX]])), latitude: 31.24, longitude: 121.5 }, lawns = yardsOf(city);
+  assert.ok(lawns.length > 20);
+  for (const { x, y, wide } of lawns) assert.ok(Math.max(Math.abs(x) - 20, Math.abs(y) - 10) >= wide, `${x}, ${y}`);
+  assert.equal(yardsOf({ ...city, alpine: true }).length, 0);
 });
