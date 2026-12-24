@@ -29,7 +29,7 @@ import { lastGood, type LastGood } from "./lastGood.ts";
  * flight-data workflow publishes every 15 minutes (src/flightData.ts), checked
  * and relayed. One upstream request per isolate every FRESH_MS.
  */
-import { FLIGHT_SNAPSHOT_MAX_AGE_MS, FLIGHT_SNAPSHOT_URL, FLIGHT_USER_AGENT, decodeFlights } from "../src/flightData.ts";
+import { FLIGHT_SNAPSHOT_MAX_AGE_MS, FLIGHT_SNAPSHOT_URL, FLIGHT_USER_AGENT } from "../src/flightData.ts";
 
 interface Env extends StatsEnv, DispatchEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -43,12 +43,21 @@ const MAX_SNAPSHOT_BYTES = 5_000_000;
 let cached: { body: string; fetchedAt: number } | null = null;
 let pending: Promise<string> | null = null;
 
-/** The latest snapshot published by the flight-data workflow (see src/flightData.ts for why). */
-/** Throws unless the snapshot is decodable, large enough and recent enough to show. */
+/**
+ * Throws unless the snapshot is complete, large enough and recent enough to show.
+ * The free Workers plan allows 10 ms of CPU per request, and JSON.parse of the
+ * ~0.4 MB snapshot alone takes about that much in a fresh isolate, so the
+ * Worker checks the text instead: the header written by scripts/fetch-flights.mjs,
+ * a complete ending and the number of aircraft. The browser decodes it fully.
+ */
+const HEAD = /^\{"v":1,"source":"[a-z.]+","time":(\d+),"aircraft":\[/;
 function checkFlights(body: string): void {
-  const { time, flights } = decodeFlights(JSON.parse(body));
-  if (flights.length < 100) throw new Error("flight snapshot: only " + flights.length + " aircraft");
-  const age = Date.now() - time;
+  const head = HEAD.exec(body.slice(0, 120));
+  if (!head || !/\]\s*\}\s*$/.test(body.slice(-8))) throw new Error("Unexpected flight snapshot");
+  let count = body.length > head[0].length + 2 ? 1 : 0;
+  for (let at = body.indexOf("],[", head[0].length); at !== -1 && count < 100; at = body.indexOf("],[", at + 3)) count++;
+  if (count < 100) throw new Error("flight snapshot: only " + count + " aircraft");
+  const age = Date.now() - Number(head[1]);
   // Old traffic is not shown as current: the workflow has stopped or its feed failed.
   if (age > FLIGHT_SNAPSHOT_MAX_AGE_MS) throw new Error("flight snapshot is " + Math.round(age / 60_000) + " min old");
 }
