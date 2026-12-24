@@ -1,3 +1,4 @@
+import { styleOf } from "./cityStyle.ts";
 /**
  * The ground of the 3D city: a plan drawn from OpenStreetMap roads, water and
  * green areas (public/data/cities/, built by scripts/city/build-ground.py),
@@ -117,7 +118,7 @@ function strokeRoads(context: Canvas2D, plan: CityPlan, kinds: readonly number[]
 /** No trees this near a launch pad (metres). */
 const PAD_OPEN_M = 480;
 
-export const GROUND_COLOR = "#9b9b98";
+export const GROUND_COLOR = "#8f8e89";
 /** Stands for natural ground in the drawing of a town among mountains: cityTerrain.ts puts meadow, forest, rock or snow there. */
 export const MEADOW_KEY = [64, 192, 64] as const;
 
@@ -295,6 +296,43 @@ function drawMarkings(context: Canvas2D, plan: CityPlan, window: PlanWindow) {
 
 const wholePlan = (plan: CityPlan): PlanWindow => ({ x: 0, y: 0, half: plan.half });
 
+/** A lawn or bed beside a house: its middle, the way it runs, half its length and half its width. */
+export interface Yard { x: number; y: number; ux: number; uy: number; long: number; wide: number; tree: boolean }
+const yards = new WeakMap<CityPlan, Yard[]>();
+/** Greenery between the houses that the map does not show: along some of their walls, as much as is usual in that city. Streets are drawn over it, houses stand on it. */
+export function yardsOf(plan: CityPlan): Yard[] {
+  let found = yards.get(plan);
+  if (found) return found;
+  yards.set(plan, found = []);
+  if (plan.ground || plan.alpine) return found;
+  const { green } = styleOf(plan), random = randomFrom(plan.buildings.length * 31 + 7);
+  for (const [, base, kind, , , rings] of plan.buildings) {
+    if (base || kind === 5 || random() > green) continue;
+    const outer = unpackLine(rings[0], plan.unit);
+    let area = 0;
+    for (let i = 0; i < outer.length; i += 2) { const j = (i + 2) % outer.length; area += outer[i] * outer[j + 1] - outer[j] * outer[i + 1]; }
+    for (let tries = 0; tries < 2; tries++) {
+      const i = Math.floor(random() * outer.length / 2) * 2, j = (i + 2) % outer.length, dx = outer[j] - outer[i], dy = outer[j + 1] - outer[i + 1], length = Math.hypot(dx, dy);
+      if (length < 7) continue;
+      const side = Math.sign(area), wide = 2 + random() * 5, away = wide + 1.6 + random() * 2, nx = dy / length * side, ny = -dx / length * side;
+      found.push({ x: (outer[i] + outer[j]) / 2 + nx * away, y: (outer[i + 1] + outer[j + 1]) / 2 + ny * away, ux: dx / length, uy: dy / length, long: Math.min(26, length * (0.32 + 0.16 * random())), wide, tree: random() < 0.75 });
+    }
+  }
+  return found;
+}
+function drawYards(context: Canvas2D, plan: CityPlan, window: PlanWindow) {
+  for (const { x, y, ux, uy, long, wide } of yardsOf(plan)) {
+    if (Math.abs(x - window.x) > window.half + 30 || Math.abs(y - window.y) > window.half + 30) continue;
+    const corner = (a: number, b: number): [number, number] => [x + ux * a - uy * b, y + uy * a + ux * b];
+    for (const [style, grow] of [["#a3a19a", 0.35], ["#6b7a50", 0]] as const) {
+      context.fillStyle = style;
+      context.beginPath();
+      context.moveTo(...corner(-long - grow, -wide - grow)); context.lineTo(...corner(long + grow, -wide - grow)); context.lineTo(...corner(long + grow, wide + grow)); context.lineTo(...corner(-long - grow, wide + grow));
+      context.closePath(); context.fill();
+    }
+  }
+}
+
 /** Streets, water and green in plain colours; of a small window, with finer road markings. */
 export function drawPlan(plan: CityPlan, size: number, window = wholePlan(plan)): OffscreenCanvas {
   const [canvas, context] = planCanvas(window, size, plan.alpine ? `rgb(${MEADOW_KEY.join(",")})` : plan.ground ?? GROUND_COLOR), fine = 2 * window.half / size < 1;
@@ -302,6 +340,7 @@ export function drawPlan(plan: CityPlan, size: number, window = wholePlan(plan))
     fillAreas(context, plan.grass, plan.unit, "#6e7c57", window);
     fillAreas(context, plan.wooded, plan.unit, "#6c8052", window);
   }
+  if (!plan.alpine && !plan.ground) drawYards(context, plan, window);
   fillAreas(context, plan.water, plan.unit, "#3f5a6a", window);
   context.strokeStyle = "#a59d92"; context.lineWidth = 4;
   for (const rail of plan.rails) {
@@ -468,7 +507,9 @@ export function plantTrees(plan: CityPlan, limit: number, reach: number): Tree[]
     const x = (random() * 2 - 1) * reach, y = (random() * 2 - 1) * reach;
     if (inside(x, y) && at(x, y, 1) > 200 && at(x, y, 0) < 60) park.push({ x, y, height: 8 + random() * 9, tone: random() });
   }
-  // Too many: keep an even sample of both.
-  const all = [...street, ...park], keep = Math.min(1, limit / Math.max(1, all.length));
+  // In the greenery between the houses.
+  const garden = yardsOf(plan).filter(({ x, y, tree }) => tree && inside(x, y) && at(x, y, 0) < 60).map(({ x, y }): Tree => ({ x, y, height: 5 + random() * 6, tone: random() }));
+  // Too many: keep an even sample of all.
+  const all = [...street, ...park, ...garden], keep = Math.min(1, limit / Math.max(1, all.length));
   return all.filter(() => random() < keep);
 }

@@ -7,7 +7,7 @@ export type Point3 = readonly [number, number, number];
 export type FittingKind = "metal" | "wood" | "beacon";
 export interface RoofFace { points: Point3[]; kind: FittingKind }
 /** `rings`: outline counter-clockwise, courtyards clockwise, metres. */
-export interface Roof { rings: readonly (readonly number[])[]; top: number; base: number; area: number; glass: boolean; masonry: boolean; seed: number; tanks: boolean }
+export interface Roof { rings: readonly (readonly number[])[]; top: number; base: number; area: number; glass: boolean; masonry: boolean; seed: number; tanks: boolean; /** Chimney stacks rather than plant rooms. */ chimneys?: boolean }
 
 const PARAPET_M = 1, PARAPET_FROM_M = 12, INSET_M = 0.3;
 /** On smaller roofs and round intricate outlines one hardly sees it, and there are tens of thousands. */
@@ -25,7 +25,7 @@ export function onRoof(rings: Roof["rings"], x: number, y: number): boolean {
 }
 
 /** A ring drawn in by INSET_M, so that a low wall on it never lies in the wall of the house next door; null where it is too cramped. */
-function drawnIn(ring: readonly number[], rings: Roof["rings"]): number[] | null {
+export function drawnIn(ring: readonly number[], rings: Roof["rings"], inset = INSET_M): number[] | null {
   const out: number[] = [], count = ring.length;
   for (let i = 0; i < count; i += 2) {
     const p = (i + count - 2) % count, n = (i + 2) % count;
@@ -33,7 +33,7 @@ function drawnIn(ring: readonly number[], rings: Roof["rings"]): number[] | null
     const a = Math.hypot(ax, ay), b = Math.hypot(bx, by);
     if (a < 0.3 || b < 0.3) return null;
     // The roof lies to the left of every edge.
-    const nx = -ay / a - by / b, ny = ax / a + bx / b, scale = 2 * INSET_M / Math.max(0.5, nx * nx + ny * ny);
+    const nx = -ay / a - by / b, ny = ax / a + bx / b, scale = 2 * inset / Math.max(0.5, nx * nx + ny * ny);
     const x = ring[i] + nx * scale, y = ring[i + 1] + ny * scale;
     if (!onRoof(rings, x, y)) return null;
     out.push(x, y);
@@ -47,7 +47,7 @@ export function roofFittings(roof: Roof): RoofFace[] {
   let state = (Math.imul(seed + 11, 2654435761) ^ 0x5bd1e995) >>> 0;
   const random = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return (state >>> 8) / 16777216; };
 
-  if (top >= PARAPET_FROM_M && height > 3 && area >= PARAPET_AREA) {
+  if (!roof.chimneys && top >= PARAPET_FROM_M && height > 3 && area >= PARAPET_AREA) {
     for (const ring of rings) {
       const line = ring.length <= PARAPET_EDGES * 2 ? drawnIn(ring, rings) : null;
       if (!line) continue;
@@ -95,6 +95,18 @@ export function roofFittings(roof: Roof): RoofFace[] {
   };
 
   const size = Math.sqrt(area);
+  if (roof.chimneys) {
+    // Stacks across the house. The row of pots is one narrow block: there are tens of thousands of stacks, and memory counts.
+    for (let k = 0, count = Math.min(4, 1 + Math.floor(size / 10)); k < count; k++) {
+      const deep = Math.min(2.6, size * 0.16), spot = place(0.38, deep, 0.25, 8, 0.95);
+      if (!spot) continue;
+      const rise = 1.5 + random() * 0.9;
+      box(...spot, 0.38, deep, top, top + rise, "metal");
+      box(...spot, 0.13, deep - 0.25, top + rise, top + rise + 0.55, "wood");
+      taken.push([...spot, 1.2, deep + 0.5]);
+    }
+    return faces;
+  }
   // Lift and stairs.
   const p = Math.min(9, Math.max(1.4, size * (0.13 + 0.07 * random()))), q = Math.min(6, Math.max(1.2, size * (0.09 + 0.05 * random())));
   const room = place(p, q, 0.9, 10, 0.6);
