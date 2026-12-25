@@ -15,7 +15,7 @@ import { StreetLife } from "./streetLife.ts";
 import type { StreetSet } from "./streetPlaces.ts";
 import type { WalkGrid } from "./walkGrid.ts";
 
-let people: Promise<AvatarSet> | null = null, shops: Promise<ImageBitmap> | null = null;
+let people: Promise<AvatarSet> | null = null, peopleEast = false, shops: Promise<ImageBitmap> | null = null;
 export interface Walkable { grid: WalkGrid; set: StreetSet }
 import type { Festival, FestivePlaces } from "./cityFestival.ts";
 import { CityTerrain, LEVEL } from "./cityTerrain.ts";
@@ -452,8 +452,10 @@ export class CityScenery {
       this.behind();
       const { life } = this;
       // Kept for the next walk.
-      people ??= loadAvatars(small ? 6 : 14);
-      people.then((cast) => { if (this.life === life) { life.setCast(cast); this.viewer.scene.requestRender(); } }, (error) => { people = null; console.warn("Nobody about in the streets.", error); });
+      const east = Math.atan2(this.frame[13], this.frame[12]) > Math.PI / 2 && this.frame[14] > 0;
+      if (east !== peopleEast) { people = null; peopleEast = east; }
+      people ??= loadAvatars(small ? 6 : 20, east);
+      people.then((cast) => { if (this.life === life) { life.setCast(cast); this.viewer.scene.requestRender(); } }, (error) => { if (peopleEast === east) people = null; console.warn("Nobody about in the streets.", error); });
       shops ??= loadShops(small);
       shops.then((pictures) => { if (this.buildings) { this.buildings.shops ??= { pictures, signs: drawSigns(tongueOf(this.options.url)) }; this.viewer.scene.requestRender(); } }, (error) => { shops = null; console.warn("Plain shop windows only.", error); });
     } else if (!walker && this.life) {

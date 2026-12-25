@@ -1,12 +1,13 @@
 import { AreaGrid, roadCheck } from "./cityFurniture.ts";
 import { landmarkBlocks, mansardRoof, MASONRY, PLAIN, tintOf } from "./cityMesh.ts";
 import { styleOf } from "./cityStyle.ts";
+import { FOLK } from "./settled.ts";
 import { drivesOnLeft, findJunctions, roadWidth, unpackLine, type CityPlan } from "./cityPlan.ts";
 
 /** Kinds of things on a pavement. */
-export const THINGS = ["kerb", "parked", "bench", "bin", "bollard", "bicycles", "planter", "awning", "cafe", "cornice", "balcony", "unit", "cover", "drain", "pit"] as const;
+export const THINGS = ["kerb", "parked", "bench", "bin", "bollard", "bicycles", "planter", "awning", "cafe", "cornice", "balcony", "unit", "cover", "drain", "pit", "folk"] as const;
 export type Thing = typeof THINGS[number];
-/** Five numbers each: x, y (metres east and north), heading (radians clockwise from north), length or width in metres, and a number from 0 to 1 of its own; for what hangs on a wall (HUNG) that is packed by `hung`. */
+/** Five numbers each: x, y (metres east and north), heading (radians clockwise from north), length or width in metres, and a number from 0 to 1 of its own; for what hangs on a wall (HUNG) that is packed by `hung`. "folk" is where people stand about: its size is one of FOLK (settled.ts). */
 export type StreetSet = Record<Thing, Float32Array>;
 export const THING = 5;
 export const HUNG: ReadonlySet<Thing> = new Set<Thing>(["cornice", "balcony", "unit"]);
@@ -58,7 +59,7 @@ function pits(plan: CityPlan, reach: number, trees: ReadonlyArray<{ x: number; y
 
 /** Illustrative street furniture, parked cars, kerbs and awnings; none of it is mapped. */
 export function streetSet(plan: CityPlan, reach: number, trees: ReadonlyArray<{ x: number; y: number }> = []): StreetSet {
-  const out: Record<Thing, number[]> = { kerb: [], parked: [], bench: [], bin: [], bollard: [], bicycles: [], planter: [], awning: [], cafe: [], cornice: [], balcony: [], unit: [], cover: [], drain: [], pit: [] };
+  const out: Record<Thing, number[]> = { kerb: [], parked: [], bench: [], bin: [], bollard: [], bicycles: [], planter: [], awning: [], cafe: [], cornice: [], balcony: [], unit: [], cover: [], drain: [], pit: [], folk: [] };
   const style = styleOf(plan), asian = (plan.longitude ?? 0) > 90;
   if (!plan.ground) {
     const taken = new AreaGrid(Math.min(plan.half, reach + 60), 1), onRoad = roadCheck(plan, reach + 60), { unit } = plan, gone = landmarkBlocks(plan);
@@ -97,7 +98,11 @@ export function streetSet(plan: CityPlan, reach: number, trees: ReadonlyArray<{ 
             // They face the houses, or stand along the kerb.
             const inward = Math.atan2(nx, ny);
             if (pick < 0.16) out.bin.push(x, y, inward, 1, random());
-            else if (pick < 0.32 && kind < 4 && free(...at(next, half + 1.7), 0.6) && !onRoad(...at(next, half + 1.25), 0.4)) out.bench.push(...at(next, half + 1.25), inward, 1, random());
+            else if (pick < 0.32 && kind < 4 && free(...at(next, half + 1.7), 0.6) && !onRoad(...at(next, half + 1.25), 0.4)) {
+              const own = random(), spot = at(next + 2.4, half + 2.1);
+              out.bench.push(...at(next, half + 1.25), inward, 1, own);
+              if (own * 41 % 1 < 0.25 && free(...spot, 1) && !onRoad(...spot, 1.1) && !close(near, ...spot, 1.5)) out.folk.push(...spot, inward, FOLK.GROUP, own);
+            }
             else if (pick < 0.42) out.bicycles.push(...at(next, half + 1.15), inward, 1, random());
             else if (pick < 0.62) for (let k = -1; k <= 1; k++) { const post = at(next + k * 1.6, half + 0.55); if (!onRoad(...post, 0.3) && !taken.at(...post)) out.bollard.push(...post, heading, 1, random()); }
           }
@@ -170,6 +175,13 @@ export function streetSet(plan: CityPlan, reach: number, trees: ReadonlyArray<{ 
           const extra = random(), clear = !onRoad(x + nx * 2.6, y + ny * 2.6, 0.3) && !taken.at(x + nx * 2.4, y + ny * 2.4);
           if (extra < 0.30 && clear) for (const v of [-1, 1]) shops.cafe.push(x + nx * 1.0 + ax * v * 1.05, y + ny * 1.0 + ay * v * 1.05, heading + 0.3 * (random() - 0.5), 1, random());
           else if (extra < 0.55) for (const v of [-1.6, 1.6]) shops.planter.push(x + nx * 0.45 + ax * v, y + ny * 0.45 + ay * v, heading, 1, random());
+          else {
+            // At the glass, telephoning beside it, or talking where the pavement is wide.
+            const lot = (extra - 0.55) / 0.45, own = lot * 91 % 1, aside = 1.6 * (own - 0.5), from = (away: number): [number, number] => [x + nx * away + ax * aside, y + ny * away + ay * aside];
+            if (lot < 0.17 && !onRoad(...from(1.0), 0.3)) out.folk.push(...from(1.0), heading + Math.PI, FOLK.WINDOW, own);
+            else if (lot >= 0.17 && lot < 0.27) out.folk.push(...from(0.75), heading, FOLK.PHONE, own);
+            else if (lot >= 0.27 && lot < 0.42 && !onRoad(...from(2.3), 1.3) && free(...from(2.3), 1)) out.folk.push(...from(2.3), heading, FOLK.GROUP, own);
+          }
         }
       }
     });
