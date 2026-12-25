@@ -1,3 +1,4 @@
+import { SHOP_SHEET, TRADES } from "./cityShops.ts";
 import { MATERIALS } from "./landmarks/shape.ts";
 const GLAZE = Object.keys(MATERIALS).indexOf("glaze"), LAMP = Object.keys(MATERIALS).indexOf("lamp");
 const STEEL = Object.keys(MATERIALS).indexOf("steel");
@@ -255,6 +256,25 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
       }
       return wall * deep * 0.9;
     }
+    // The same from the pictures of cityShops.ts: at and d as above; pixel: metres to a pixel of the screen; bare: nothing stands in the window (a door).
+    vec4 cityShopTexel(float which, vec2 uv, vec4 cell, float pixel) {
+      // uv from the upper left; cell: its place and size in pixels.
+      const vec2 SHEET = vec2(${SHOP_SHEET.columns * SHOP_SHEET.wide}.0, ${SHOP_SHEET.rows * (SHOP_SHEET.room + SHOP_SHEET.window)}.0);
+      float level = clamp(log2(max(1.0, pixel * float(textureSize(u_shops, 0).x) / ${(SHOP_SHEET.columns * 4.4).toFixed(1)})) - 0.3, 0.0, 5.0), edge = exp2(ceil(level)) * SHEET.x / float(textureSize(u_shops, 0).x);
+      vec2 at = cell.xy + clamp(uv * cell.zw, vec2(edge), cell.zw - edge);
+      return textureLod(u_shops, (at + vec2(mod(which, ${SHOP_SHEET.columns}.0) * ${SHOP_SHEET.wide}.0, floor(which / ${SHOP_SHEET.columns}.0) * ${SHOP_SHEET.room + SHOP_SHEET.window}.0)) / SHEET, level);
+    }
+    vec3 cityShopPicture(vec2 at, vec3 d, float which, float pixel, bool bare) {
+      vec2 show = at + d.xy / d.z * 0.65;
+      vec4 front = vec4(0.0);
+      if (!bare && show.x > 0.0 && show.x < 4.4 && show.y > 0.0 && show.y < ${SHOP_SHEET.show}) front = cityShopTexel(which, vec2(show.x / 4.4, 1.0 - show.y / ${SHOP_SHEET.show}), vec4(0.0, ${SHOP_SHEET.room}.0, ${SHOP_SHEET.wide}.0, ${SHOP_SHEET.window}.0), pixel);
+      if (front.a > 0.97) return pow(front.rgb, vec3(2.2));
+      vec3 t = vec3((d.x > 0.0 ? 4.4 - at.x : at.x) / max(abs(d.x), 1e-4), (d.y > 0.0 ? 3.6 - at.y : at.y) / max(abs(d.y), 1e-4), 5.5 / d.z);
+      vec3 q = vec3(at, 0.0) + d * min(t.x, min(t.y, t.z));
+      float k = ${SHOP_SHEET.eye}.0 / (${SHOP_SHEET.eye}.0 + q.z);
+      vec3 room = cityShopTexel(which, vec2(0.5 + (q.x - 2.2) * k / 4.4, 0.5 - (q.y - 1.8) * k / 3.6), vec4(0.0, 0.0, ${SHOP_SHEET.wide}.0, ${SHOP_SHEET.room}.0), pixel).rgb;
+      return pow(mix(room, front.rgb, front.a), vec3(2.2));
+    }
     vec3 cityFacade(vec3 p, vec3 n, vec3 ray, float far, vec3 tint, float number, float night, float march) {
       // The tint multiplies display values, this shader works in linear ones.
       vec3 untint = pow(1.0 / max(tint, vec3(0.2)), vec3(2.2));
@@ -434,7 +454,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
           random = mix(random, cityHash(vec2(floor(bay), number)), shop);
           size = vec2(4.4, 4.2); origin = vec2(bay, height / 4.2);
           // Joinery that shows from the street: a door in some bays, mullions, a panel below and a painted board above.
-          float fine = (1.0 - smoothstep(0.02, 0.06, wb)) * shop, trade = cityHash(vec2(floor(bay / 2.0), number + 77.0));
+          float fine = (1.0 - smoothstep(0.02, 0.06, wb)) * shop, trade = cityHash(vec2(floor(bay / 2.0), number + 77.0)), sort = floor(fract(trade * 41.0) * ${TRADES.length}.0);
           if (fine > 0.0) {
             float x = (fract(bay) - 0.5) * 4.4, open = step(0.62, cityHash(vec2(floor(bay), number + 5.0))), thick = 0.045;
             vec3 dye = trade < 0.22 ? vec3(0.045, 0.10, 0.075) : trade < 0.40 ? vec3(0.17, 0.035, 0.035) : trade < 0.58 ? vec3(0.035, 0.055, 0.11) : trade < 0.80 ? vec3(0.035) : vec3(0.36, 0.33, 0.28);
@@ -448,6 +468,17 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
             float edge = board * max(step(height, 3.40), step(3.92, height));
             wall = mix(wall, dye * (0.9 + 0.2 * cityNoise(vec2(along, height) * 5.0)), fine * max(joinery, board) * step(abs(x), 2.06));
             wall = mix(wall, wall * 1.5 + 0.02, fine * edge);
+            // What is sold here, in raised letters.
+            if (u_shopped > 0.5 && far < 160.0 && mod(floor(bay), 2.0) < 0.5) {
+              vec2 spot = vec2(x / 3.7 + 0.5, 0.5 - (height - 3.665) / 0.46);
+              if (spot.x > 0.0 && spot.x < 1.0 && spot.y > 0.02 && spot.y < 0.98) {
+                float level = clamp(log2(max(1.0, max(fwidth(run), wr) * 512.0 / 3.7)), 0.0, 4.0);
+                float letter = textureLod(u_signs, vec2(spot.x, (sort + spot.y) / ${TRADES.length}.0), level).a, under = textureLod(u_signs, vec2(spot.x + 0.004, (sort + spot.y - 0.07) / ${TRADES.length}.0), level).a;
+                bool pale = trade >= 0.80;
+                wall = mix(wall * (1.0 - 0.55 * under * fine), pale ? vec3(0.035) * untint : vec3(0.78, 0.66, 0.42) * untint, letter * fine);
+                if (!pale) glow += vec3(1.0, 0.80, 0.50) * untint * letter * fine * lamps * 0.9;
+              }
+            }
             // Lamps along the board after dark.
             glow += vec3(1.0, 0.72, 0.40) * untint * fine * board * lamps * 0.55 * exp(-3.0 * abs(fract(along / 1.1) - 0.5)) * (1.0 - smoothstep(3.4, 4.0, height));
             float pane_here = step(abs(x), 1.98) * step(height, 3.24) * step(0.02, height) * (1.0 - joinery);
@@ -463,7 +494,14 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         float who = cityHash(id + 5.7), mood = cityHash(id + 2.9);
         vec3 seen = vec3(0.42);
         bool street_shop = shop > 0.5 && far < 140.0;
-        if (street_shop && window > 0.02) seen = cityShop(vec2(fract(origin.x) * 4.4, height), d, id);
+        if (street_shop && window > 0.02) {
+          float bay = floor(origin.x), which = floor(fract(cityHash(vec2(floor(bay / 2.0), number + 77.0)) * 41.0) * ${TRADES.length}.0);
+          vec2 at = vec2(fract(origin.x) * 4.4, height);
+          // The neighbouring bay of the same shop is its mirror image.
+          bool other = mod(bay, 2.0) > 0.5;
+          if (u_shopped > 0.5) seen = cityShopPicture(other ? vec2(4.4 - at.x, at.y) : at, other ? vec3(-d.x, d.yz) : d, which, max(w.x * module.x, w.y * module.y), cityHash(vec2(bay, number + 5.0)) > 0.62);
+          else seen = cityShop(at, d, id);
+        }
         else if (inside > 0.02 && window > 0.02) seen = mix(seen, cityRoom(fract(room) * R.xy, d, R, id, curtain || shop > 0.5 ? 1.0 : 0.0), inside);
         // Some have a blind down, part of the way or all of it.
         float hem = 1.0 - 1.4 * cityHash(id + 8.1), blind = inside * step(0.62, who) * step(hem, fract(origin.y)) * (1.0 - step(0.5, shop));
@@ -495,7 +533,8 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         vec3 lamp = curtain || shop > 0.5 ? mix(vec3(1.0, 0.80, 0.55), vec3(0.93, 0.95, 1.0), smoothstep(0.45, 1.0, mood / max(chance, 0.05))) : mix(vec3(1.0, 0.56, 0.24), vec3(1.0, 0.80, 0.56), who);
         vec3 room_light = mix(vec3(0.16, 0.17, 0.18) * (0.4 + 0.6 * sky), lamp * power * lit * 1.9 + 0.005, lamps);
         // Shops keep their lights on by day too.
-        if (street_shop) { room_light = max(room_light, vec3(0.34, 0.31, 0.27) * mix(1.0, 0.9, night)); if (lit < 0.5 && lamps > 0.5) room_light *= 0.12; }
+        if (street_shop && u_shopped > 0.5) room_light = mix(vec3(0.62, 0.60, 0.57), vec3(0.74, 0.66, 0.54) * (lit < 0.5 ? 0.14 : 0.8 + 0.4 * who), lamps);
+        else if (street_shop) { room_light = max(room_light, vec3(0.34, 0.31, 0.27) * mix(1.0, 0.9, night)); if (lit < 0.5 && lamps > 0.5) room_light *= 0.12; }
         vec3 pane_color = seen * room_light * mix(metal, vec3(1.0), night) * (1.0 - fresnel) + mirrored * metal * fresnel;
 
         // The wall's thickness: the head and one side of an opening lie in shade.

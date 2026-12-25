@@ -92,3 +92,18 @@ test("what hangs on a wall fits its windows", () => {
   const { cornice, balcony, unit } = streetSet(load("paris"), 900);
   assert.ok(cornice.length > 1_000 && balcony.length > cornice.length && !unit.length);
 });
+
+test("every shop has its picture's place and a sign in each language", async () => {
+  const source = readFileSync(new URL("../src/fireworks/cityShops.ts", import.meta.url), "utf8"), script = readFileSync(new URL("../scripts/shops/build.py", import.meta.url), "utf8");
+  const listed = (text) => [...text.matchAll(/"([^"]+)"/g)].map(([, word]) => word), trades = listed(/TRADES = \[(.*?)\]/.exec(source)[1]);
+  assert.deepEqual(trades, listed(/^SHOPS = \[(.*?)\]/m.exec(script)[1]));
+  const tongues = [...source.matchAll(/^  (fr|en|de|ja|zh): \[(.*?)\],$/gm)];
+  assert.equal(tongues.length, 5);
+  for (const [, tongue, words] of tongues) assert.equal(listed(words).length, trades.length, tongue);
+  const { columns, rows, wide, room, window } = Function("return (" + /SHOP_SHEET = (\{.*?\})/.exec(source)[1] + ")")();
+  assert.equal(columns * rows, trades.length);
+  // The picture's own size, from its header (extended WebP).
+  const file = readFileSync(new URL("../public/data/shops/shops.webp", import.meta.url));
+  assert.equal(file.toString("latin1", 12, 16), "VP8X"); assert.deepEqual([file.readUIntLE(24, 3) + 1, file.readUIntLE(27, 3) + 1], [columns * wide, rows * (room + window)]);
+  assert.ok(file.length < 1.2e6);
+});
