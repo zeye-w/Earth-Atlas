@@ -20,6 +20,7 @@ import { festivalAt, sleighAt, treeSize, wishedSpot, type CityFestival, type Fes
 import { CLOUD_M, SkyVeil, veilAt } from "./skyVeil.ts";
 import { CityScenery } from "./cityScenery.ts";
 import { rememberSound, soundWanted, StreetSound } from "./streetSound.ts";
+import { SteadyShadows } from "./steadyShadows.ts";
 
 /** The city view draws buildings only this far from its centre (metres). */
 const CITY_RADIUS_M = 3_000;
@@ -169,6 +170,7 @@ export class CityContext {
   private airShown = true;
   private logDepth: { log: boolean; near: number; ratio: number } | null = null;
   private liveNight = 0;
+  private steady: SteadyShadows | null = null;
   private arrived = false;
   private viewedId: string | null = null;
   private lightBefore: CityLight | null = null;
@@ -296,7 +298,10 @@ export class CityContext {
         night = Math.max(night, 0.20 * conditions.rain, 0.12 * conditions.snowfall);
         // Real shadows, on each other too, only where the graphics card has room; painted ones on the ground otherwise.
         const cast = currentRenderQuality() === "high";
-        this.useShadows(cast && night < 1);
+        this.useShadows(cast && night < 1, !launch);
+        const steps = this.walk ? this.walk.walker : null;
+        // On foot, trees close by are drawn by streetLife.ts instead and fade over as one goes.
+        if (this.steady) this.steady.key = [time, conditions.snow > 0, feast, steps && Math.round(steps.east / 8), steps && Math.round(steps.north / 8)].join();
         this.liveNight = night;
         this.drawn = { conditions, night, season: time };
         scenery.setSun(sun, night, cast, dusk, conditions, time);
@@ -530,7 +535,9 @@ export class CityContext {
   }
 
   /** The buildings' shadows on the ground and each other. */
-  private useShadows(on: boolean): void {
+  private useShadows(on: boolean, standing = false): void {
+    // Not at a launch site, where what throws the shadow takes off.
+    if ((on && standing) !== (this.steady !== null)) { this.steady?.dispose(); this.steady = on && standing ? new SteadyShadows(this.viewer) : null; }
     if (on === this.shadowsOn) return;
     this.shadowsOn = on;
     const map = this.viewer.scene.shadowMap;
