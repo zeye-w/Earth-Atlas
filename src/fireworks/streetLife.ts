@@ -5,7 +5,9 @@ import type { CityStreets } from "./cityStreets.ts";
 import type { StreetNet } from "./cityTraffic.ts";
 import type { Blocked } from "./cityWalk.ts";
 import { Avatars, type AvatarSet } from "./avatars.ts";
+import { CLIP } from "./avatarPoses.ts";
 import { PassersBy } from "./passersBy.ts";
+import { modelOf, settle, SETTLED, type Haunt } from "./settled.ts";
 import * as models from "./streetModels.ts";
 import { M } from "./streetModels.ts";
 import { WALL_TINTS } from "./cityMesh.ts";
@@ -14,8 +16,8 @@ import { HUNG, THING, THINGS, unhung, type StreetSet, type Thing } from "./stree
 /** Within these distances (metres) trees and cars are drawn in detail here, and left out of cityStreets.ts. */
 export const NEAR_TREES_M = 230, LEAFY_TREES_M = 72, NEAR_CARS_M = 110;
 /** How far each thing on the pavement is drawn. */
-const REACH: Record<Thing, number> = { kerb: 85, parked: 80, bench: 70, bin: 70, bollard: 60, bicycles: 60, planter: 60, awning: 130, cafe: 60, cornice: 170, balcony: 130, unit: 95 };
-const MOST: Record<Thing, number> = { kerb: 700, parked: 130, bench: 60, bin: 60, bollard: 180, bicycles: 50, planter: 90, awning: 220, cafe: 80, cornice: 260, balcony: 620, unit: 320 };
+const REACH: Record<Thing, number> = { kerb: 85, parked: 80, bench: 85, bin: 70, bollard: 60, bicycles: 60, planter: 60, awning: 130, cafe: 80, cornice: 170, balcony: 130, unit: 95, folk: 105 };
+const MOST: Record<Thing, number> = { kerb: 700, parked: 130, bench: 60, bin: 60, bollard: 180, bicycles: 50, planter: 90, awning: 220, cafe: 120, cornice: 260, balcony: 620, unit: 320, folk: 60 };
 /** The walls' tints, a colour in one number. */
 const WALL_PAINTS = WALL_TINTS.map((hex) => parseInt(hex.slice(1), 16));
 /** Closer than this cars have all their corners. */
@@ -23,6 +25,8 @@ const FINE_CARS_M = 26;
 /** Closer than this people have all their corners. */
 const PEOPLE_CLOSE_M = 20;
 const PEOPLE_REACH_M = 135, FLOATS = 12;
+/** Settled people that are allowed for, beside those who walk. */
+const SETTLED_MOST = 80;
 
 const VS = `
 in vec3 a_corner;
@@ -347,9 +351,11 @@ export class StreetLife {
   private readonly eye = new Cartesian3();
   private readonly toCity: Matrix4;
   private resources: Destroyable[] = [];
-  private gathered = { east: Infinity, north: Infinity };
+  private gathered = { east: Infinity, north: Infinity, rain: false, late: false };
   private bodies: Array<[number, number, number]> = [];
   private still: number[] = [];
+  /** Who sits or stands about (settled.ts). */
+  private settled: number[] = [];
   private last = 0;
   private built = false;
   private shared: Record<string, () => unknown> = {};
@@ -364,15 +370,15 @@ export class StreetLife {
     crowd("brolly", models.umbrella(), options.people, PEOPLE_REACH_M);
     for (const [kind, most] of [["saloon", 260], ["suv", 160], ["van", 60]] as const) { crowd(kind, models[kind](), 60, NEAR_CARS_M); crowd(kind + "Far", models[kind](false), most, NEAR_CARS_M); } crowd("bus", models.bus(), 24, NEAR_CARS_M);
     if (options.ground) { crowd("tree0", models.spruce(3), 130, LEAFY_TREES_M); crowd("far0", models.spruce(3, 9), 330, NEAR_TREES_M, LEAFY_TREES_M); } else for (let i = 0; i < 3; i++) { crowd("tree" + i, models.leafyTree(11 + i * 7, options.small ? 300 : 560), 60, LEAFY_TREES_M); crowd("far" + i, models.leafyTree(11 + i * 7, 84, true), options.small ? 90 : 190, NEAR_TREES_M, LEAFY_TREES_M); }
-    for (const thing of THINGS) if (thing !== "parked") crowd(thing, models[thing](), MOST[thing], REACH[thing]);
+    for (const thing of THINGS) if (thing !== "parked" && thing !== "folk") crowd(thing, models[thing](), MOST[thing], REACH[thing]);
     this.shade = { shape: models.patch(), most: 600, reach: 75, from: 0, rows: new Float32Array(600 * FLOATS), count: 0, fresh: true };
     const draw = (state: FrameState) => { const { command } = this.shade; if (!this.destroyed && command && this.shade.count && state.passes.render) state.commandList.push(command); };
     this.shades = { update: draw, isDestroyed: () => this.destroyed, destroy: () => undefined };
   }
 
   /** The people have arrived: from now on they are about. */
-  setCast(cast: AvatarSet): void { this.cast = cast; if (this.people) for (let i = 0; i < this.people.count; i++) this.people.stride[i] = cast.people[this.who(i)].stride * Avatars.sizeOf(this.people.who[i]); }
-  private who(i: number): number { return Math.floor(this.people!.who[i] * 97 % 1 * this.cast!.people.length); }
+  setCast(cast: AvatarSet): void { this.cast = cast; this.gathered.east = Infinity; if (this.people) for (let i = 0; i < this.people.count; i++) this.people.stride[i] = cast.people[this.who(i)].stride * Avatars.sizeOf(this.people.who[i]); }
+  private who(i: number): number { return modelOf(this.people!.who[i], this.cast!.picks); }
 
   /** Whether something slim or low is in the way: a trunk, a lamp post, a parked car. */
   readonly solid: Blocked = (east, north) => this.bodies.some(([x, y, r]) => Math.abs(x - east) < r + 0.35 && Math.hypot(x - east, y - north) < r + 0.35);
@@ -400,18 +406,21 @@ export class StreetLife {
   /** What stands still, looked up anew after a few steps. */
   private gather(): void {
     const { east, north } = this.walker, { set, trees, ground } = this.options, floor = (x: number, y: number) => ground?.(x, y) ?? 0, MORE = 7;
-    this.gathered = { east, north };
-    this.bodies = []; this.still = [];
+    const { cast } = this, rain = this.wet > 0.35, late = this.night > 0.5, settled: number[] = [];
+    this.gathered = { east, north, rain, late };
+    this.bodies = []; this.still = []; this.settled = settled;
     for (const thing of THINGS) {
       const list = set[thing], crowd = this.crowds[thing];
       if (crowd) crowd.count = 0;
-      for (const i of this.around(thing, list, THING, REACH[thing] + MORE, crowd?.most ?? MOST.parked)) {
+      for (const i of this.around(thing, list, THING, REACH[thing] + MORE, crowd?.most ?? Math.ceil(MOST[thing] * (this.options.small ? 0.6 : 1)))) {
         const [x, y, heading, size, own] = list.subarray(i, i + THING), sin = Math.sin(heading), cos = Math.cos(heading), z = floor(x, y);
         if (thing === "parked") {
           this.still.push(x, y, sin, cos, size, own, z);
           for (const v of [-1.35, 0, 1.35]) this.bodies.push([x + sin * v, y + cos * v, 0.85]);
           continue;
         }
+        if (cast && (thing === "bench" || thing === "cafe" || thing === "folk")) settle(thing satisfies Haunt, x, y, heading, size, own, z, REACH[thing] - 8, cast.picks, rain, late, settled);
+        if (thing === "folk") continue;
         if (HUNG.has(thing)) { const [high, tint] = unhung(own); this.add(crowd, x, y, sin, cos, thing === "unit" ? 1 : size, 1, 1, WALL_PAINTS[tint] ?? 0, z + high, 0, 0, 1); continue; }
         this.add(crowd, x, y, sin, cos, thing === "awning" ? size : 1, thing === "kerb" ? size : 1, 1, thing === "bicycles" ? Math.floor(own * 8) : own, z, 0, 0, thing === "bicycles" ? -2 : 0);
         if (thing === "bench" || thing === "bicycles") for (const v of [-0.5, 0.5]) this.bodies.push([x + cos * v, y - sin * v, thing === "bench" ? 0.30 : 0.45]);
@@ -419,6 +428,12 @@ export class StreetLife {
         else if (thing === "planter" || thing === "cafe") this.bodies.push([x, y, thing === "cafe" ? 0.7 : 0.4]);
       }
     }
+    for (let i = 0; i < settled.length; i += SETTLED) {
+      const seated = settled[i + 6] <= CLIP.SIT_LOOK ? 0.25 : 0, x = settled[i] + settled[i + 2] * seated, y = settled[i + 1] + settled[i + 3] * seated;
+      // Somebody who comes where the walker stands does not hold them fast.
+      if (Math.hypot(x - east, y - north) > 0.8) this.bodies.push([x, y, 0.27]);
+    }
+    if (this.people) this.people.settled = settled;
     const kinds = ground ? 1 : 3;
     for (let k = 0; k < kinds; k++) this.crowds["tree" + k].count = this.crowds["far" + k].count = 0;
     for (const i of this.around("trees", trees, 4, NEAR_TREES_M + MORE, 620)) {
@@ -465,6 +480,13 @@ export class StreetLife {
         if (rain) { const [a, b, c] = avatars.set.people[model].hand, size = Avatars.sizeOf(who); this.add(crowds.brolly, x + (cos * a + sin * b) * size, y + (cos * b - sin * a) * size, sin, cos, 1, 1, 1, who, z + c * size); }
       }
     }
+    const { settled } = this;
+    if (avatars) for (let i = 0; i < settled.length; i += SETTLED) {
+      const x = settled[i], y = settled[i + 1], far = Math.hypot(x - east, y - north), clip = settled[i + 6], z = settled[i + 4], seated = clip <= CLIP.SIT_LOOK;
+      if (far > settled[i + 10]) continue;
+      avatars.add(settled[i + 5], far < PEOPLE_CLOSE_M, x, y, settled[i + 2], settled[i + 3], z, settled[i + 9], clip, settled[i + 7], settled[i + 8]);
+      if (far < 60) this.add(shade, x, y, settled[i + 2], settled[i + 3], 0.19, seated ? 0.24 : 0.13, seated ? 1.25 : 1.65, seated ? 0.4 : 0.5, z);
+    }
     for (const [name, a, b, high] of [["bin", 0.22, 0.22, 1], ["bench", 0.8, 0.25, 0.75], ["cafe", 0.9, 0.28, 0.75], ["planter", 0.42, 0.2, 0.85], ["bicycles", 0.42, 0.75, 0.8]] as const) {
       const { rows, count } = crowds[name];
       for (let i = 0; i < count; i++) { const at = i * FLOATS; if (Math.hypot(rows[at] - east, rows[at + 1] - north) < 40) this.add(shade, rows[at], rows[at + 1], rows[at + 2], rows[at + 3], a, b, high, name === "bicycles" ? 0.15 : 0.55, rows[at + 8]); }
@@ -475,10 +497,10 @@ export class StreetLife {
     if (this.destroyed || !frameState.passes.render) return;
     const { walker, gathered } = this, now = performance.now(), seconds = this.last ? Math.min(0.12, (now - this.last) / 1000) : 0;
     this.last = now;
-    if (Math.hypot(walker.east - gathered.east, walker.north - gathered.north) > 6) this.gather();
+    if (Math.hypot(walker.east - gathered.east, walker.north - gathered.north) > 6 || gathered.rain !== this.wet > 0.35 || gathered.late !== this.night > 0.5) this.gather();
     this.move(seconds);
     if (!this.built) { this.built = true; this.build(frameState.context); }
-    if (this.cast && !this.avatars) this.avatars = new Avatars(frameState.context, this.cast, Math.ceil(this.options.people / this.cast.people.length * 2.5), this.options.frame, { ...this.shared, u_reach: () => PEOPLE_REACH_M });
+    if (this.cast && !this.avatars) this.avatars = new Avatars(frameState.context, this.cast, Math.ceil((this.options.people + SETTLED_MOST) / this.cast.people.length * 2.5), this.options.frame, { ...this.shared, u_reach: () => PEOPLE_REACH_M });
     this.avatars?.draw(frameState.commandList);
     Matrix4.multiplyByPoint(this.toCity, frameState.camera.positionWC, this.eye);
     for (const crowd of [...Object.values(this.crowds), this.shade]) {
