@@ -19,11 +19,14 @@ import { festivalAt, sleighAt, treeSize, wishedSpot, type CityFestival, type Fes
 import { CLOUD_M, SkyVeil, veilAt } from "./skyVeil.ts";
 import { CityScenery } from "./cityScenery.ts";
 import { CitySplats } from "./citySplats.ts";
+import { rememberSound, soundWanted, StreetSound } from "./streetSound.ts";
 
 /** The city view draws buildings only this far from its centre (metres). */
 const CITY_RADIUS_M = 3_000;
 /** The point looked at stays within this part of the buildings' radius. */
 const CAMERA_REACH = 0.8;
+/** Church bells are heard in these. */
+const CHURCHES: ReadonlySet<string> = new Set(["paris", "london", "washington", "zermatt"]);
 /** Below this height the city's own ground and sky stand in for the globe. */
 const SCENERY_HEIGHT_M = CLOUD_M;
 /** Shadows reach this far from the camera (metres). */
@@ -90,6 +93,10 @@ function setWalking(next: boolean) { if (walking !== next) { walking = next; lis
 export function walkCity(on: boolean): void { toggleWalk?.(on); }
 /** The stick of a touch screen: -1 to 1 ahead and to the right. */
 export function steerWalk(ahead: number, right: number): void { steer?.(ahead, right); }
+let sound = soundWanted(), setSound: ((on: boolean) => void) | null = null;
+/** Whether a walk is to be heard. */
+export const isStreetSoundOn = () => sound;
+export function setStreetSound(on: boolean): void { sound = on; rememberSound(on); setSound?.(on); listeners.forEach(listener => listener()); }
 export function setCityWeather(next: CityWeather) { weather = next; listeners.forEach(listener => listener()); }
 export function setCitySeason(next: CitySeason) { season = next; listeners.forEach(listener => listener()); }
 function publishNow(next: CityNow) {
@@ -172,6 +179,9 @@ export class CityContext {
   private walkAsked = 0;
   private walkAgain = false;
   private walkable: { set: StreetSet; solid: Blocked } | null = null;
+  private sound: StreetSound | null = null;
+  /** The weather, light and season drawn last. */
+  private drawn = { conditions: CLEAR, night: 0, season: "summer" as Season };
   private lens: { near: number; fov: number; ratio: number } | null = null;
   /** A show moves the camera itself. */
   guided = false;
@@ -288,6 +298,7 @@ export class CityContext {
         const cast = currentRenderQuality() === "high";
         this.useShadows(cast && night < 1);
         this.liveNight = night;
+        this.drawn = { conditions, night, season: time };
         scenery.setSun(sun, night, cast, dusk, conditions, time);
         if (!launch) scenery.setFestival(feast, wished, (sleigh || feast === "lunar") && night > 0.2, site.id!);
         this.film?.set(Boolean(this.walk && this.walk.height < STREET_LIFE_BELOW_M), sun, up, night, dusk, Math.max(conditions.overcast, conditions.fog));
@@ -336,9 +347,12 @@ export class CityContext {
     if (this.walk?.leaving) { this.walkAgain = true; return; }
     if (!scenery || !camera || this.walk || this.walkAsked === generation || !this.arrived || status !== "ready") return;
     this.walkAsked = generation;
+    // Within the click: later the browser would keep it silent.
+    this.listen();
     const { grid, set } = await scenery.walkGrid();
     this.walkAsked = -1;
-    if (generation !== this.generation || this.guided || this.walk || this.viewer.isDestroyed()) return;
+    if (generation !== this.generation) return;
+    if (this.guided || this.walk || this.viewer.isDestroyed()) { this.hush(); return; }
     const solid = blockedLookup(grid.bits, grid.half, grid.cell);
     this.walkable = { set, solid };
     // Looked up each time: the feast may change under way.
@@ -349,7 +363,7 @@ export class CityContext {
       return solid(east, north) || bodies.some(([x, y, r]) => Math.abs(x - east) < r && Math.hypot(x - east, y - north) < r);
     };
     const { view } = camera, tight = roomFor((east, north) => Math.hypot(east, north) > WALK_REACH_M || blocked(east, north)), at = freePlace(view.east, view.north, tight);
-    if (!at) return;
+    if (!at) { this.hush(); return; }
     const start = { east: at[0], north: at[1], heading: openHeading(at[0], at[1], view.heading, blocked), pitch: 0.06 };
     camera.setActive(false);
     this.walk = new CityWalk(this.viewer, frame, {
@@ -359,12 +373,27 @@ export class CityContext {
     setWalking(true);
   }
 
+  /** The sounds of the street, from now to the end of the walk. */
+  private listen(): void {
+    this.hush();
+    const church = CHURCHES.has(this.viewedId ?? ""), mountain = Boolean(MOUNTAINS[this.viewedId ?? ""]);
+    const heard = this.sound = new StreetSound(() => {
+      const { walk, scenery, walkable, drawn: { conditions, night, season } } = this;
+      if (!walk || !scenery || !walkable) return null;
+      const { east, north, heading } = walk.walker;
+      return { ...conditions, night, season, church, mountain, east, north, heading, height: walk.height, steps: walk.steps, solid: walkable.solid, ...scenery.heard };
+    }, sound);
+    setSound = (on) => heard.set(on);
+  }
+  private hush(): void { if (!this.sound) return; this.sound.close(); this.sound = null; setSound = null; }
+
   /** Up again, to a view of the place one has come to or another one. */
   private stopWalk(frame: Matrix4, to?: CityOrbit): void {
     this.walkAgain = false;
     const { walk, camera } = this;
     if (!walk || !camera || walk.leaving) return;
     const { east, north, heading } = walk.walker, orbit = to ?? { east, north, heading, distance: 620, pitch: 0.42 };
+    this.hush();
     setWalking(false);
     walk.leave({ ...camera.stand(orbit), heading: orbit.heading }, () => { if (this.walk !== walk) return; this.walk = null; camera.resume(orbit); this.viewer.scene.requestRender(); if (this.walkAgain) void this.startWalk(frame); this.walkAgain = false; });
   }
@@ -374,6 +403,7 @@ export class CityContext {
     const { walk, camera } = this;
     if (!walk) return;
     this.walk = null;
+    this.hush();
     walk.dispose();
     camera?.resume({ east: walk.walker.east, north: walk.walker.north, heading: walk.walker.heading, distance: 620, pitch: 0.42 });
     setWalking(false);
@@ -519,6 +549,7 @@ export class CityContext {
 
   hide(): void {
     this.generation++;
+    this.hush();
     this.removers.splice(0).forEach(remove => remove());
     if (!this.viewer.isDestroyed()) {
       this.useLight(null);

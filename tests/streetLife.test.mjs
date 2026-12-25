@@ -71,7 +71,7 @@ test("a car stops for somebody on foot, and goes on afterwards", () => {
 
 test("the people's data is whole, and small enough to fetch", () => {
   const at = (name) => new URL("../public/data/people/" + name, import.meta.url), bin = readFileSync(at("people.bin")), list = checkAvatars(JSON.parse(readFileSync(at("people.json"))), bin.length);
-  assert.ok(list.people.length >= 12 && bin.length < 2e6);
+  assert.ok(list.people.length === 20 && bin.length < 2e6);
   let pictures = 0;
   for (const { name, vertices: [from, count], near, far, stride, hand } of list.people) {
     pictures += readFileSync(at(name + ".webp")).length;
@@ -79,7 +79,7 @@ test("the people's data is whole, and small enough to fetch", () => {
     for (let i = 0; i < count; i += 17) { const o = from + i * 24, weights = [0, 1, 2, 3].map((k) => bin[o + 20 + k]); assert.equal(weights.reduce((a, b) => a + b), 255); assert.ok([0, 1, 2, 3].every((k) => bin[o + 16 + k] < list.bones)); }
     assert.ok(near[1] / 3 <= 3_500 && far[1] / 3 <= 800 && stride > 1 && stride < 1.7 && hand[2] > 1.2 && hand[2] < 1.6, name);
   }
-  assert.ok(pictures < 2e6 && readFileSync(at("LICENSE.txt"), "utf8").includes("MIT License"));
+  assert.ok(pictures < 2.4e6 && readFileSync(at("LICENSE.txt"), "utf8").includes("MIT License"));
 });
 
 test("what hangs on a wall fits its windows", () => {
@@ -91,4 +91,19 @@ test("what hangs on a wall fits its windows", () => {
   }
   const { cornice, balcony, unit } = streetSet(load("paris"), 900);
   assert.ok(cornice.length > 1_000 && balcony.length > cornice.length && !unit.length);
+});
+
+test("every shop has its picture's place and a sign in each language", async () => {
+  const source = readFileSync(new URL("../src/fireworks/cityShops.ts", import.meta.url), "utf8"), script = readFileSync(new URL("../scripts/shops/build.py", import.meta.url), "utf8");
+  const listed = (text) => [...text.matchAll(/"([^"]+)"/g)].map(([, word]) => word), trades = listed(/TRADES = \[(.*?)\]/.exec(source)[1]);
+  assert.deepEqual(trades, listed(/^SHOPS = \[(.*?)\]/m.exec(script)[1]));
+  const tongues = [...source.matchAll(/^  (fr|en|de|ja|zh): \[(.*?)\],$/gm)];
+  assert.equal(tongues.length, 5);
+  for (const [, tongue, words] of tongues) assert.equal(listed(words).length, trades.length, tongue);
+  const { columns, rows, wide, room, window } = Function("return (" + /SHOP_SHEET = (\{.*?\})/.exec(source)[1] + ")")();
+  assert.equal(columns * rows, trades.length);
+  // The picture's own size, from its header (extended WebP).
+  const file = readFileSync(new URL("../public/data/shops/shops.webp", import.meta.url));
+  assert.equal(file.toString("latin1", 12, 16), "VP8X"); assert.deepEqual([file.readUIntLE(24, 3) + 1, file.readUIntLE(27, 3) + 1], [columns * wide, rows * (room + window)]);
+  assert.ok(file.length < 1.2e6);
 });

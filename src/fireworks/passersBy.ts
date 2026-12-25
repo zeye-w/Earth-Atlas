@@ -1,5 +1,6 @@
 import type { StreetNet } from "./cityTraffic.ts";
 import type { Blocked } from "./cityWalk.ts";
+import { SETTLED } from "./settled.ts";
 
 const CELL = 60, STRIDE_M = 1.5;
 /** How far from the walker they come and go. */
@@ -20,6 +21,8 @@ export class PassersBy {
   readonly stride: Float32Array;
   /** 0 to 1, which one it is. */
   readonly who: Float32Array;
+  /** Who sits or stands about, to be walked round. */
+  settled: readonly number[] = [];
   private readonly net: StreetNet;
   private readonly blocked: Blocked;
   private readonly cells = new Map<string, number[]>();
@@ -101,7 +104,7 @@ export class PassersBy {
   }
 
   advance(seconds: number, east: number, north: number): void {
-    const { places, gait, net } = this, share = 1 - Math.exp(-6 * seconds);
+    const { places, gait, net, settled } = this, share = 1 - Math.exp(-6 * seconds);
     for (let i = 0; i < this.count; i++) {
       const at = i * 4, away = Math.hypot(places[at] - east, places[at + 1] - north);
       if (this.corner[i] < 0 || away > FARTHEST_M + 12) { this.enter(i, east, north, NEAREST_M); continue; }
@@ -133,6 +136,12 @@ export class PassersBy {
       }
       // They step aside for the one who walks here.
       if (away < 1.1) { const push = (1.1 - away) * share, ux = away > 0.01 ? (places[at] - east) / away : 1, uy = away > 0.01 ? (places[at + 1] - north) / away : 0; places[at] += ux * push; places[at + 1] += uy * push; }
+      for (let k = 0; k < settled.length; k += SETTLED) {
+        const dx = places[at] - settled[k], dy = places[at + 1] - settled[k + 1];
+        if (dx > 0.7 || dx < -0.7 || dy > 0.7 || dy < -0.7) continue;
+        const near = Math.hypot(dx, dy), push = (0.7 - near) * share;
+        if (push > 0 && near > 0.01) { places[at] += dx / near * push; places[at + 1] += dy / near * push; }
+      }
       gait[i * 2] = (gait[i * 2] + moved / this.stride[i] * 2 * Math.PI) % (2 * Math.PI);
       gait[i * 2 + 1] += ((seconds > 0 ? Math.min(1, moved / seconds / 1.25) : 0) - gait[i * 2 + 1]) * share;
     }

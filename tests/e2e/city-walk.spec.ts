@@ -26,6 +26,13 @@ test("one goes for a walk in a city with the keys, and Escape leads back above i
   await expect(bar.getByRole("button", { name: "返回俯瞰" })).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(".walk-hint")).toContainText("WASD");
   await expect(page.locator(".walk-stick")).toHaveCount(0);
+  // The street can be heard, and hushed with one click.
+  const sound = bar.getByRole("button", { name: "街头声音" });
+  await expect(sound).toHaveAttribute("aria-pressed", "true");
+  if (process.env.WALK_PICTURE) await page.screenshot({ path: process.env.WALK_PICTURE + ".desktop.png" });
+  await sound.click();
+  await expect(sound).toHaveAttribute("aria-pressed", "false");
+  await sound.click();
   await page.waitForTimeout(8_000);
   await page.keyboard.down("KeyW");
   await page.waitForTimeout(2_500);
