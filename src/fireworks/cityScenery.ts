@@ -446,7 +446,7 @@ export class CityScenery {
   setWalker(walker: { east: number; north: number } | null, set?: StreetSet, blocked?: Blocked): void {
     if (walker && !this.life && set && blocked) {
       const { primitives } = this.viewer.scene, small = window.innerWidth < 760;
-      this.life = primitives.add(new StreetLife({ set, trees: this.treePlaces, net: this.net, streets: this.streets, frame: this.frame, blocked, ground: this.standing, east: walker.east, north: walker.north, people: this.options.terrain ? 34 : small ? 60 : 110, small })) as StreetLife;
+      this.life = primitives.add(new StreetLife({ set, trees: this.treePlaces, net: this.net, streets: this.streets, frame: this.frame, blocked, ground: this.standing, east: walker.east, north: walker.north, people: this.options.terrain ? 34 : small ? 60 : 110, small, look: this.buildings?.style ?? 0 })) as StreetLife;
       primitives.add(this.life.shades);
       this.behind();
       const { life } = this;
