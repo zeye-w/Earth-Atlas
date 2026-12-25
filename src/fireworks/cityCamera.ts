@@ -173,6 +173,23 @@ export class CityCamera {
   /** Highest roof or ground at a place, above the city's middle. */
   roofAt(east: number, north: number): number { return (this.roofs?.(east, north) ?? 0) + (this.ground?.at(east, north) ?? 0); }
 
+  /** The bare ground at a place. */
+  floorAt(east: number, north: number): number { return this.ground?.at(east, north) ?? 0; }
+
+  /** Where the camera would stand for a view, over the roofs. */
+  stand(orbit: CityOrbit, lift = this.missing(orbit)): { x: number; y: number; z: number; pitch: number } {
+    const seen = this.ground ? orbit : liftOrbit(orbit, lift), { x, y, z } = this.poseOf(seen).position;
+    return { x, y, z: this.ground ? z + lift : z, pitch: seen.pitch };
+  }
+  get standing(): { x: number; y: number; z: number; pitch: number } { return this.stand(this.now, this.lift); }
+
+  /** Goes on from a view that something else has moved to. */
+  resume(orbit: CityOrbit): void {
+    const view = limitOrbit(orbit, this.reach, this.lowest);
+    this.goal = { ...view }; this.now = { ...view };
+    this.lift = this.missing(view);
+  }
+
   /** Mountains, once known. */
   setGround(ground: { at: (x: number, y: number) => number; gentle: (x: number, y: number) => number }): void {
     this.ground = ground;

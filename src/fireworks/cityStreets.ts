@@ -99,6 +99,7 @@ in vec2 a_ground;
 out float v_sun;
 uniform float u_reach;
 uniform vec4 u_strung;
+uniform float u_gap;
 uniform float u_night;
 out vec3 v_place;
 out vec3 v_normal;
@@ -135,7 +136,9 @@ void main() {
   }
   gl_Position = czm_projection * vec4(v_positionEC, 1.0);
   // No tree right in front of the camera on a wooded slope.
-  if (u_shadeHalf > 0.0 && a_normalPart.w > ${LEAVES - 0.5} && far < 130.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if (u_shadeHalf > 0.0 && a_normalPart.w > ${LEAVES - 0.5} && far < u_gap) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  // Cars do not drive through somebody on foot.
+  if (u_gap < 10.0 && far < 3.6 && (a_normalPart.w < ${METAL - 0.5} || a_normalPart.w == ${SHADE}.0)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   // The market around the great tree has no other trees in it.
   if (u_strung.w != 0.0 && a_normalPart.w > ${LEAVES - 0.5} && distance(a_place.xy, u_strung.xy) < 38.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   if (far > u_reach) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -193,7 +196,13 @@ void main() {
     }
     if (part == ${NEEDLES}) {
       float detail = 1.0 - smoothstep(350.0, 900.0, far), clump = detail > 0.0 ? mix(0.5, leafNoise(v_place * vec3(1.9, 1.9, 1.1)), detail) : 0.5;
-      if (abs(dot(n, normalize(v_place - u_eye))) < 0.55 * clump * detail) discard;
+      float facing = abs(dot(n, normalize(v_place - u_eye))), close = 1.0 - smoothstep(28.0, 95.0, far);
+      if (facing < 0.55 * clump * detail) discard;
+      if (close > 0.0) {
+        float blade = 0.5 * leafNoise(v_place * vec3(5.0, 5.0, 8.0)) + 0.5 * leafNoise(v_place * vec3(14.0, 14.0, 9.0));
+        if (blade < 0.5 - (0.08 + 0.40 * (1.0 - facing)) * close) discard;
+        clump = mix(clump, clamp(2.4 * blade - 0.7, 0.0, 1.0), 0.8 * close);
+      }
       float kind = fract(v_paint * 71.7), larch = step(0.58, kind);
       // Larches drop their needles: only their branches are left.
       if (larch > 0.5 && u_season.z > 0.5 && leafHash(vec3(gl_FragCoord.xy, 5.0)) < 0.45) discard;
@@ -207,6 +216,14 @@ void main() {
       // Gaps where the crown is seen edge-on.
       float facing = abs(dot(n, normalize(v_place - u_eye)));
       if (facing < 0.42 * (0.55 * clump + 0.75 * fine) * detail + 0.02) discard;
+      // From the pavement: single leaves, gaps between them, and the far side of the crown through these.
+      float close = 1.0 - smoothstep(28.0, 95.0, far), blade = 0.5;
+      if (close > 0.0) {
+        vec3 twist = v_place + 0.10 * vec3(leafNoise(v_place * 5.0), leafNoise(v_place * 5.0 + 7.0), leafNoise(v_place * 5.0 + 13.0));
+        blade = mix(0.5, 0.55 * leafNoise(twist * 6.5) + 0.45 * leafNoise(twist * 15.0), close);
+        if (blade < 0.5 - (0.10 + 0.42 * (1.0 - facing) * (1.0 - facing)) * close * (1.25 - 0.5 * clump)) discard;
+        fine = mix(fine, clamp(2.4 * blade - 0.7, 0.0, 1.0), 0.75 * close);
+      }
       // Which kind of tree it is: some evergreen, some that blossom.
       float kind = fract(v_paint * 71.7);
       bool bare = u_season.z > 0.5 && kind > 0.22;
@@ -225,6 +242,8 @@ void main() {
       dense = 0.45 + 0.55 * clump + 0.45 * (fine - 0.5);
       n = normalize(n + 0.9 * (vec3(clump, fine, (detail > 0.0 ? leafNoise(v_place * 1.3 + 9.0) : clump)) - 0.5));
     }
+    // The inside of a crown, seen through its gaps, lies in its own shade.
+    if (part != ${BARK} && dot(normalize(v_normal), ray) > 0.0) dense *= 0.55;
     float top = max(0.0, dot(n, u_sunLocal));
     vec3 shade = mix(vec3(0.52, 0.60, 0.70) * (0.75 + 0.45 * n.z) + mix(vec3(1.45, 1.30, 0.95), vec3(2.6, 1.25, 0.50), u_air.x) * top * v_sun * (1.0 - 0.9 * overcast), vec3(0.13, 0.12, 0.13), u_night);
     vec3 crown = leaf * shade * dense + (u_strung.w < 0.0 ? vec3(0.36, 0.075, 0.03) : vec3(0.34, 0.235, 0.10)) * shimmer * (0.5 + 0.7 * dense);
@@ -258,6 +277,8 @@ export class CityStreets {
   season = new Cartesian4();
   /** Lights in the trees (cityScenery.ts). */
   strung = new Cartesian4();
+  /** Somebody is walking there. */
+  onFoot = false;
   readonly sun = new Cartesian3(0, 0, 1);
   readonly burst = new Cartesian3(0, 0, 300);
   readonly burstColor = new Cartesian3();
@@ -327,7 +348,7 @@ export class CityStreets {
         vertexArray, shaderProgram: shader, owner: this, primitiveType: PrimitiveType.TRIANGLES, count: model.indices.length, instanceCount: places.length / 4,
         boundingVolume: new BoundingSphere(Matrix4.getTranslation(this.frame, new Cartesian3()), 4_500), modelMatrix: this.frame, pass: Pass.OPAQUE, castShadows,
         renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
-        uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_strung: () => this.strung, u_sunLocal: () => this.sunLocal, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1 },
+        uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_gap: () => this.onFoot ? 4 : 130, u_strung: () => this.strung, u_sunLocal: () => this.sunLocal, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1 },
       }), where];
     };
     const commands: CesiumCommand[] = [];

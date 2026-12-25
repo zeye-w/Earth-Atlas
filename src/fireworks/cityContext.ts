@@ -5,6 +5,8 @@ import {
 import { currentRenderQuality } from "../performance.ts";
 import { setCityFocus } from "../layerPause.ts";
 import { bestLook, CITY_START, CityCamera, orbitPose, type CityOrbit } from "./cityCamera.ts";
+import { blockedLookup, CityWalk, freePlace, openHeading, roomFor } from "./cityWalk.ts";
+import { WALK_REACH_M } from "./walkGrid.ts";
 import { roofLookup } from "./cityPlan.ts";
 import { skipBlending } from "./cityBlending.ts";
 import { MOUNTAINS, terrainUrl } from "./mountains.ts";
@@ -29,6 +31,8 @@ const FESTIVE_HEADINGS: Readonly<Record<string, number>> = { zermatt: 4.1, paris
 
 /** Nothing in a city is closer to the camera (cityCamera.ts keeps clear of roofs); as far out as the depth buffer can still tell surfaces apart. */
 const CITY_NEAR_M = 8, CITY_FAR_TO_NEAR = 12_500;
+/** On foot walls are close, and one sees a wider picture (radians). */
+const WALK_NEAR_M = 0.4, WALK_FAR_TO_NEAR = 150_000, WALK_FOV = 1.36, WALK_BELOW_M = 60;
 
 interface Site { longitude: number; latitude: number }
 /** `id` names the ground plan in public/data/cities/. */
@@ -73,6 +77,14 @@ export function setCityFestival(next: CityFestival) { festival = next; listeners
 let visit: (() => void) | null = null;
 /** Takes the open city's camera to the great tree or lanterns, with the lights on. */
 export function visitFestival(): void { visit?.(); }
+// On foot in the open city (cityWalk.ts).
+let walking = false, toggleWalk: ((on: boolean) => void) | null = null, steer: ((ahead: number, right: number) => void) | null = null;
+export const isCityWalking = () => walking;
+function setWalking(next: boolean) { if (walking !== next) { walking = next; listeners.forEach(listener => listener()); } }
+/** Down into the street, or up again. */
+export function walkCity(on: boolean): void { toggleWalk?.(on); }
+/** The stick of a touch screen: -1 to 1 ahead and to the right. */
+export function steerWalk(ahead: number, right: number): void { steer?.(ahead, right); }
 export function setCityWeather(next: CityWeather) { weather = next; listeners.forEach(listener => listener()); }
 export function setCitySeason(next: CitySeason) { season = next; listeners.forEach(listener => listener()); }
 function publishNow(next: CityNow) {
@@ -149,6 +161,10 @@ export class CityContext {
   private lightBefore: CityLight | null = null;
   private weatherBefore: CityWeather | null = null;
   private veil: SkyVeil | null = null;
+  private walk: CityWalk | null = null;
+  private walkAsked = 0;
+  private walkAgain = false;
+  private lens: { near: number; fov: number; ratio: number } | null = null;
   /** A show moves the camera itself. */
   guided = false;
 
@@ -206,10 +222,13 @@ export class CityContext {
         if (!view) return;
         // By day nobody sees the lights.
         if (this.night < 0.4) setCityLight("dusk");
-        camera.glide(view);
+        if (this.walk) this.stopWalk(frame, view); else camera.glide(view);
       };
       visit = go;
-      this.removers.push(() => { if (visit === go) visit = null; });
+      const toggle = (on: boolean) => { if (!active()) return; if (on) void this.startWalk(frame); else this.stopWalk(frame); };
+      const stick = (ahead: number, right: number) => this.walk?.setStick(ahead, right);
+      toggleWalk = toggle; steer = stick;
+      this.removers.push(() => { if (visit === go) visit = null; if (toggleWalk === toggle) toggleWalk = null; if (steer === stick) steer = null; });
     }
     const wished: readonly [number, number] = launch ? [0, 0] : wishedSpot({ lat: site.latitude, lon: site.longitude }, site.id);
     let feast: Festival | null = null, sleigh = false;
@@ -220,7 +239,10 @@ export class CityContext {
       const flying = Boolean((this.viewer.camera as unknown as { _currentFlight?: unknown })._currentFlight || this.viewer.trackedEntity);
       const near = this.viewer.camera.positionCartographic.height < SCENERY_HEIGHT_M;
       const holding = this.arrived && !flying && near && !this.guided;
-      camera.setActive(holding);
+      if (this.walk && !holding) this.dropWalk();
+      this.useLens((this.walk?.height ?? 1_000) < WALK_BELOW_M);
+      scenery.onFoot = this.walk !== null;
+      camera.setActive(holding && !this.walk);
       if (holding) scene.screenSpaceCameraController.enableInputs = false;
       this.useScenery(near);
       if (this.pacer) this.pacer.measuring = (holding || this.guided) && status === "ready";
@@ -259,7 +281,10 @@ export class CityContext {
         if (!launch) scenery.setFestival(feast, wished, (sleigh || feast === "lunar") && night > 0.2, site.id!);
         const down = this.viewer.camera.directionWC;
         this.photo?.set(true, night, conditions.rain, Math.max(0.25, Math.sqrt(Math.max(0, 1 - Cartesian3.dot(down, up) ** 2))), conditions.snowfall);
-        scenery.setFocus(camera.view.east, camera.view.north, camera.view.distance);
+        const { walk } = this;
+        // On foot: finer ground, most of it ahead.
+        if (walk && !walk.leaving) scenery.setFocus(walk.walker.east + Math.sin(walk.walker.heading) * 45, walk.walker.north + Math.cos(walk.walker.heading) * 45, 60);
+        else scenery.setFocus(camera.view.east, camera.view.north, camera.view.distance);
         scenery.setShadow(cast || night === 1 ? null : shadowReach(local));
       } else { this.useShadows(false); this.photo?.set(false, 0); }
       if (status === "loading" && (holding || this.arrived && this.guided) && grounded && scenery.complete) publish("ready");
@@ -290,6 +315,68 @@ export class CityContext {
     const { high, wide, ring } = treeSize(spot.clear), away = Math.max(115, high * 2.75), size = { high, wide, ring };
     return bestLook(alpine ? { spot, size, focus: high * 0.62, heading: wished, distances: [away, away * 0.9, away * 1.15], pitches: [0.04], keep: 2.5 }
       : { spot, size, focus: high * 0.52, heading: wished, distances: [away, away * 0.88, away * 1.2], pitches: [0.13, 0.2, 0.3, 0.42, 0.55], keep: 0.25 }, camera);
+  }
+
+  /** Down to the street nearest to what is looked at. */
+  private async startWalk(frame: Matrix4): Promise<void> {
+    const { scenery, camera, generation } = this;
+    // Still on the way up: down again after that.
+    if (this.walk?.leaving) { this.walkAgain = true; return; }
+    if (!scenery || !camera || this.walk || this.walkAsked === generation || !this.arrived || status !== "ready") return;
+    this.walkAsked = generation;
+    const grid = await scenery.walkGrid();
+    this.walkAsked = -1;
+    if (generation !== this.generation || this.guided || this.walk || this.viewer.isDestroyed()) return;
+    const solid = blockedLookup(grid.bits, grid.half, grid.cell);
+    // Looked up each time: the feast may change under way.
+    let bodies = scenery.festiveBodies, counted = performance.now();
+    const blocked = (east: number, north: number) => {
+      const time = performance.now();
+      if (time - counted > 1_000) { counted = time; bodies = scenery.festiveBodies; }
+      return solid(east, north) || bodies.some(([x, y, r]) => Math.abs(x - east) < r && Math.hypot(x - east, y - north) < r);
+    };
+    const { view } = camera, tight = roomFor((east, north) => Math.hypot(east, north) > WALK_REACH_M || blocked(east, north)), at = freePlace(view.east, view.north, tight);
+    if (!at) return;
+    const start = { east: at[0], north: at[1], heading: openHeading(at[0], at[1], view.heading, blocked), pitch: 0.06 };
+    camera.setActive(false);
+    this.walk = new CityWalk(this.viewer, frame, {
+      blocked, ground: (east, north) => camera.floorAt(east, north), reach: WALK_REACH_M, from: { ...camera.standing, heading: view.heading }, start,
+      onQuit: () => this.stopWalk(frame), still: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    });
+    setWalking(true);
+  }
+
+  /** Up again, to a view of the place one has come to or another one. */
+  private stopWalk(frame: Matrix4, to?: CityOrbit): void {
+    this.walkAgain = false;
+    const { walk, camera } = this;
+    if (!walk || !camera || walk.leaving) return;
+    const { east, north, heading } = walk.walker, orbit = to ?? { east, north, heading, distance: 620, pitch: 0.42 };
+    setWalking(false);
+    walk.leave({ ...camera.stand(orbit), heading: orbit.heading }, () => { if (this.walk !== walk) return; this.walk = null; camera.resume(orbit); this.viewer.scene.requestRender(); if (this.walkAgain) void this.startWalk(frame); this.walkAgain = false; });
+  }
+
+  /** Something else takes the camera. */
+  private dropWalk(): void {
+    const { walk, camera } = this;
+    if (!walk) return;
+    this.walk = null;
+    walk.dispose();
+    camera?.resume({ east: walk.walker.east, north: walk.walker.north, heading: walk.walker.heading, distance: 620, pitch: 0.42 });
+    setWalking(false);
+  }
+
+  private useLens(close: boolean): void {
+    const { scene, camera } = this.viewer, frustum = camera.frustum as unknown as { near: number; fov: number };
+    if (close && !this.lens && this.logDepth) {
+      this.lens = { near: frustum.near, fov: frustum.fov, ratio: scene.farToNearRatio };
+      frustum.near = WALK_NEAR_M; scene.farToNearRatio = WALK_FAR_TO_NEAR;
+    } else if (!close && this.lens) {
+      frustum.near = this.lens.near; frustum.fov = this.lens.fov; scene.farToNearRatio = this.lens.ratio;
+      this.lens = null;
+    }
+    // The picture widens on the way down.
+    if (this.lens) { const part = Math.min(1, Math.max(0, (WALK_BELOW_M - (this.walk?.height ?? WALK_BELOW_M)) / (WALK_BELOW_M - 4))); frustum.fov = this.lens.fov + (WALK_FOV - this.lens.fov) * part * part * (3 - 2 * part); }
   }
 
   /** Night for a show; the light chosen before comes back when the city is left. */
@@ -422,7 +509,9 @@ export class CityContext {
     if (!this.viewer.isDestroyed()) {
       this.useLight(null);
       this.useShadows(false);
+      this.useLens(false);
       this.useScenery(false);
+      this.walk?.dispose();
       this.camera?.dispose();
       if (this.camera) Object.assign(this.viewer.scene.screenSpaceCameraController, { enableInputs: true, enableCollisionDetection: true });
       this.scenery?.dispose();
@@ -433,6 +522,8 @@ export class CityContext {
     this.photo = null;
     this.pacer = null;
     this.camera = null;
+    this.walk = null;
+    setWalking(false);
     this.scenery = null;
     this.arrived = false;
     this.guided = false;

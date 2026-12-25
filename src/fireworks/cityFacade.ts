@@ -294,6 +294,9 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
           if (tint.r > tint.b + 0.17 && cityThin < 1.0) wall *= 1.0 - 0.40 * cityBand(p.z / 0.32, 0.0, 0.22, max(fwidth(p.z / 0.32), 1e-4));
         } else wall *= 0.90 + 0.20 * cityNoise(vec2(along, p.z) / 9.0 + number);
 
+        // Grain that only shows from the pavement.
+        if (far < 40.0) wall *= 1.0 + (curtain ? 0.05 : 0.20) * (1.0 - smoothstep(12.0, 40.0, far)) * (0.6 * cityNoise(vec2(along, p.z) * 7.0) + 0.4 * cityNoise(vec2(along, p.z) * 26.0) - 0.5);
+
         // Dressed stone round the windows, a sill under them, bars between the panes.
         float trim = 0.0, bars = 0.0, rail = 0.0;
         if (!curtain && !plain && near > 0.0 && seed >= (u_style > 0.5 ? 0.0 : 0.25)) {
@@ -307,6 +310,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
             // Iron balconies: along the whole front on the second and fifth storeys, elsewhere before each window.
             float storey = floor(q.y), whole = (storey == 2.0 || storey == 5.0) ? 1.0 : 0.0;
             float low = cityBand(q.y, 0.03, 0.31, w.y) * max(whole, cityBand(q.x, opening.x - 0.03, opening.y + 0.03, w.x));
+            bars *= 1.0 - low;
             rail = low * mix(0.45, 0.30 + 0.70 * max(cityBand(along / 0.14, 0.0, 0.3, max(fwidth(along / 0.14), 1e-4)), max(step(0.29, f.y) , 1.0 - step(0.05, f.y))), fine) * step(4.3, height);
             // The slab under a long one, and its shadow.
             wall *= 1.0 - 0.40 * ((storey == 1.0 || storey == 4.0) ? cityBand(q.y, 0.86, 1.0, w.y) : 0.0);
@@ -329,6 +333,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
           float bay = along / 4.4, wb = max(fwidth(bay), 1e-4), wr = max(fwidth(height), 1e-4);
           float front = cityBand(bay, 0.05, 0.95, wb) * clamp((height - 0.4) / wr, 0.0, 1.0) * clamp((3.3 - height) / wr, 0.0, 1.0);
           window = mix(window, front, shop);
+          bars *= 1.0 - shop; rail *= 1.0 - shop;
           random = mix(random, cityHash(vec2(floor(bay), number)), shop);
           size = vec2(4.4, 4.2); origin = vec2(bay, height / 4.2);
         }
@@ -353,7 +358,10 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         vec3 metal = !curtain || kind > 0.6 ? vec3(0.93, 0.96, 0.97) : kind < 0.30 ? vec3(0.74, 0.88, 1.0) : kind < 0.48 ? vec3(0.76, 0.95, 0.90) : vec3(1.0, 0.86, 0.70);
         vec3 mirrored = vec3(0.0);
         if (window * fresnel > 0.03) {
-          vec4 met = cityMirror(p + n * 4.0, m, night);
+          // Seen from the pavement the roof map is too coarse to mirror: a plain street front and the sky above it.
+          float afoot = 1.0 - smoothstep(45.0, 110.0, far);
+          vec4 met = afoot < 1.0 ? cityMirror(p + n * 4.0, m, night) : vec4(0.0);
+          met = mix(met, vec4(mix(vec3(0.20, 0.20, 0.19), vec3(0.020, 0.018, 0.018), night) * (0.8 + 0.4 * cityNoise(vec2(dot(p + m * 14.0, across) / 5.0, 3.0))), 1.0 - smoothstep(0.30, 0.42, m.z + 0.05 * cityNoise(vec2(dot(p + m * 14.0, across) / 4.0, 1.0)))), afoot);
           vec3 above = cityMirroredSky(m, night);
           mirrored = mix(above, met.rgb, met.w);
           mirrored += mix(vec3(1.0, 0.88, 0.68), vec3(1.3, 0.62, 0.25), u_air.x) * (1.0 - max(u_air.y, u_air.z)) * pow(max(0.0, dot(m, u_sunLocal)), 260.0) * sunlit * (1.0 - night * night) * (1.0 - met.w) * (curtain ? 5.0 : 1.5);

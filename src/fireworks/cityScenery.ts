@@ -6,6 +6,8 @@ import {
 import { Sampler as CesiumSampler, Texture as CesiumTexture } from "cesium";
 import { CityBuildings } from "./cityBuildings.ts";
 import { CityFestive } from "./cityFestive.ts";
+import { treeSize } from "./cityFestival.ts";
+import type { WalkGrid } from "./walkGrid.ts";
 import type { Festival, FestivePlaces } from "./cityFestival.ts";
 import { CityTerrain, LEVEL } from "./cityTerrain.ts";
 import { gentleGround, groundAt, type Terrain } from "./terrain.ts";
@@ -56,7 +58,7 @@ const REFINE_AFTER_MS = 250;
 
 /** The piece of ground to draw finer: about what fills the lower half of the picture, in three steps of size. */
 export function detailWindow(east: number, north: number, distance: number): PlanWindow {
-  return { x: Math.round(east), y: Math.round(north), half: distance < 700 ? 350 : distance < 1_500 ? 700 : 1_400 };
+  return { x: Math.round(east), y: Math.round(north), half: distance < 100 ? 200 : distance < 700 ? 350 : distance < 1_500 ? 700 : 1_400 };
 }
 
 export interface SceneryOptions {
@@ -78,6 +80,8 @@ export class CityScenery {
   private festive: CityFestive | null = null;
   private lamps: Float32Array | null = null;
   private festivePlaces: FestivePlaces | null = null;
+  private walkable: Promise<WalkGrid> | null = null;
+  private readonly walkWaits: Array<(grid: WalkGrid) => void> = [];
   private festiveAsked = false;
   /** Middle, reach and strength of the great tree's light on the ground. */
   private readonly glow = new Cartesian4();
@@ -169,6 +173,9 @@ export class CityScenery {
         float road = 1.0 - smoothstep(0.42, 0.50, max(color.r, color.b));
         float paved = 1.0 - smoothstep(0.03, 0.09, max(color.g, color.r) - color.b);
         color *= 0.80 + 0.40 * wear;
+        // Grain of asphalt and stone, blades of grass: only underfoot.
+        float underfoot = 1.0 - smoothstep(7.0, 34.0, far);
+        if (underfoot > 0.0) color *= 1.0 + underfoot * mix(0.55, 0.26, paved) * (0.5 * groundNoise(metres * mix(vec2(9.0, 23.0), vec2(16.0), paved)) + 0.5 * groundNoise(metres * mix(vec2(31.0, 12.0), vec2(47.0), paved)) - 0.5);
         // Slabs on pavements and squares.
         vec2 slab = abs(fract(metres / 3.0) - 0.5);
         color *= 1.0 - 0.13 * paved * (1.0 - smoothstep(90.0, 320.0, far)) * step(0.55, color.r + 0.1) * smoothstep(0.485, 0.495, max(slab.x, slab.y));
@@ -328,6 +335,8 @@ export class CityScenery {
         this.behind();
       } else if (reply.type === "festival") {
         this.festivePlaces = reply.places;
+      } else if (reply.type === "walk") {
+        this.walkWaits.splice(0).forEach((resolve) => resolve(reply.grid));
       } else if (reply.type === "shade") {
         this.mountains?.setShades(reply.shades);
       } else if (reply.type === "light") {
@@ -372,6 +381,22 @@ export class CityScenery {
 
   /** Ground heights for what stands in the streets, or null where it is level. */
   private get standing(): ((x: number, y: number) => number) | null { const { terrain } = this; return terrain && ((x, y) => groundAt(terrain, x, y)); }
+
+  /** Where one can go on foot; worked out when first asked for. */
+  walkGrid(): Promise<WalkGrid> {
+    return this.walkable ??= new Promise((resolve) => { this.walkWaits.push(resolve); this.send({ type: "walk" }); });
+  }
+
+  /** On foot the trees close by are there too. */
+  set onFoot(on: boolean) { if (this.trees) this.trees.onFoot = on; }
+
+  /** Stalls, and the great tree or lanterns: places not to walk into, x, y and radius. */
+  get festiveBodies(): Array<[number, number, number]> {
+    const { festive, festivePlaces: places } = this;
+    if (!festive || !places) return [];
+    const { spot, stalls } = places;
+    return [[spot.x, spot.y, treeSize(spot.clear).wide * 0.86], ...Array.from({ length: stalls.length / 3 }, (_, i): [number, number, number] => [stalls[i * 3], stalls[i * 3 + 1], 1.4])];
+  }
 
   private send(request: PlanRequest): void { this.worker?.postMessage(request); }
 

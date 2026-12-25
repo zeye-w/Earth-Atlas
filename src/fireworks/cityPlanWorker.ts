@@ -2,6 +2,7 @@ import { festivePlaces, type FestivePlaces } from "./cityFestival.ts";
 import { festiveTowers } from "./festiveTowers.ts";
 import { styleOf } from "./cityStyle.ts";
 import { boatPlaces, lampPlaces } from "./cityFurniture.ts";
+import { walkGrid, type WalkGrid } from "./walkGrid.ts";
 import { buildNet } from "./cityTraffic.ts";
 import type { StreetThings } from "./cityStreets.ts";
 import { outpostOf } from "./landmarks/index.ts";
@@ -12,9 +13,9 @@ import { checkPlan, drawHeights, drawLight, drawPlan, emptyPlan, plantTrees, roo
 
 /** Loads a city's plan, builds its buildings, then draws its ground, its light again whenever the Sun has moved, and a finer piece of both around the point looked at. */
 export type PlanRequest = { type: "plan"; url: string | null; terrain?: string; size: number; trees: number; reach: number; lamps: number } | { type: "light"; shadow: readonly [number, number] | null }
-  | { type: "detail"; window: PlanWindow; size: number; shadow: readonly [number, number] | null } | { type: "festival"; wished: readonly [number, number] } | { type: "sun"; sun: readonly [number, number, number] };
+  | { type: "detail"; window: PlanWindow; size: number; shadow: readonly [number, number] | null } | { type: "festival"; wished: readonly [number, number] } | { type: "sun"; sun: readonly [number, number, number] } | { type: "walk" };
 export type PlanReply = { type: "buildings"; chunks: MeshChunk[]; look: number; green: number } | { type: "plan"; half: number; base: string | null; ground: ImageBitmap; heights: ImageBitmap; outpost: [number, number, number] | null; trees: Tree[]; roofs: Uint8Array } | { type: "light"; light: ImageBitmap }
-  | { type: "detail"; window: PlanWindow; ground: ImageBitmap; light: ImageBitmap } | { type: "streets"; things: StreetThings } | { type: "terrain"; terrain: Terrain; chunks: TerrainChunk[]; relief: TerrainImage[]; cover: TerrainImage[] } | { type: "festival"; places: FestivePlaces } | { type: "shade"; shades: TerrainImage[] } | { type: "error"; message: string };
+  | { type: "detail"; window: PlanWindow; ground: ImageBitmap; light: ImageBitmap } | { type: "streets"; things: StreetThings } | { type: "terrain"; terrain: Terrain; chunks: TerrainChunk[]; relief: TerrainImage[]; cover: TerrainImage[] } | { type: "festival"; places: FestivePlaces } | { type: "shade"; shades: TerrainImage[] } | { type: "walk"; grid: WalkGrid } | { type: "error"; message: string };
 
 const post = (reply: PlanReply, transfer: Transferable[] = []) => (self as unknown as { postMessage(message: PlanReply, transfer: Transferable[]): void }).postMessage(reply, transfer);
 /** How far from the centre cars drive and street lamps stand. */
@@ -63,6 +64,10 @@ self.onmessage = async (event: MessageEvent<PlanRequest>) => {
       if (!plan || plan.ground) return;
       const places = festivePlaces(plan, request.wished, terrain), towers = terrain ? undefined : festiveTowers(plan, places.spot);
       post({ type: "festival", places: { ...places, towers } }, [places.strings, places.stalls, ...Object.values(towers ?? {})].map(({ buffer }) => buffer as ArrayBuffer));
+    } else if (request.type === "walk") {
+      if (!plan) return;
+      const grid = walkGrid(plan);
+      post({ type: "walk", grid }, [grid.bits.buffer as ArrayBuffer]);
     } else if (request.type === "sun") {
       if (!terrain) return;
       const shades = terrain.levels.map((level) => shadeImage(terrain!, level, request.sun));
