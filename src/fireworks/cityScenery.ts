@@ -221,8 +221,14 @@ export class CityScenery {
           vec3 mirrored = normalize(vec3(ray.xy + ripple, abs(ray.z) + 0.01));
           vec3 zenith = mix(mix(vec3(0.40, 0.51, 0.64), vec3(0.02, 0.025, 0.05), night), vec3(0.27, 0.27, 0.42), cityAir.x);
           vec3 seen = mix(cityHaze(night), mix(zenith, cityHaze(night) * 0.9, max(cityAir.y, cityAir.z)), smoothstep(0.0, 0.7, mirrored.z));
-          float t = 12.0;
-          for (int i = 0; i < 18; i++) {
+          // For somebody standing in the street the roof map is too coarse: house fronts as a soft band, their lights drawn out towards the eye.
+          float afoot = 1.0 - smoothstep(4.0, 22.0, cityAir.w), t = 12.0;
+          if (afoot > 0.0) {
+            float bearing = atan(mirrored.y, mirrored.x), front = 1.0 - smoothstep(0.22, 0.62, mirrored.z + 0.10 * groundNoise(vec2(bearing * 6.0, 2.0)));
+            float lights = smoothstep(0.52, 0.80, groundNoise(vec2(bearing * 26.0, 7.0))) * (1.0 - smoothstep(0.05, 0.35, mirrored.z));
+            seen = mix(seen, mix(vec3(0.33, 0.35, 0.36), vec3(0.055, 0.050, 0.055) + vec3(0.62, 0.42, 0.22) * lights, night), front * 0.9 * afoot);
+          }
+          if (afoot < 1.0) for (int i = 0; i < 18; i++) {
             vec3 at_mirror = vec3(metres, 0.0) + mirrored * t;
             float roof = textureLod(heights, at_mirror.xy / (2.0 * half) + 0.5, 0.0).r * 637.5;
             if (roof > at_mirror.z + 1.0) {
