@@ -64,7 +64,7 @@ const BODY = 0, LEFT_LEG = 1, RIGHT_LEG = 2, LEFT_ARM = 3, RIGHT_ARM = 4;
 export function person(): Shape {
   const shape = new Shape();
   // Hips to shoulders, in a jacket that hangs a little over the trousers.
-  shape.tube([[0, 0, 0.80, 0.150, 0.105], [0, 0, 0.84, 0.172, 0.122], [0, 0, 0.98, 0.160, 0.112], [0, 0.005, 1.10, 0.152, 0.106], [0, 0.01, 1.26, 0.182, 0.122], [0, 0.0, 1.38, 0.192, 0.112], [0, -0.005, 1.445, 0.150, 0.086], [0, -0.005, 1.475, 0.070, 0.062]], 12, M.JACKET, [BODY, 0]);
+  shape.tube([[0, 0, 0.79, 0.172, 0.122], [0, 0, 0.84, 0.184, 0.132], [0, 0, 0.98, 0.160, 0.112], [0, 0.005, 1.10, 0.152, 0.106], [0, 0.01, 1.26, 0.182, 0.122], [0, 0.0, 1.38, 0.192, 0.112], [0, -0.005, 1.445, 0.150, 0.086], [0, -0.005, 1.475, 0.070, 0.062]], 12, M.JACKET, [BODY, 0]);
   shape.tube([[0, 0, 1.45, 0.056, 0.056], [0, 0.012, 1.54, 0.052, 0.054]], 8, M.SKIN);
   const head = (grow: number, from: number, part: number, shift: number) => shape.tube(Array.from({ length: 8 }, (_, k): [number, number, number, number, number] => { const t = (from + (1 - from) * k / 7) * Math.PI; return [0, 0.018 + shift, 1.635 - Math.cos(t) * 0.122 * grow, Math.max(0.001, Math.sin(t) * 0.080 * grow), Math.max(0.001, Math.sin(t) * 0.098 * grow)]; }), 11, part);
   head(1, 0.06, M.SKIN, 0);
@@ -73,10 +73,10 @@ export function person(): Shape {
   shape.tube([[0, -0.052, 1.52, 0.060, 0.040], [0, -0.050, 1.60, 0.078, 0.052], [0, -0.030, 1.68, 0.080, 0.070]], 9, M.HAIR).box(-0.011, 0.011, 0.105, 0.128, 1.605, 1.640, M.SKIN);
   for (const side of [-1, 1]) {
     const leg = side < 0 ? LEFT_LEG : RIGHT_LEG, arm = side < 0 ? LEFT_ARM : RIGHT_ARM, x = side * 0.085, a = side * 0.215;
-    shape.tube([[x, 0, 0.47, 0.058, 0.064], [x, 0, 0.62, 0.070, 0.078], [x, 0, 0.90, 0.088, 0.098]], 9, M.TROUSERS, [leg, 0]);
+    shape.tube([[x, 0, 0.47, 0.058, 0.064], [x, 0, 0.62, 0.070, 0.078], [x * 0.9, 0, 0.90, 0.076, 0.090]], 9, M.TROUSERS, [leg, 0]);
     shape.tube([[x, -0.005, 0.07, 0.044, 0.050], [x, -0.012, 0.30, 0.055, 0.062], [x, 0, 0.50, 0.058, 0.064]], 9, M.TROUSERS, [leg, 1]);
     shape.tube([[x, 0.045, 0.0, 0.043, 0.128], [x, 0.045, 0.035, 0.046, 0.130], [x, 0.018, 0.085, 0.040, 0.085], [x, 0, 0.115, 0.036, 0.045]], 9, M.RUBBER, [leg, 1]);
-    shape.tube([[a, 0, 1.12, 0.041, 0.045], [a, 0, 1.27, 0.047, 0.052], [a * 0.95, 0, 1.40, 0.054, 0.058], [a * 0.80, 0, 1.445, 0.030, 0.040]], 8, M.JACKET, [arm, 0]);
+    shape.tube([[a, 0, 1.12, 0.041, 0.045], [a, 0, 1.27, 0.047, 0.052], [a * 0.95, 0, 1.40, 0.054, 0.058], [a * 0.84, 0, 1.442, 0.034, 0.044], [a * 0.72, 0, 1.456, 0.001, 0.001]], 8, M.JACKET, [arm, 0]);
     shape.tube([[a, 0, 0.87, 0.030, 0.034], [a, 0, 1.0, 0.037, 0.041], [a, 0, 1.13, 0.041, 0.045]], 8, M.JACKET, [arm, 1]);
     shape.tube([[a, 0.01, 0.765, 0.012, 0.026], [a, 0.008, 0.82, 0.022, 0.040], [a, 0, 0.88, 0.024, 0.028]], 7, M.SKIN, [arm, 1]);
   }
@@ -148,7 +148,7 @@ export function bus(): Shape {
 const seeded = (seed: number) => { let state = seed >>> 0; return () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296; }; };
 
 /** A broad tree, 1 wide and 1 high: stem, boughs, twigs, and sprays of leaves in clumps. Marks of a spray: its corner; the shader cuts the leaves. */
-export function leafyTree(seed: number, sprays = 560): Shape {
+export function leafyTree(seed: number, sprays = 560, simple = false): Shape {
   const shape = new Shape(), random = seeded(seed), around = (r: number) => (random() * 2 - 1) * r;
   const lean = around(0.02);
   shape.tube([[0, 0, -0.02, 0.040, 0.044], [0, 0, 0.03, 0.026, 0.028], [lean * 0.5, 0, 0.20, 0.021, 0.022], [lean, 0, 0.40, 0.016, 0.017]], 9, M.BARK);
@@ -159,7 +159,7 @@ export function leafyTree(seed: number, sprays = 560): Shape {
     const mid: Corner = [from[0] + (to[0] - from[0]) * 0.5, from[1] + (to[1] - from[1]) * 0.5, from[2] + (to[2] - from[2]) * 0.62];
     shape.bar(from, mid, 0.0115, 0.008, 5, M.BARK).bar(mid, to, 0.008, 0.004, 4, M.BARK);
     clumps.push(to, [mid[0] * 1.25 + around(0.05), mid[1] * 1.25 + around(0.05), mid[2] + 0.06]);
-    for (let k = 0; k < 7; k++) {
+    for (let k = 0; k < (simple ? 0 : 7); k++) {
       const t = 0.25 + 0.75 * random(), base = t < 0.5 ? from.map((v, j) => v + (mid[j] - v) * t * 2) : mid.map((v, j) => v + (to[j] - v) * (t * 2 - 1)), end: Corner = [base[0] + around(0.13) + Math.cos(turn) * 0.05, base[1] + around(0.13) + Math.sin(turn) * 0.05, base[2] + 0.03 + random() * 0.10];
       shape.bar(base as unknown as Corner, end, 0.0034, 0.0015, 3, M.BARK);
       for (let j = 0; j < 2; j++) shape.bar(end, [end[0] + around(0.06), end[1] + around(0.06), end[2] + random() * 0.06], 0.0016, 0.0008, 3, M.BARK);
@@ -170,7 +170,7 @@ export function leafyTree(seed: number, sprays = 560): Shape {
     const [cx, cy, cz] = clumps[i % clumps.length], a = random() * 2 * Math.PI, b = Math.acos(1 - 2 * random()), r = 0.15 * Math.cbrt(0.25 + 0.75 * random());
     const out = [Math.sin(b) * Math.cos(a), Math.sin(b) * Math.sin(a), Math.cos(b)], x = cx + out[0] * r, y = cy + out[1] * r, z = cz + out[2] * r * 0.8;
     // Two directions across the spray, tilted at random but rather level than upright.
-    const turn = random() * 2 * Math.PI, tilt = around(0.9), size = 0.066 + 0.034 * random(), u = [Math.cos(turn) * size, Math.sin(turn) * size, 0], v = [-Math.sin(turn) * Math.cos(tilt) * size, Math.cos(turn) * Math.cos(tilt) * size, Math.sin(tilt) * size];
+    const turn = random() * 2 * Math.PI, tilt = around(0.9), size = (0.066 + 0.034 * random()) * (simple ? 2.1 : 1), u = [Math.cos(turn) * size, Math.sin(turn) * size, 0], v = [-Math.sin(turn) * Math.cos(tilt) * size, Math.cos(turn) * Math.cos(tilt) * size, Math.sin(tilt) * size];
     // Lit as part of its clump and of the whole crown.
     const n = [out[0] * 0.6 + x * 1.6, out[1] * 0.6 + y * 1.6, out[2] * 0.6 + (z - 0.58) * 1.6 + 0.12], long = Math.hypot(...n) || 1, first = shape.count, kind = Math.floor(random() * 31) * 2;
     for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) shape.vertices.push(x + u[0] * p + v[0] * q, y + u[1] * p + v[1] * q, z + v[2] * q, n[0] / long, n[1] / long, n[2] / long, M.LEAF, kind + (p + 1) / 2 * 0.999, (q + 1) / 2);
@@ -180,8 +180,8 @@ export function leafyTree(seed: number, sprays = 560): Shape {
 }
 
 /** A spruce, 1 wide and 1 high: whorls of drooping boughs. Marks: across a bough and along it. */
-export function spruce(seed: number): Shape {
-  const shape = new Shape(), random = seeded(seed), TIERS = 21;
+export function spruce(seed: number, TIERS = 21): Shape {
+  const shape = new Shape(), random = seeded(seed);
   shape.tube([[0, 0, -0.01, 0.040, 0.040], [0, 0, 0.12, 0.028, 0.028], [0, 0, 0.98, 0.003, 0.003]], 8, M.BARK);
   for (let k = 0; k < TIERS; k++) {
     const up = k / (TIERS - 1), reach = 0.49 * (1 - up) ** 0.85 + 0.018, count = Math.round(6 + 5 * (1 - up)), z0 = 0.13 + 0.85 * up;

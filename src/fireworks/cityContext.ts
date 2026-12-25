@@ -12,6 +12,7 @@ import { roofLookup } from "./cityPlan.ts";
 import { skipBlending } from "./cityBlending.ts";
 import { MOUNTAINS, terrainUrl } from "./mountains.ts";
 import { CityLook } from "./cityLook.ts";
+import { StreetLook } from "./streetLook.ts";
 import { FramePacer } from "./framePacer.ts";
 import { CLEAR, conditionsFor, hourlyWeather, seasonAt, weatherAt, type CitySeason, type CityWeather, type Season, type WeatherNow } from "./cityWeather.ts";
 import { festivalAt, sleighAt, treeSize, wishedSpot, type CityFestival, type Festival } from "./cityFestival.ts";
@@ -155,6 +156,7 @@ export class CityContext {
   private sceneryOn = false;
   private pacer: FramePacer | null = null;
   private photo: CityLook | null = null;
+  private film: StreetLook | null = null;
   private readonly hiddenSkies: SkyBox[] = [];
   private airShown = true;
   private logDepth: { log: boolean; near: number; ratio: number } | null = null;
@@ -201,6 +203,8 @@ export class CityContext {
     const duskLight = new DirectionalLight({ direction: Cartesian3.negate(duskSun, new Cartesian3()), color: Color.fromCssColorString("#ffb070"), intensity: 1.6 });
     const daySun = Cartesian3.negate(dayLight.direction, new Cartesian3());
     this.pacer = new FramePacer(this.viewer);
+    // Before the other, which adds the glare to it.
+    this.film = new StreetLook(this.viewer);
     this.photo = new CityLook(this.viewer);
     if (launch) this.veil = new SkyVeil(this.viewer.container);
     // Floodlights below the clouds; above them the globe's night side.
@@ -283,6 +287,7 @@ export class CityContext {
         this.liveNight = night;
         scenery.setSun(sun, night, cast, dusk, conditions, time);
         if (!launch) scenery.setFestival(feast, wished, (sleigh || feast === "lunar") && night > 0.2, site.id!);
+        this.film?.set(Boolean(this.walk && this.walk.height < STREET_LIFE_BELOW_M), sun, up, night, dusk, Math.max(conditions.overcast, conditions.fog));
         const down = this.viewer.camera.directionWC;
         this.photo?.set(true, night, conditions.rain, Math.max(0.25, Math.sqrt(Math.max(0, 1 - Cartesian3.dot(down, up) ** 2))), conditions.snowfall);
         const { walk } = this;
@@ -290,7 +295,7 @@ export class CityContext {
         if (walk && !walk.leaving) scenery.setFocus(walk.walker.east + Math.sin(walk.walker.heading) * 45, walk.walker.north + Math.cos(walk.walker.heading) * 45, 60);
         else scenery.setFocus(camera.view.east, camera.view.north, camera.view.distance);
         scenery.setShadow(cast || night === 1 ? null : shadowReach(local));
-      } else { this.useShadows(false); this.photo?.set(false, 0); }
+      } else { this.useShadows(false); this.photo?.set(false, 0); this.film?.set(false); }
       if (status === "loading" && (holding || this.arrived && this.guided) && grounded && scenery.complete) publish("ready");
     });
   }
@@ -524,6 +529,8 @@ export class CityContext {
     }
     this.pacer?.dispose();
     this.photo?.dispose();
+    this.film?.dispose();
+    this.film = null;
     this.photo = null;
     this.pacer = null;
     this.camera = null;

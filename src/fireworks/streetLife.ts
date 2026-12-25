@@ -10,7 +10,7 @@ import { M } from "./streetModels.ts";
 import { THING, THINGS, type StreetSet, type Thing } from "./streetPlaces.ts";
 
 /** Within these distances (metres) trees and cars are drawn in detail here, and left out of cityStreets.ts. */
-export const NEAR_TREES_M = 72, NEAR_CARS_M = 110;
+export const NEAR_TREES_M = 230, LEAFY_TREES_M = 72, NEAR_CARS_M = 110;
 /** How far each thing on the pavement is drawn. */
 const REACH: Record<Thing, number> = { kerb: 85, parked: 80, bench: 70, bin: 70, bollard: 60, bicycles: 60, planter: 60, awning: 130, cafe: 60 };
 const MOST: Record<Thing, number> = { kerb: 700, parked: 130, bench: 60, bin: 60, bollard: 180, bicycles: 50, planter: 90, awning: 220, cafe: 80 };
@@ -38,6 +38,7 @@ out vec3 v_place;
 out vec3 v_normal;
 out vec3 v_positionEC;
 out vec2 v_mark;
+out vec3 v_own;
 flat out float v_part;
 flat out float v_paint;
 flat out float v_moving;
@@ -49,6 +50,7 @@ vec3 swung(vec3 n, float a) { float c = cos(a), s = sin(a); return vec3(n.x, n.y
 void main() {
   int part = int(a_normalPart.w + 0.5);
   vec3 p = a_corner, n = a_normalPart.xyz;
+  v_own = a_corner;
   bool gone = false;
   if (part <= ${M.RUBBER} || part == ${M.BAG} || part == ${M.BROLLY}) {
     // People: extra.y how far through a pair of steps, extra.z how much they stride. Anything on wheels has extra.w below 0.
@@ -66,6 +68,8 @@ void main() {
         p = swing(p, 1.41, upper); n = swung(n, upper);
         if (rain && limb > 3.5) p.x -= 0.10 * step(0.5, a_mark.y);
       }
+      // Long hair for some.
+      if (part == ${M.HAIR} && p.z < 1.56 && fract(a_body.w * 47.0) > 0.52) { p.z -= 0.13; p.xy *= vec2(1.25, 1.15); }
       // With the legs apart the hips are lower: the foot in front stays on the ground.
       p.z -= 0.90 * (1.0 - cos(0.46 * sin(a_extra.y) * amount));
       p.x += 0.012 * sin(a_extra.y) * amount;
@@ -105,6 +109,7 @@ in vec3 v_place;
 in vec3 v_normal;
 in vec3 v_positionEC;
 in vec2 v_mark;
+in vec3 v_own;
 flat in float v_part;
 flat in float v_paint;
 flat in float v_moving;
@@ -112,6 +117,7 @@ flat in vec2 v_lit;
 uniform float u_night;
 uniform float u_time;
 uniform float u_reach;
+uniform float u_from;
 uniform float u_thin;
 uniform float u_wet;
 uniform vec3 u_eye;
@@ -143,7 +149,8 @@ vec2 leaves(vec2 uv, float seed, float grow) {
 void main() {
   int part = int(v_part + 0.5);
   float far = length(v_positionEC);
-  if (hash(gl_FragCoord.xy) < smoothstep(u_reach * 0.86, u_reach, far)) discard;
+  float lot = hash(gl_FragCoord.xy);
+  if (lot < smoothstep(u_reach * 0.86, u_reach, far) || (u_from > 0.0 && lot > smoothstep(u_from * 0.86, u_from, far))) discard;
   vec3 ray = normalize(v_place - u_eye), n = normalize(v_normal), base = vec3(0.2), glow = vec3(0.0);
   bool foliage = part == ${M.LEAF} || part == ${M.NEEDLE} || part == ${M.PLANT};
   if (!foliage && dot(n, ray) > 0.0) n = -n;
@@ -153,8 +160,31 @@ void main() {
   if (part == ${M.JACKET}) {
     base = JACKETS[int(fract(seed * 7.7) * ${JACKETS.length}.0)] * (0.82 + 0.36 * noise(v_place.xz * 19.0 + v_place.y * 11.0));
     if (u_season.z > 0.5) base *= 0.8; else if (u_season.x + u_season.y < 0.5) base = mix(base, vec3(dot(base, vec3(0.33))) + 0.22, 0.30 * step(0.4, fract(seed * 5.1)));
+    if (abs(v_mark.x) < 0.5 && far < 40.0) {
+      // Open jacket over a shirt, or a closed one with its zip; a collar, pockets, a hem.
+      float x = v_own.x, z = v_own.z, front = step(0.0, v_own.y), style = fract(seed * 61.0);
+      if (style < 0.45) { if (front > 0.5 && abs(x) < 0.018 + 0.075 * smoothstep(0.95, 1.45, z)) base = mix(vec3(0.62, 0.62, 0.60), vec3(0.05, 0.07, 0.12), step(0.5, fract(seed * 83.0))); }
+      else if (front > 0.5 && abs(x) < 0.005) base *= 0.35;
+      if (front > 0.5 && abs(abs(x) - 0.10) < 0.045 && abs(z - 0.97) < 0.006) base *= 0.45;
+      base *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.012, abs(z - 0.86))) - 0.35 * smoothstep(1.435, 1.45, z);
+      base *= 0.86 + 0.20 * noise(vec2(x * 9.0, z * 5.0) + seed * 40.0);
+    } else if (far < 40.0 && v_mark.y > 0.5) base *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.012, abs(v_own.z - 0.895)));
   } else if (part == ${M.TROUSERS}) base = TROUSERS[int(fract(seed * 13.3) * ${TROUSERS.length}.0)] * (0.85 + 0.3 * noise(v_place.xz * 23.0));
-  else if (part == ${M.SKIN}) base = SKINS[int(fract(seed * 23.9) * ${SKINS.length}.0)];
+  else if (part == ${M.SKIN}) {
+    base = SKINS[int(fract(seed * 23.9) * ${SKINS.length}.0)];
+    if (v_own.z > 1.53 && v_own.y > 0.03 && far < 30.0) {
+      // A face: sockets, eyes, brows, lips, a little colour in the cheeks.
+      vec2 q = vec2(abs(v_own.x), v_own.z); vec2 eye = (q - vec2(0.031, 1.652)) / vec2(0.0140, 0.0058);
+      base *= 1.0 - 0.28 * exp(-dot(q - vec2(0.030, 1.655), q - vec2(0.030, 1.655)) / 0.00035);
+      base = mix(base, base * vec3(1.18, 0.82, 0.78), 0.6 * exp(-dot(q - vec2(0.040, 1.618), q - vec2(0.040, 1.618)) / 0.0003));
+      if (dot(eye, eye) < 1.0) base = length((q - vec2(0.031, 1.652)) / 0.0062) < 1.0 ? vec3(0.018, 0.012, 0.010) : vec3(0.40, 0.38, 0.36);
+      if (abs(q.y - 1.6695 + 5.0 * (q.x - 0.03) * (q.x - 0.03)) < 0.0030 && q.x > 0.014 && q.x < 0.050) base *= 0.22;
+      if (abs(q.y - 1.5845) < 0.0058 * sqrt(max(0.0, 1.0 - pow(q.x / 0.024, 2.0)))) base = mix(base, base * vec3(0.85, 0.38, 0.36), 0.85);
+      base *= 1.0 - 0.30 * exp(-pow((q.y - 1.603) / 0.004, 2.0)) * step(q.x, 0.013);
+      // A beard for some of those with short hair.
+      if (fract(seed * 47.0) <= 0.52 && fract(seed * 71.0) > 0.62) base = mix(base, HAIRS[int(fract(seed * 31.1) * ${HAIRS.length}.0)], 0.75 * smoothstep(1.612, 1.590, q.y - 0.35 * q.x) * step(0.0065, abs(q.y - 1.5845) + step(0.024, q.x)));
+    }
+  }
   else if (part == ${M.HAIR}) base = HAIRS[int(fract(seed * 31.1) * ${HAIRS.length}.0)] * (0.75 + 0.5 * noise(v_place.xy * 60.0));
   else if (part == ${M.RUBBER}) base = vec3(0.012);
   else if (part == ${M.PAINT}) {
@@ -307,7 +337,7 @@ const LOCATIONS = { a_corner: 0, a_normalPart: 1, a_mark: 2, a_place: 3, a_body:
 type Moving = Destroyable & { copyFromArrayView(view: Float32Array, offset?: number): void };
 interface FrameState { context: unknown; camera: { positionWC: Cartesian3 }; passes: { render: boolean }; commandList: CesiumCommand[] }
 /** Many of one model; `rows` filled anew as often as needed. */
-interface Crowd { shape: models.Shape; most: number; reach: number; rows: Float32Array; count: number; fresh: boolean; buffer?: Moving; command?: CesiumCommand & { instanceCount: number } }
+interface Crowd { shape: models.Shape; most: number; reach: number; /** Not drawn closer than this. */ from: number; rows: Float32Array; count: number; fresh: boolean; buffer?: Moving; command?: CesiumCommand & { instanceCount: number } }
 
 export interface StreetLifeOptions {
   set: StreetSet; trees: Float32Array; net: StreetNet | null; streets: CityStreets | null; frame: Matrix4; blocked: Blocked;
@@ -342,12 +372,12 @@ export class StreetLife {
     this.walker = { east: options.east, north: options.north };
     this.toCity = Matrix4.inverseTransformation(options.frame, new Matrix4());
     this.people = options.net ? new PassersBy(options.net, options.people, options.blocked, options.east, options.north) : null;
-    const crowd = (name: string, shape: models.Shape, most: number, reach: number) => { this.crowds[name] = { shape, most: options.small ? Math.ceil(most * 0.6) : most, reach, rows: new Float32Array(most * FLOATS), count: 0, fresh: true }; };
+    const crowd = (name: string, shape: models.Shape, most: number, reach: number, from = 0) => { this.crowds[name] = { shape, most: options.small ? Math.ceil(most * 0.6) : most, reach, from, rows: new Float32Array(most * FLOATS), count: 0, fresh: true }; };
     crowd("people", models.person(), options.people, PEOPLE_REACH_M);
     crowd("saloon", models.saloon(), 260, NEAR_CARS_M); crowd("van", models.van(), 60, NEAR_CARS_M); crowd("bus", models.bus(), 24, NEAR_CARS_M);
-    if (options.ground) crowd("tree0", models.spruce(3), 130, NEAR_TREES_M); else for (let i = 0; i < 3; i++) crowd("tree" + i, models.leafyTree(11 + i * 7, options.small ? 300 : 560), 60, NEAR_TREES_M);
+    if (options.ground) { crowd("tree0", models.spruce(3), 130, LEAFY_TREES_M); crowd("far0", models.spruce(3, 9), 330, NEAR_TREES_M, LEAFY_TREES_M); } else for (let i = 0; i < 3; i++) { crowd("tree" + i, models.leafyTree(11 + i * 7, options.small ? 300 : 560), 60, LEAFY_TREES_M); crowd("far" + i, models.leafyTree(11 + i * 7, 84, true), options.small ? 90 : 190, NEAR_TREES_M, LEAFY_TREES_M); }
     for (const thing of THINGS) if (thing !== "parked") crowd(thing, models[thing](), MOST[thing], REACH[thing]);
-    this.shade = { shape: models.patch(), most: 600, reach: 75, rows: new Float32Array(600 * FLOATS), count: 0, fresh: true };
+    this.shade = { shape: models.patch(), most: 600, reach: 75, from: 0, rows: new Float32Array(600 * FLOATS), count: 0, fresh: true };
     const draw = (state: FrameState) => { const { command } = this.shade; if (!this.destroyed && command && this.shade.count && state.passes.render) state.commandList.push(command); };
     this.shades = { update: draw, isDestroyed: () => this.destroyed, destroy: () => undefined };
   }
@@ -397,12 +427,13 @@ export class StreetLife {
       }
     }
     const kinds = ground ? 1 : 3;
-    for (let k = 0; k < kinds; k++) this.crowds["tree" + k].count = 0;
-    for (const i of this.around("trees", trees, 4, NEAR_TREES_M + MORE, 160)) {
+    for (let k = 0; k < kinds; k++) this.crowds["tree" + k].count = this.crowds["far" + k].count = 0;
+    for (const i of this.around("trees", trees, 4, NEAR_TREES_M + MORE, 620)) {
       const [x, y, height, tone] = trees.subarray(i, i + 4), wide = height * (ground ? 0.34 + 0.12 * tone : 0.62 + 0.2 * tone);
       // Turned, sized and tinted as from afar (cityStreets.ts).
-      this.add(this.crowds["tree" + (ground ? 0 : i / 4 % 3)], x, y, Math.sin(i * 2.4), Math.cos(i * 2.4), wide, wide * 0.94, height, tone, floor(x, y) - (ground ? 0.25 : 0));
-      this.bodies.push([x, y, 0.25]);
+      const away = Math.hypot(x - east, y - north), kind = ground ? 0 : i / 4 % 3;
+      for (const [name, near, far] of [["tree", 0, LEAFY_TREES_M + MORE], ["far", LEAFY_TREES_M * 0.86 - MORE, Infinity]] as const) if (away >= near && away <= far) this.add(this.crowds[name + kind], x, y, Math.sin(i * 2.4), Math.cos(i * 2.4), wide, wide * 0.94, height, tone, floor(x, y) - (ground ? 0.25 : 0));
+      if (away < 60) this.bodies.push([x, y, 0.25]);
     }
   }
 
@@ -463,7 +494,7 @@ export class StreetLife {
     this.resources.push(things, dim);
     const { defaultTexture } = context as { defaultTexture: unknown }, float = { componentDatatype: ComponentDatatype.FLOAT };
     for (const crowd of [...Object.values(this.crowds), this.shade]) {
-      const { shape, most, reach, rows } = crowd, usage = BufferUsage.STATIC_DRAW;
+      const { shape, most, reach, from, rows } = crowd, usage = BufferUsage.STATIC_DRAW;
       const corners = Buffer.createVertexBuffer({ context, typedArray: Float32Array.from(shape.vertices), usage }), indexBuffer = Buffer.createIndexBuffer({ context, typedArray: Uint32Array.from(shape.indices), usage, indexDatatype: IndexDatatype.UNSIGNED_INT });
       const buffer = crowd.buffer = Buffer.createVertexBuffer({ context, typedArray: rows.subarray(0, most * FLOATS), usage: BufferUsage.STREAM_DRAW }) as Moving;
       const vertex = { ...float, vertexBuffer: corners, strideInBytes: 36 }, instance = { ...float, vertexBuffer: buffer, componentsPerAttribute: 4, strideInBytes: FLOATS * 4, instanceDivisor: 1 }, dims = crowd === this.shade;
@@ -476,7 +507,7 @@ export class StreetLife {
         vertexArray, shaderProgram: dims ? dim : things, owner: this, primitiveType: PrimitiveType.TRIANGLES, count: shape.indices.length, instanceCount: crowd.count,
         boundingVolume: new BoundingSphere(Matrix4.getTranslation(this.options.frame, new Cartesian3()), 4_500), modelMatrix: this.options.frame, pass: Pass.OPAQUE, castShadows: false,
         renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: !dims, cull: { enabled: false }, ...(dims ? { blending: BlendingState.ALPHA_BLEND } : {}) }),
-        uniformMap: { u_night: () => this.night, u_wet: () => this.wet, u_time: () => performance.now() / 1000 % 1000, u_eye: () => this.eye, u_reach: () => reach, u_air: () => this.air, u_season: () => this.season, u_strung: () => this.strung, u_sunLocal: () => this.sunLocal,
+        uniformMap: { u_night: () => this.night, u_wet: () => this.wet, u_time: () => performance.now() / 1000 % 1000, u_eye: () => this.eye, u_reach: () => reach, u_from: () => from, u_air: () => this.air, u_season: () => this.season, u_strung: () => this.strung, u_sunLocal: () => this.sunLocal,
           u_heights: () => this.heights ?? defaultTexture, u_half: () => this.heights ? this.half : 0, u_top: () => this.top, u_thin: () => this.options.ground ? 0.36 : 1 },
       }) as Crowd["command"];
     }

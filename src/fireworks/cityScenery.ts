@@ -151,6 +151,13 @@ export class CityScenery {
         vec3 color = mix(base.rgb, mix(texture(plan, uv).rgb, texture(fine, fineUv).rgb, close), inside);
         float bare_ground = leafy * inside * (1.0 - smoothstep(0.012, 0.045, distance(color, base.rgb)));
         vec3 lit = mix(texture(light, uv).rgb, texture(fineLight, fineUv).rgb, close) * inside;
+        // Under a tree the Sun comes through the leaves in spots; only seen from the pavement.
+        float strolling = 1.0 - smoothstep(4.0, 30.0, cityAir.w);
+        if (strolling > 0.0 && lit.r > 0.03 && lit.r < 0.86) {
+          float leaves = 0.50 * groundNoise(metres * 1.3) + 0.32 * groundNoise(metres * 3.1 + 5.0) + 0.18 * groundNoise(metres * 7.7);
+          float crown = smoothstep(0.03, 0.42, lit.r) * (1.0 - smoothstep(0.62, 0.86, lit.r));
+          lit.r = mix(lit.r, clamp(lit.r * 0.30 + smoothstep(0.62, 0.34, leaves) * 1.25 * smoothstep(0.0, 0.5, lit.r + 0.25 * leaves), 0.0, 1.0), crown * strolling * (1.0 - 0.75 * season.z));
+        }
         // Beyond the plan the city goes on, too far off to make out: roofs, streets and gardens as one mottled tone.
         float outside = 1.0 - max(inside, wild);
         if (outside > 0.0) {
@@ -278,8 +285,14 @@ export class CityScenery {
         vec3 high = mix(mix(vec3(0.20, 0.44, 0.79), vec3(0.012, 0.018, 0.045), night), vec3(0.15, 0.19, 0.38), cityAir.x);
         vec3 color = mix(cityHaze(night), high, pow(smoothstep(0.0, 0.62, up), 0.55));
         vec2 p = vec2(cos(turn), sin(turn)) * cos(angle) / (up + 0.12);
-        float cloud = 0.5 * skyNoise(p * 1.7 + 3.0) + 0.27 * skyNoise(p * 3.9) + 0.15 * skyNoise(p * 8.3) + 0.08 * skyNoise(p * 17.0);
-        color = mix(color, mix(vec3(0.96, 0.97, 0.98), vec3(0.05, 0.055, 0.08), night), smoothstep(0.52, 0.74, cloud) * smoothstep(0.015, 0.14, up) * 0.86 * (1.0 - cityAir.x));
+        // Heaps with ragged edges: bent by a slower noise, down to small wisps.
+        vec2 bent = p + 0.35 * vec2(skyNoise(p * 1.1 + 9.0), skyNoise(p * 1.1 + 21.0));
+        float cloud = 0.46 * skyNoise(bent * 1.7 + 3.0) + 0.26 * skyNoise(bent * 3.9) + 0.14 * skyNoise(bent * 8.3) + 0.07 * skyNoise(bent * 17.0) + 0.045 * skyNoise(bent * 36.0) + 0.025 * skyNoise(bent * 75.0);
+        // Thicker towards the Sun means shade on this side.
+        vec2 sunward = bent + normalize(sun.xy + 1e-4) * 0.16;
+        float beyond = 0.46 * skyNoise(sunward * 1.7 + 3.0) + 0.26 * skyNoise(sunward * 3.9) + 0.14 * skyNoise(sunward * 8.3) + 0.07;
+        float shaded = smoothstep(-0.08, 0.16, beyond - cloud) * 0.6 + 0.4 * smoothstep(0.58, 0.82, cloud);
+        color = mix(color, mix(mix(vec3(1.0, 0.99, 0.97), vec3(0.66, 0.71, 0.79), shaded), vec3(0.05, 0.055, 0.08), night), smoothstep(0.52, 0.68, cloud) * smoothstep(0.015, 0.14, up) * 0.86 * (1.0 - cityAir.x));
         // Clouds catch the low Sun from below.
         color = mix(color, mix(vec3(0.44, 0.33, 0.46), vec3(1.0, 0.52, 0.34), smoothstep(-0.5, 0.9, cityToward) * (1.0 - 0.6 * up)), cityAir.x * smoothstep(0.46, 0.74, cloud) * smoothstep(0.01, 0.14, up) * 0.8);
         // The air is bright around the Sun.
