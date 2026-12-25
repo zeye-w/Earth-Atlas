@@ -30,6 +30,8 @@ export function settle(haunt: Haunt, x: number, y: number, heading: number, kind
   };
   const seat = (n: number) => part(own, 53 + n * 18) < 0.5 ? CLIP.SIT : CLIP.SIT_LOOK;
   if (haunt === "folk") {
+    // A few of the places only: a street is not a fair.
+    if (part(own, 43) > 0.5) return;
     if (kind === FOLK.PHONE) put(0, 0, 0, 0.8 * (draw - 0.5), CLIP.PHONE);
     else if (kind === FOLK.WINDOW) put(0, 0, 0, 0.3 * (draw - 0.5), CLIP.LOOK);
     else if (!rain) {
@@ -40,8 +42,8 @@ export function settle(haunt: Haunt, x: number, y: number, heading: number, kind
   }
   if (rain || late && part(own, 71) > 0.35) return;
   // Two, one on either side, or nobody; all of one size, as the seats are.
-  const both = draw < 0.3, side = part(own, 17) < 0.5 ? -1 : 1;
-  if (draw > 0.62) return;
+  const both = draw < 0.18, side = part(own, 17) < 0.5 ? -1 : 1;
+  if (draw > 0.36) return;
   if (haunt === "bench") { put(0, side * 0.42, -BENCH_BACK_M, 0, seat(0), 1); if (both) put(1, -side * 0.42, -BENCH_BACK_M, 0, seat(1), 1); return; }
   put(0, side * CHAIR_M, 0, -side * Math.PI / 2, seat(0), 1);
   if (both) put(1, -side * CHAIR_M, 0, side * Math.PI / 2, seat(1), 1);
