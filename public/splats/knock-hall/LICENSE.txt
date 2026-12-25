@@ -1,0 +1,10 @@
+Knock Community Hall (3D Gaussian splat)
+
+Source: https://superspl.at/scene/0ff2e6dc
+Author: scbenoit (https://superspl.at/user?id=scbenoit)
+License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+
+Changes: taken from the PlayCanvas engine's example assets (examples/assets/splats/knock-community-hall.sog),
+reduced to half the splats with no view-dependent colour (spherical harmonics), re-centred on the ground
+and re-encoded as SPZ inside a glTF (KHR_gaussian_splatting) for a one-tile 3D Tiles tileset.
+Made with scripts/splats/build_splat_tiles.py.

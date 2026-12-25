@@ -1,0 +1,47 @@
+{
+ "asset": {
+  "version": "1.1"
+ },
+ "extensionsUsed": [
+  "3DTILES_content_gltf"
+ ],
+ "extensionsRequired": [
+  "3DTILES_content_gltf"
+ ],
+ "extensions": {
+  "3DTILES_content_gltf": {
+   "extensionsUsed": [
+    "KHR_gaussian_splatting",
+    "KHR_gaussian_splatting_compression_spz_2"
+   ],
+   "extensionsRequired": [
+    "KHR_gaussian_splatting",
+    "KHR_gaussian_splatting_compression_spz_2"
+   ]
+  }
+ },
+ "geometricError": 40,
+ "root": {
+  "boundingVolume": {
+   "box": [
+    0.465,
+    0.145,
+    3.751,
+    9.572,
+    0,
+    0,
+    0,
+    8.113,
+    0,
+    0,
+    0,
+    5.751
+   ]
+  },
+  "geometricError": 0,
+  "refine": "ADD",
+  "content": {
+   "uri": "hall.glb"
+  }
+ }
+}

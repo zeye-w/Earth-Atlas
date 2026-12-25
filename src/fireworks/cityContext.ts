@@ -18,6 +18,7 @@ import { CLEAR, conditionsFor, hourlyWeather, seasonAt, weatherAt, type CitySeas
 import { festivalAt, sleighAt, treeSize, wishedSpot, type CityFestival, type Festival } from "./cityFestival.ts";
 import { CLOUD_M, SkyVeil, veilAt } from "./skyVeil.ts";
 import { CityScenery } from "./cityScenery.ts";
+import { CitySplats } from "./citySplats.ts";
 
 /** The city view draws buildings only this far from its centre (metres). */
 const CITY_RADIUS_M = 3_000;
@@ -153,6 +154,7 @@ export class CityContext {
   private shadowsOn = false;
   private camera: CityCamera | null = null;
   private scenery: CityScenery | null = null;
+  private splats: CitySplats | null = null;
   private sceneryOn = false;
   private pacer: FramePacer | null = null;
   private photo: CityLook | null = null;
@@ -224,6 +226,7 @@ export class CityContext {
         this.viewer.scene.requestRender();
       },
     });
+    this.splats = new CitySplats(this.viewer, frame, launch ? undefined : site.id);
     if (!launch) {
       const go = () => {
         const view = active() && this.arrived ? this.festiveView() : null;
@@ -475,6 +478,7 @@ export class CityContext {
     this.sceneryOn = on;
     const { scene } = this.viewer;
     this.scenery?.setVisible(on);
+    this.splats?.setVisible(on);
     scene.globe.show = !on;
     if (!scene.skyAtmosphere) return;
     if (on) this.airShown = scene.skyAtmosphere.show;
@@ -525,6 +529,7 @@ export class CityContext {
       this.camera?.dispose();
       if (this.camera) Object.assign(this.viewer.scene.screenSpaceCameraController, { enableInputs: true, enableCollisionDetection: true });
       this.scenery?.dispose();
+      this.splats?.dispose();
       this.viewer.scene.requestRender();
     }
     this.pacer?.dispose();
@@ -537,6 +542,7 @@ export class CityContext {
     this.walk = null;
     setWalking(false);
     this.scenery = null;
+    this.splats = null;
     this.arrived = false;
     this.guided = false;
     this.veil?.dispose();
