@@ -129,6 +129,7 @@ English · [简体中文](README.zh-CN.md)
 | Submarine cables | OpenStreetMap contributors, via Overpass (ODbL 1.0) | bundled, refreshed weekly by workflow |
 | Data centres | OpenStreetMap contributors, via Overpass (ODbL 1.0) | bundled, refreshed weekly by workflow |
 | Zermatt terrain | swissALTI3D (© swisstopo); Copernicus DEM GLO-30 (© DLR e.V. 2010-2014, © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA); ESA WorldCover via Overture Maps (CC BY 4.0) | bundled, rebuilt by hand (`city-ground` workflow) |
+| Shops along the streets | modelled and rendered for this project (`scripts/shops/build.py`, Blender); the clothes on the figures are Microsoft Rocketbox's (MIT) | bundled, rebuilt by hand |
 | People in the streets | Microsoft Rocketbox avatars (MIT) | bundled, rebuilt by hand (`scripts/people/build.mjs`) |
 | 3D cities and launch site surroundings | OpenStreetMap contributors, via Overture Maps (ODbL 1.0) | bundled, rebuilt by hand (`city-ground` workflow) |
 | Internet exchanges | Wikidata, via SPARQL (CC0 1.0) | bundled, refreshed weekly by workflow |
