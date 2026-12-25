@@ -300,8 +300,11 @@ h1.compact em { margin-left:.25em; }
 @media(max-width:600px) { .city-bar { gap:4px; } .city-bar .segmented { width:auto; } .city-menu-button { padding:0 8px; gap:4px; } .city-leave { padding:8px 9px; } .city-leave span, .city-menu ~ .city-menu .city-menu-button span { display:none; } .city-bar .segmented button { min-width:35px; padding-inline:3px; } }
 @media(max-width:600px) { .city-visit { position:absolute; right:0; bottom:calc(100% + 8px); height:34px; padding:0 14px; border:1px solid var(--line); background:var(--glass-sheen), var(--glass-tint-solid); } .city-menu-list { z-index:1; } }
 @media(max-width:760px) { .globe-panel:has(.timebar) .city-menu-list { bottom:auto; top:calc(100% + 12px); } }
+.city-foot { display:flex; gap:9px; }
+.city-sound { justify-content:center; width:32px; padding:0; flex:none; }
+.city-sound[aria-pressed="false"] { color:var(--text-2); }
 .city-walk[aria-pressed="true"] { background:var(--fill-strong); }
-@media(max-width:600px) { .city-walk { position:absolute; left:0; bottom:calc(100% + 8px); height:34px; padding:0 14px; border:1px solid var(--line); background:var(--glass-sheen), var(--glass-tint-solid); } .city-walk[aria-pressed="true"] { background:var(--glass-sheen), var(--glass-tint-solid); } }
+@media(max-width:600px) { .city-foot { position:absolute; left:0; bottom:calc(100% + 8px); gap:8px; } .city-sound { width:34px; height:34px; border:1px solid var(--line); background:var(--glass-sheen), var(--glass-tint-solid); } .city-walk { height:34px; padding:0 14px; border:1px solid var(--line); background:var(--glass-sheen), var(--glass-tint-solid); } .city-walk[aria-pressed="true"] { background:var(--glass-sheen), var(--glass-tint-solid); } }
 .globe-panel:has(.is-walking) .globe-guide { display:none; }
 .walk-hint { position:absolute; left:50%; top:136px; transform:translateX(-50%); width:max-content; max-width:calc(100% - 32px); margin:0; padding:9px 16px; border-radius:18px; border:1px solid var(--line); background:var(--glass-sheen), var(--glass-tint-solid); box-shadow:var(--glass-shadow); color:var(--text); font-size:12px; line-height:1.6; text-align:center; pointer-events:none; }
 .walk-stick { position:absolute; left:22px; bottom:calc(var(--city-bar-bottom, 172px) + 96px); display:grid; place-items:center; width:118px; height:118px; border-radius:50%; border:1px solid var(--line); background:rgb(20 24 32 / .34); touch-action:none; user-select:none; -webkit-user-select:none; }

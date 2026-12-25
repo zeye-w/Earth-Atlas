@@ -370,6 +370,15 @@ export class StreetLife {
     this.shades = { update: draw, isDestroyed: () => this.destroyed, destroy: () => undefined };
   }
 
+  /** Trees close by, and people within hearing. */
+  get company(): { trees: number; people: number } {
+    const { people, avatars, walker, crowds } = this;
+    let trees = 0, heard = 0;
+    for (let k = 0; k < (this.options.ground ? 1 : 3); k++) trees += crowds["tree" + k].count;
+    if (people && avatars) for (let i = 0; i < people.count; i++) if (Math.hypot(people.places[i * 4] - walker.east, people.places[i * 4 + 1] - walker.north) < 22) heard++;
+    return { trees, people: heard };
+  }
+
   /** The people have arrived: from now on they are about. */
   setCast(cast: AvatarSet): void { this.cast = cast; if (this.people) for (let i = 0; i < this.people.count; i++) this.people.stride[i] = cast.people[this.who(i)].stride * Avatars.sizeOf(this.people.who[i]); }
   private who(i: number): number { return Math.floor(this.people!.who[i] * 97 % 1 * this.cast!.people.length); }
