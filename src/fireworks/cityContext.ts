@@ -5,10 +5,12 @@ import {
 import { currentRenderQuality } from "../performance.ts";
 import { setCityFocus } from "../layerPause.ts";
 import { bestLook, CITY_START, CityCamera, orbitPose, type CityOrbit } from "./cityCamera.ts";
-import { blockedLookup, CityWalk, freePlace, openHeading, roomFor, type Blocked } from "./cityWalk.ts";
+import { blockedLookup, CityWalk, freePlace, openHeading, roomFor, type Blocked, type Walker } from "./cityWalk.ts";
 import type { StreetSet } from "./streetPlaces.ts";
 import { WALK_REACH_M } from "./walkGrid.ts";
-import { roofLookup } from "./cityPlan.ts";
+import { roofLookup, type PlanWindow } from "./cityPlan.ts";
+import type { StreetNet } from "./cityTraffic.ts";
+import type { CityMap } from "./cityScenery.ts";
 import { skipBlending } from "./cityBlending.ts";
 import { MOUNTAINS, terrainUrl } from "./mountains.ts";
 import { CityLook } from "./cityLook.ts";
@@ -89,9 +91,21 @@ export function visitFestival(): void { visit?.(); }
 // On foot in the open city (cityWalk.ts).
 let walking = false, toggleWalk: ((on: boolean) => void) | null = null, steer: ((ahead: number, right: number) => void) | null = null;
 export const isCityWalking = () => walking;
-function setWalking(next: boolean) { if (walking !== next) { walking = next; listeners.forEach(listener => listener()); } }
+function setWalking(next: boolean) { if (!next) walkNow = null; if (walking !== next) { walking = next; listeners.forEach(listener => listener()); } }
 /** Down into the street, or up again. */
 export function walkCity(on: boolean): void { toggleWalk?.(on); }
+/** On foot one walks about, or a menu or the map lies over the street. */
+export type WalkMode = "play" | "pause" | "map";
+let walkMode: WalkMode = "play";
+export const getWalkMode = () => walkMode;
+export function setWalkMode(next: WalkMode): void { if (walkMode === next) return; walkMode = next; walkNow?.pause(next !== "play"); listeners.forEach((listener) => listener()); }
+/** What the map and the display on foot are drawn from. */
+export interface WalkScene {
+  canvas: HTMLCanvasElement; city: string; walker: Walker; /** Clock time there, hours. */ hour: () => number;
+  net: StreetNet | null; blocked: Blocked; reach: number; draw: (window: PlanWindow, size: number) => Promise<CityMap>; pause: (on: boolean) => void;
+}
+let walkNow: WalkScene | null = null;
+export const walkScene = () => walkNow;
 /** The stick of a touch screen: -1 to 1 ahead and to the right. */
 export function steerWalk(ahead: number, right: number): void { steer?.(ahead, right); }
 let sound = soundWanted(), setSound: ((on: boolean) => void) | null = null;
@@ -171,6 +185,7 @@ export class CityContext {
   private logDepth: { log: boolean; near: number; ratio: number } | null = null;
   private liveNight = 0;
   private steady: SteadyShadows | null = null;
+  private hour = 12;
   private arrived = false;
   private viewedId: string | null = null;
   private lightBefore: CityLight | null = null;
@@ -276,7 +291,7 @@ export class CityContext {
         const now = hours && weatherAt(hours, at);
         time = season === "live" ? seasonAt(at, site.latitude) : season;
         conditions = conditionsFor(weather, season, now);
-        if (this.walk) scenery.busy = busyAt(light === "live" ? localHour(at, site.id!, site.longitude) : CHOSEN_HOURS[light], conditions);
+        if (this.walk) { this.hour = light === "live" ? localHour(at, site.id!, site.longitude) : CHOSEN_HOURS[light]; scenery.busy = busyAt(this.hour, conditions); }
         const calendar = festivalAt(at, site.id, site.longitude);
         // A summer chosen by hand has no Christmas; one chosen by hand comes in any season.
         feast = festival === "live" ? (season === "live" || season === "winter" ? calendar : null) : festival === "none" ? null : festival;
@@ -373,8 +388,11 @@ export class CityContext {
     camera.setActive(false);
     this.walk = new CityWalk(this.viewer, frame, {
       blocked, posts: scenery.posts, ground: (east, north) => camera.floorAt(east, north), reach: WALK_REACH_M, from: { ...camera.standing, heading: view.heading }, start,
-      onQuit: () => this.stopWalk(frame), still: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      still: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     });
+    const { walk } = this, { net } = scenery;
+    walkNow = { canvas: this.viewer.canvas, city: this.viewedId ?? "", walker: walk.walker, hour: () => this.hour, net, blocked: solid, reach: WALK_REACH_M, draw: (window, size) => scenery.drawMap(window, size), pause: (on) => walk.setPaused(on) };
+    walkMode = "play";
     setWalking(true);
   }
 

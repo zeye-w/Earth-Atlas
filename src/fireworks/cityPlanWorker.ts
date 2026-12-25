@@ -10,13 +10,13 @@ import { outpostOf } from "./landmarks/index.ts";
 import { buildMesh, landmarkBlocks, landmarkFaces, type MeshChunk } from "./cityMesh.ts";
 import { villageRoads } from "./mountains.ts";
 import { coverImage, readTerrain, reliefImage, shadeImage, terrainMesh, type Terrain, type TerrainChunk, type TerrainImage } from "./terrain.ts";
-import { checkPlan, drawHeights, drawLight, drawPlan, emptyPlan, plantTrees, roofLevels, type CityPlan, type PlanWindow, type Tree } from "./cityPlan.ts";
+import { checkPlan, drawHeights, drawLight, drawMap, drawPlan, emptyPlan, plantTrees, roofLevels, type CityPlan, type PlanWindow, type Tree } from "./cityPlan.ts";
 
 /** Loads a city's plan, builds its buildings, then draws its ground, its light again whenever the Sun has moved, and a finer piece of both around the point looked at. */
 export type PlanRequest = { type: "plan"; url: string | null; terrain?: string; size: number; trees: number; reach: number; lamps: number } | { type: "light"; shadow: readonly [number, number] | null }
-  | { type: "detail"; window: PlanWindow; size: number; shadow: readonly [number, number] | null } | { type: "festival"; wished: readonly [number, number] } | { type: "sun"; sun: readonly [number, number, number] } | { type: "walk" };
+  | { type: "detail"; window: PlanWindow; size: number; shadow: readonly [number, number] | null } | { type: "festival"; wished: readonly [number, number] } | { type: "sun"; sun: readonly [number, number, number] } | { type: "walk" } | { type: "map"; window: PlanWindow; size: number };
 export type PlanReply = { type: "buildings"; chunks: MeshChunk[]; look: number; green: number } | { type: "plan"; half: number; base: string | null; ground: ImageBitmap; heights: ImageBitmap; outpost: [number, number, number] | null; trees: Tree[]; roofs: Uint8Array } | { type: "light"; light: ImageBitmap }
-  | { type: "detail"; window: PlanWindow; ground: ImageBitmap; light: ImageBitmap } | { type: "streets"; things: StreetThings } | { type: "terrain"; terrain: Terrain; chunks: TerrainChunk[]; relief: TerrainImage[]; cover: TerrainImage[] } | { type: "festival"; places: FestivePlaces } | { type: "shade"; shades: TerrainImage[] } | { type: "walk"; grid: WalkGrid; set: StreetSet } | { type: "error"; message: string };
+  | { type: "detail"; window: PlanWindow; ground: ImageBitmap; light: ImageBitmap } | { type: "streets"; things: StreetThings } | { type: "terrain"; terrain: Terrain; chunks: TerrainChunk[]; relief: TerrainImage[]; cover: TerrainImage[] } | { type: "festival"; places: FestivePlaces } | { type: "shade"; shades: TerrainImage[] } | { type: "walk"; grid: WalkGrid; set: StreetSet } | { type: "map"; window: PlanWindow; picture: ImageBitmap; landmark: CityPlan["landmark"] } | { type: "error"; message: string };
 
 const post = (reply: PlanReply, transfer: Transferable[] = []) => (self as unknown as { postMessage(message: PlanReply, transfer: Transferable[]): void }).postMessage(reply, transfer);
 /** How far from the centre cars drive and street lamps stand. */
@@ -69,6 +69,10 @@ self.onmessage = async (event: MessageEvent<PlanRequest>) => {
       if (!plan) return;
       const grid = walkGrid(plan), set = streetSet(plan, WALK_REACH_M + 60, trees);
       post({ type: "walk", grid, set }, [grid.bits.buffer as ArrayBuffer, ...Object.values(set).map(({ buffer }) => buffer as ArrayBuffer)]);
+    } else if (request.type === "map") {
+      if (!plan) return;
+      const picture = drawMap(plan, request.size, request.window).transferToImageBitmap();
+      post({ type: "map", window: request.window, picture, landmark: plan.landmark }, [picture]);
     } else if (request.type === "sun") {
       if (!terrain) return;
       const shades = terrain.levels.map((level) => shadeImage(terrain!, level, request.sun));

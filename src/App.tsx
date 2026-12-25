@@ -97,7 +97,7 @@ import { CinemaView } from "./cinema/CinemaView";
 import { getCinema, subscribeCinema } from "./cinema/director";
 import { magnetosphereCamera } from "./cinema/poses";
 import { useFilmSet } from "./cinema/useFilmSet";
-import { isCityViewing, subscribeCityStatus } from "./fireworks/cityContext";
+import { getWalkMode, isCityViewing, isCityWalking, subscribeCityStatus } from "./fireworks/cityContext";
 import { RECORDING, installRecordingApi, type RecordUi } from "./recording";
 import type { LayerOptions, LayerToggles } from "./hooks/useLayerSettings";
 import "./styles.css";
@@ -123,6 +123,7 @@ function App() {
   const live = useTimeSelector(timeline, (state) => state.live);
   const [timebarOpen, setTimebarOpen] = useState(() => !live);
   const shellRef = useRef<HTMLDivElement>(null);
+  const onFoot = useSyncExternalStore(subscribeCityStatus, () => isCityWalking() ? getWalkMode() : null);
   const immersive = useSyncExternalStore(subscribeFullscreen, getFullscreen) === "page";
   const mountRef = useRef<HTMLDivElement>(null);
 
@@ -783,7 +784,7 @@ function App() {
   const groupProps = { layers, setLayer: setPanelLayer, options, setOption };
 
   return (
-    <div ref={shellRef} className={"app-shell quality-" + render.quality + (inCinema ? " in-cinema" : "") + (immersive ? " immersive" : "") + (RECORDING ? " recording record-ui-" + recordUi : "")}>
+    <div ref={shellRef} className={"app-shell quality-" + render.quality + (inCinema ? " in-cinema" : "") + (immersive ? " immersive" : "") + (onFoot ? " on-foot foot-" + onFoot : "") + (RECORDING ? " recording record-ui-" + recordUi : "")}>
       {searchOpen && <SearchPanel onClose={() => setSearchOpen(false)} onSelect={(place) => {
         if (!viewer || viewer.isDestroyed()) { setToast("地球尚未就绪"); return; }
         track("search");
