@@ -779,7 +779,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         // Shops keep their lights on by day too.
         if (street_shop && u_shopped > 0.5) room_light = mix(vec3(0.62, 0.60, 0.57), vec3(0.74, 0.66, 0.54) * (lit < 0.5 ? 0.14 : 0.8 + 0.4 * who), lamps);
         else if (street_shop) { room_light = max(room_light, vec3(0.34, 0.31, 0.27) * mix(1.0, 0.9, night)); if (lit < 0.5 && lamps > 0.5) room_light *= 0.12; }
-        if (hall) room_light = mix(vec3(0.50, 0.475, 0.44), vec3(1.05, 0.92, 0.76), lamps) * (1.0 - 0.45 * round_door * round_door);
+        if (hall) room_light = mix(vec3(0.50, 0.475, 0.44), vec3(0.60, 0.52, 0.42), lamps) * (1.0 - 0.45 * round_door * round_door);
         vec3 pane_color = seen * room_light * mix(metal, vec3(1.0), night) * (1.0 - fresnel) + mirrored * metal * fresnel;
 
         // The wall's thickness: the head and one side of an opening lie in shade.

@@ -8,7 +8,7 @@ MIT licence). Two pictures a shop: the room, seen from EYE metres before the
 window so that its opening fills the picture (cityFacade.ts throws it back on
 the room's walls), and what stands in the window, seen square on, with gaps.
 """
-import json, math, random, sys, tempfile
+import json, math, random, subprocess, sys, tempfile
 from pathlib import Path
 import bpy
 import numpy as np
@@ -213,12 +213,18 @@ def crate(x, y, z, m, fruit, r, wide=0.42, deep=0.32):
             for j in range(int(deep / (2 * r))): ball(x - w + r * (2 * i + 1) + R.uniform(-1, 1) * r * 0.2, y - d + r * (2 * j + 1) + R.uniform(-1, 1) * r * 0.2, z + 0.07 + r + layer * r * 1.5, r, r, r * R.uniform(0.85, 1.1), R.choice(ms), 0.03)
 
 # ---- figures in real clothes
+def poses(name):
+    """All poses of one of the people, worked out by the page's own code (needs node)."""
+    code = f"""import {{ poseRows }} from "{ROOT.parents[1] / 'src/fireworks/avatarPoses.ts'}"; import {{ readFileSync }} from "node:fs";
+        const at = "{ROOT / 'people'}/", list = JSON.parse(readFileSync(at + "people.json", "utf8")), bin = readFileSync(at + "people.bin");
+        process.stdout.write(Buffer.from(poseRows(list, list.people.find((one) => one.name === "{name}"), bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length)).buffer));"""
+    return np.frombuffer(subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, check=True).stdout, np.float16).reshape(LIST["frames"], LIST["bones"], 3, 4)
 LIST = json.loads((ROOT / "people/people.json").read_text()); BIN = (ROOT / "people/people.bin").read_bytes()
 def figure(name, x, y, z, turn, skin="#e6ded2", frame=0, clip=1):
     who = next(p for p in LIST["people"] if p["name"] == name); at, n = who["vertices"]
     raw = np.frombuffer(BIN, np.uint8, n * 24, at).reshape(n, 24); p = raw[:, :6].copy().view(np.int16).reshape(n, 3) / 32767 * LIST["span"]
     uv = raw[:, 12:16].copy().view(np.uint16).reshape(n, 2) / 65535; bones, weights = raw[:, 16:20], raw[:, 20:24] / 255
-    pose = np.frombuffer(BIN, np.float16, LIST["bones"] * 12, who["poses"] + (clip * LIST["frames"] + frame) * LIST["bones"] * 24).reshape(-1, 3, 4).astype(float)
+    pose = poses(name)[LIST["clips"][clip]["from"] + frame].astype(float)
     q = np.einsum("nij,nj->ni", (pose[bones] * weights[:, :, None, None]).sum(1), np.c_[p, np.ones(n)])
     tri = np.frombuffer(BIN, np.uint16, who["near"][1], who["near"][0]).reshape(-1, 3)
     me = bpy.data.meshes.new(name); me.from_pydata(q.tolist(), [], tri.tolist()); me.update()

@@ -196,5 +196,14 @@ export function streetSet(plan: CityPlan, reach: number, trees: ReadonlyArray<{ 
     if (clear) for (let k = 0; k < THING; k++) kerbs.push(out.kerb[i + k]);
   }
   out.kerb = kerbs;
+  // Nor does anything stand where one of them is parked.
+  for (const thing of ["bench", "bin", "bicycles", "bollard"] as const) {
+    const room = thing === "bench" || thing === "bicycles" ? 3.4 : 2.7, left: number[] = [];
+    for (let i = 0; i < out[thing].length; i += THING) {
+      const [x, y] = [out[thing][i], out[thing][i + 1]];
+      if (![-4, 4].some((dx) => [-4, 4].some((dy) => cars.get(key(x + dx, y + dy))?.some(([a, b]) => Math.hypot(a - x, b - y) < room)))) left.push(...out[thing].slice(i, i + THING));
+    }
+    out[thing] = left;
+  }
   return Object.fromEntries(THINGS.map((thing) => [thing, Float32Array.from(out[thing])])) as StreetSet;
 }
