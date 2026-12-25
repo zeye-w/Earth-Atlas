@@ -18,6 +18,8 @@ const EYE_M = 1.7;
 /** A brisk pace, and a run: quicker than life, or a street would take minutes. */
 const WALK_MPS = 3.2, RUN_MPS = 9;
 export const WALK_SHARE = WALK_MPS / RUN_MPS;
+/** Metres a step takes one: longer ones at a run. */
+export const stepLength = (speed: number): number => 1.65 + 1.15 * Math.min(1, Math.max(0, (speed - WALK_MPS) / (RUN_MPS - WALK_MPS)));
 /** Kept from walls, so that they are never cut open by the near plane. */
 const BODY_M = 1.25, STEP_M = 0.35;
 const LOOK_UP = 1.35, LOOK_DOWN = -1.1;
@@ -118,6 +120,8 @@ export class CityWalk {
   stick: Stride = { ahead: 0, right: 0 };
   /** Metres above the ground there: many while it still comes down. */
   height = 1_000;
+  /** Steps taken; a foot comes down halfway through each. */
+  steps = 0;
   private readonly viewer: Viewer;
   private readonly frame: Matrix4;
   private readonly options: WalkOptions;
@@ -130,7 +134,6 @@ export class CityWalk {
   private trip: Trip | null;
   private raf = 0;
   private last = 0;
-  private gone = 0;
   private lift: number;
   private ended = false;
   private readonly removers: Array<() => void> = [];
@@ -214,7 +217,7 @@ export class CityWalk {
   private pose(): Pose {
     const { east, north, heading, pitch } = this.walker;
     // A slight sway with each step.
-    const pace = this.options.still ? 0 : Math.min(1, Math.hypot(this.speed.east, this.speed.north) / WALK_MPS), step = this.gone * 1.9, aside = 0.018 * Math.sin(step) * pace;
+    const pace = this.options.still ? 0 : Math.min(1, Math.hypot(this.speed.east, this.speed.north) / WALK_MPS), step = this.steps * Math.PI, aside = 0.018 * Math.sin(step) * pace;
     return { x: east + Math.cos(heading) * aside, y: north - Math.sin(heading) * aside, z: this.lift + EYE_M + (0.034 * Math.abs(Math.cos(step)) - 0.017) * pace, heading, pitch };
   }
 
@@ -261,7 +264,7 @@ export class CityWalk {
     const going = Math.hypot(speed.east, speed.north);
     if (going > 0.02) {
       const next = stepWalker(walker, speed.east * seconds, speed.north * seconds, this.tight), moved = Math.hypot(next.east - walker.east, next.north - walker.north);
-      this.gone += moved;
+      this.steps += moved / stepLength(going);
       if (moved < going * seconds * 0.2) { speed.east *= 0.6; speed.north *= 0.6; }
       walker.east = next.east; walker.north = next.north;
     } else speed.east = speed.north = 0;

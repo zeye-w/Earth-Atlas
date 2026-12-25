@@ -2,7 +2,7 @@ import { BoundingSphere, Cartesian3, Cartesian4, ComponentDatatype, IndexDatatyp
 import { Buffer, BufferUsage, DrawCommand, Pass, RenderState, ShaderProgram, VertexArray, type CesiumCommand, type Destroyable } from "../stars/cesiumRenderer.ts";
 import { BURST_GLSL, HAZE_GLSL } from "./cityFacade.ts";
 import { LEVEL, SHADE_GLSL, type Footing } from "./cityTerrain.ts";
-import { NEAR_CARS_M, NEAR_TREES_M } from "./streetLife.ts";
+import { NEAR_CARS_M, NEAR_LAMPS_M, NEAR_TREES_M } from "./streetLife.ts";
 import { BODY, Traffic, type StreetNet } from "./cityTraffic.ts";
 
 /** What stands and moves in the streets, from the worker: lamps as x, y, heading; boats as x, y, heading, length. */
@@ -140,9 +140,12 @@ void main() {
   gl_Position = czm_projection * vec4(v_positionEC, 1.0);
   // No tree right in front of the camera on a wooded slope.
   if (u_shadeHalf > 0.0 && a_normalPart.w > ${LEAVES - 0.5} && far < u_gap) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-  // Close to somebody on foot streetLife.ts draws trees and cars, with every leaf and wheel; one gives way to the other bit by bit.
+  // Close to somebody on foot streetLife.ts draws trees, cars and lamps, with every leaf and wheel; one gives way to the other bit by bit.
   float apart = distance(a_place.xy, u_eye.xy), edge = a_normalPart.w > ${LEAVES - 0.5} ? ${NEAR_TREES_M}.0 : ${NEAR_CARS_M}.0;
-  v_kept = u_gap < 10.0 && a_normalPart.w != ${LAMP}.0 && a_normalPart.w != ${METAL}.0 ? smoothstep(edge * 0.86, edge, apart) : 1.0;
+  // Boats have metal too, but are longer than 1.
+  bool lamp = a_normalPart.w == ${LAMP}.0 || (a_normalPart.w == ${METAL}.0 && a_body.y < 1.5);
+  if (lamp) { edge = ${NEAR_LAMPS_M}.0; apart = far; }
+  v_kept = u_gap < 10.0 && (lamp || a_normalPart.w != ${METAL}.0) ? smoothstep(edge * 0.86, edge, apart) : 1.0;
   if (v_kept <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   // Cars do not drive through somebody on foot.
   if (u_gap < 10.0 && far < 3.6 && (a_normalPart.w < ${METAL - 0.5} || a_normalPart.w == ${SHADE}.0)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -186,7 +189,8 @@ const vec3 PAINTS[8] = vec3[8](vec3(0.90, 0.91, 0.91), vec3(0.72, 0.74, 0.76), v
 void main() {
   int part = int(v_part + 0.5);
   if (dot(v_spread, v_spread) > 1.0) discard;
-  if (v_kept < 1.0 && leafHash(vec3(gl_FragCoord.xy, 11.0)) > v_kept) discard;
+  // The same lot as in streetLife.ts: each pixel shows the one or the other.
+  if (v_kept < 1.0 && leafHash(gl_FragCoord.xyx) >= v_kept) discard;
   float far = length(v_positionEC);
   vec3 n = normalize(v_normal), ray = v_place - u_eye;
   cityAt = v_place.z; cityThin = u_thin;
@@ -280,6 +284,8 @@ export class CityStreets {
   readonly burstColor = new Cartesian3();
   readonly traffic: Traffic | null;
   footing: Footing = LEVEL;
+  /** x, y, heading of each. */
+  get lamps(): Float32Array { return this.things.lamps ?? new Float32Array(0); }
   private readonly ground: ((x: number, y: number) => number) | null;
   private lifts: { data: Float32Array; buffer: Moving } | null = null;
   private readonly things: StreetThings;

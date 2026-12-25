@@ -4,7 +4,7 @@
  * pavement. x to the right, y ahead, z up. Nine numbers a vertex: place,
  * normal, material, and two that the material explains (streetLife.ts).
  */
-export const M = { RUBBER: 4, PAINT: 5, GLASS: 6, METAL: 7, HEAD: 8, TAIL: 9, BARK: 10, LEAF: 11, NEEDLE: 12, WOOD: 13, IRON: 14, CLOTH: 15, STONE: 16, BROLLY: 18, PLANT: 19, HUB: 20, BLIND: 21, GRILLE: 22, WALL: 23, RAIL: 24 } as const;
+export const M = { RUBBER: 4, PAINT: 5, GLASS: 6, METAL: 7, HEAD: 8, TAIL: 9, BARK: 10, LEAF: 11, NEEDLE: 12, WOOD: 13, IRON: 14, CLOTH: 15, STONE: 16, BROLLY: 18, PLANT: 19, HUB: 20, BLIND: 21, GRILLE: 22, WALL: 23, RAIL: 24, LAMP: 25, PIT: 27, COVER: 29 } as const;
 type Corner = readonly [number, number, number];
 
 export class Shape {
@@ -220,22 +220,74 @@ export function bus(): Shape {
 
 const seeded = (seed: number) => { let state = seed >>> 0; return () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296; }; };
 
+/** Marks of bark: the share of the way round, and in one number a girth for the whole piece (its radius times 2000, 200 more on conifers) and the way up, from -0.05 to 1.9 (streetLife.ts: VS). */
+const barkMark = (share: number, radius: number, up: number, conifer = false): [number, number] => [share, Math.round(radius * 2_000) + (conifer ? 200 : 0) + (Math.max(-0.05, Math.min(1.9, up)) + 0.05) / 2];
+/** Twigs are too thin for a pattern. */
+const TWIG = barkMark(0, 0.001, 0.5);
+/** From pairs of height and value, straight between them. */
+const measured = (table: ReadonlyArray<readonly [number, number]>, z: number): number => {
+  const i = Math.max(1, table.findIndex(([at]) => at >= z)), [a, v] = table[i - 1], [b, w] = table[i];
+  return z > table[table.length - 1][0] ? table[table.length - 1][1] : v + (w - v) * Math.max(0, (z - a) / (b - a));
+};
+
+const GIRTH = [[0, 0.0235], [0.05, 0.0222], [0.15, 0.0205], [0.25, 0.0190], [0.33, 0.0145], [0.42, 0.0090], [0.60, 0.0030]] as const;
+/** A stem with roots that stand out at its foot; `middle` is where its axis runs. Every root has a row of corners along its back. */
+function stem(shape: Shape, seed: number, middle: (z: number) => readonly [number, number], girth: ReadonlyArray<readonly [number, number]>, rows: readonly number[], roots: number, between: number, conifer = false): void {
+  const random = seeded(seed * 77 + 5), first = random() * 6, backs = Array.from({ length: roots }, (_, i) => ({ turn: first + (i + 0.55 * (random() - 0.5)) / roots * 2 * Math.PI, strong: 0.45 + 0.6 * random() }));
+  backs.push({ turn: backs[0].turn + 2 * Math.PI, strong: backs[0].strong });
+  const sides = roots * between, lobes = random() * 6, spots = Array.from({ length: sides + 1 }, (_, i) => {
+    const k = Math.min(roots - 1, Math.floor(i / between)), t = i / between - k, a = backs[k], b = backs[k + 1];
+    // Hollow between two roots, rounded on their backs.
+    return { turn: a.turn + (b.turn - a.turn) * t, root: (a.strong * (1 - t) + b.strong * t) * Math.abs(Math.cos(Math.PI * t)) ** 1.6 * (Math.abs(t - 0.5) < 0.01 ? 0 : 1) };
+  });
+  shape.skin(rows.map((z) => {
+    const [x, y] = middle(z), r = measured(girth, z), low = Math.max(0, z), flare = 0.22 * Math.exp(-low / 0.030);
+    return spots.map(({ turn, root }): Corner => {
+      const uneven = 1 + 0.045 * Math.sin(turn * 2 + lobes + z * 9) + 0.03 * Math.sin(turn * 3 - lobes * 2 - z * 21), out = r * (uneven + flare + root * (0.78 * Math.exp(-low / 0.024) + 0.12 * Math.exp(-low / 0.12)));
+      return [x + Math.cos(turn) * out, y + Math.sin(turn) * out, z];
+    });
+  }), M.BARK, (share, k) => barkMark((spots[Math.round(share * sides)].turn - spots[0].turn) / (2 * Math.PI), girth[1][1], rows[Math.round(k * (rows.length - 1))], conifer), true);
+}
+/** A bough along points with a radius each, bent smoothly; `up` is the way up to its beginning. */
+function bough(shape: Shape, points: readonly Corner[], radii: readonly number[], sides: number, up: number): void {
+  let side: number[] = [0, 0, 0], way = up;
+  const ways: number[] = [], rows = points.map((point, k) => {
+    const before = points[Math.max(0, k - 1)], after = points[Math.min(points.length - 1, k + 1)], d = after.map((v, j) => v - before[j]), long = Math.hypot(...d) || 1, w = d.map((v) => v / long);
+    // The first side carried along, so that the bark does not twist.
+    if (!k) side = Math.abs(w[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1];
+    const lean = side[0] * w[0] + side[1] * w[1] + side[2] * w[2], u = side.map((v, j) => v - w[j] * lean), size = Math.hypot(...u) || 1;
+    side = u.map((v) => v / size);
+    const v = [w[1] * side[2] - w[2] * side[1], w[2] * side[0] - w[0] * side[2], w[0] * side[1] - w[1] * side[0]];
+    // Trees are about 0.72 times as wide as high.
+    if (k) way += Math.hypot((point[0] - points[k - 1][0]) * 0.72, (point[1] - points[k - 1][1]) * 0.72, point[2] - points[k - 1][2]);
+    ways.push(way);
+    return Array.from({ length: sides + 1 }, (_, i): Corner => { const c = Math.cos(i / sides * 2 * Math.PI) * radii[k], s = Math.sin(i / sides * 2 * Math.PI) * radii[k]; return [point[0] + side[0] * c + v[0] * s, point[1] + side[1] * c + v[1] * s, point[2] + side[2] * c + v[2] * s]; });
+  });
+  shape.skin(rows, M.BARK, (share, k) => barkMark(share, radii[Math.min(1, radii.length - 1)], ways[Math.round(k * (points.length - 1))]), true);
+}
+
 /** A broad tree, 1 wide and 1 high: stem, boughs, twigs, and sprays of leaves in clumps. Marks of a spray: its corner; the shader cuts the leaves. */
 export function leafyTree(seed: number, sprays = 560, simple = false): Shape {
   const shape = new Shape(), random = seeded(seed), around = (r: number) => (random() * 2 - 1) * r;
-  const lean = around(0.02);
-  shape.tube([[0, 0, -0.02, 0.040, 0.044], [0, 0, 0.03, 0.026, 0.028], [lean * 0.5, 0, 0.20, 0.021, 0.022], [lean, 0, 0.40, 0.016, 0.017]], 9, M.BARK);
+  const lean = around(0.02), sway = seed % 7;
+  // It leans a little and bends on its way up; the crown stays where it is.
+  const middle = (z: number): [number, number] => { const free = Math.min(1, Math.max(0, z) / 0.25); return [lean * Math.min(1, z / 0.40) + 0.0065 * free * Math.sin(z * 13 + sway), 0.0075 * free * Math.sin(z * 11 + sway * 2)]; };
+  if (simple) stem(shape, seed, middle, GIRTH, [-0.015, 0.02, 0.07, 0.25, 0.42, 0.60], 4, 2);
+  else stem(shape, seed, middle, GIRTH, [-0.015, 0.007, 0.022, 0.045, 0.085, 0.15, 0.24, 0.32, 0.42, 0.60], 4, 4);
   const clumps: Corner[] = [];
   const BOUGHS = 9;
   for (let i = 0; i < BOUGHS; i++) {
     const turn = (i + 0.5 * random()) / BOUGHS * 2 * Math.PI * 2.4, up = i / (BOUGHS - 1), reach = 0.34 * Math.sin(Math.PI * (0.28 + 0.62 * up)) + 0.02, from: Corner = [lean * (0.6 + up * 0.4), 0, 0.24 + 0.17 * up], to: Corner = [Math.cos(turn) * reach, Math.sin(turn) * reach, 0.48 + 0.36 * up + around(0.03)];
     const mid: Corner = [from[0] + (to[0] - from[0]) * 0.5, from[1] + (to[1] - from[1]) * 0.5, from[2] + (to[2] - from[2]) * 0.62];
-    shape.bar(from, mid, 0.0115, 0.008, 5, M.BARK).bar(mid, to, 0.008, 0.004, 4, M.BARK);
+    // It parts from the stem steeply, thicker where it leaves, and bends outwards.
+    const thick = Math.min(0.0125, measured(GIRTH, from[2]) * 0.8), [ax, ay] = middle(from[2] - 0.045), [bx, by] = middle(from[2]), out = measured(GIRTH, from[2]) * 0.9;
+    const root: Corner = [ax, ay, from[2] - 0.045], fork: Corner = [bx + Math.cos(turn) * out, by + Math.sin(turn) * out, from[2] + 0.004], bend: Corner = [fork[0] + (mid[0] - fork[0]) * 0.44, fork[1] + (mid[1] - fork[1]) * 0.44, fork[2] + (mid[2] - fork[2]) * 0.52];
+    if (simple) bough(shape, [root, mid, to], [thick, 0.008, 0.0035], 4, root[2]); else bough(shape, [root, fork, bend, mid, to], [thick * 1.15, thick, thick * 0.84, 0.0078, 0.0032], 6, root[2]);
     clumps.push(to, [mid[0] * 1.25 + around(0.05), mid[1] * 1.25 + around(0.05), mid[2] + 0.06]);
     for (let k = 0; k < (simple ? 0 : 7); k++) {
-      const t = 0.25 + 0.75 * random(), base = t < 0.5 ? from.map((v, j) => v + (mid[j] - v) * t * 2) : mid.map((v, j) => v + (to[j] - v) * (t * 2 - 1)), end: Corner = [base[0] + around(0.13) + Math.cos(turn) * 0.05, base[1] + around(0.13) + Math.sin(turn) * 0.05, base[2] + 0.03 + random() * 0.10];
-      shape.bar(base as unknown as Corner, end, 0.0034, 0.0015, 3, M.BARK);
-      for (let j = 0; j < 2; j++) shape.bar(end, [end[0] + around(0.06), end[1] + around(0.06), end[2] + random() * 0.06], 0.0016, 0.0008, 3, M.BARK);
+      const t = 0.25 + 0.75 * random(), base = t < 0.5 ? bend.map((v, j) => v + (mid[j] - v) * t * 2) : mid.map((v, j) => v + (to[j] - v) * (t * 2 - 1)), end: Corner = [base[0] + around(0.13) + Math.cos(turn) * 0.05, base[1] + around(0.13) + Math.sin(turn) * 0.05, base[2] + 0.03 + random() * 0.10];
+      shape.bar(base as unknown as Corner, end, 0.0034, 0.0015, 3, M.BARK, TWIG);
+      for (let j = 0; j < 2; j++) shape.bar(end, [end[0] + around(0.06), end[1] + around(0.06), end[2] + random() * 0.06], 0.0016, 0.0008, 3, M.BARK, TWIG);
     }
   }
   clumps.push([lean, 0, 0.88], [0.05, 0.05, 0.78], [-0.08, 0.03, 0.70]);
@@ -255,7 +307,8 @@ export function leafyTree(seed: number, sprays = 560, simple = false): Shape {
 /** A spruce, 1 wide and 1 high: whorls of drooping boughs. Marks: across a bough and along it. */
 export function spruce(seed: number, TIERS = 21): Shape {
   const shape = new Shape(), random = seeded(seed);
-  shape.tube([[0, 0, -0.01, 0.040, 0.040], [0, 0, 0.12, 0.028, 0.028], [0, 0, 0.98, 0.003, 0.003]], 8, M.BARK);
+  const girth = [[0, 0.034], [0.05, 0.031], [0.12, 0.028], [0.98, 0.003]] as const, near = TIERS > 12;
+  stem(shape, seed, (z) => [0.004 * Math.sin(z * 9), 0.004 * Math.sin(z * 7 + 1)], girth, near ? [-0.03, 0.004, 0.018, 0.04, 0.12, 0.4, 0.98] : [-0.03, 0.03, 0.98], near ? 5 : 4, near ? 3 : 2, true);
   for (let k = 0; k < TIERS; k++) {
     const up = k / (TIERS - 1), reach = 0.49 * (1 - up) ** 0.85 + 0.018, count = Math.round(6 + 5 * (1 - up)), z0 = 0.13 + 0.85 * up;
     for (let i = 0; i < count; i++) {
@@ -307,6 +360,12 @@ export const unit = (): Shape => {
   for (const x of [-0.3, 0.3]) shape.box(x - 0.02, x + 0.02, 0, 0.40, -0.05, 0, M.IRON);
   return shape.bar([-0.36, 0.14, 0.1], [-0.46, 0.03, -0.7], 0.022, 0.022, 5, M.STONE);
 };
+/** A round iron cover in the road, and a grate in the gutter. Marks: across and along, a grate's from 2 on. */
+export const cover = (): Shape => {
+  const shape = new Shape(), rim = Array.from({ length: 28 }, (_, i): Corner => { const a = i / 28 * 2 * Math.PI; return [Math.cos(a) * 0.36, Math.sin(a) * 0.36, 0.014]; });
+  return shape.face(rim, M.COVER, rim.map(([x, y]): [number, number] => [x / 0.36, y / 0.36]));
+};
+export const drain = (): Shape => new Shape().face([[-0.19, -0.30, 0.012], [0.19, -0.30, 0.012], [0.19, 0.30, 0.012], [-0.19, 0.30, 0.012]], M.COVER, [[2, 0], [3, 0], [3, 1], [2, 1]]);
 /** A round table with two chairs. */
 export const cafe = (): Shape => {
   const shape = new Shape().tube([[0, 0, 0.71, 0.33, 0.33], [0, 0, 0.735, 0.33, 0.33], [0, 0, 0.736, 0.001, 0.001]], 16, M.STONE).tube([[0, 0, 0, 0.17, 0.17], [0, 0, 0.03, 0.16, 0.16], [0, 0, 0.05, 0.03, 0.03], [0, 0, 0.71, 0.03, 0.03]], 8, M.IRON);
@@ -338,5 +397,81 @@ export const planter = (): Shape => {
   for (let i = 0; i < 46; i++) { const x = (random() * 2 - 1) * 0.42, y = (random() * 2 - 1) * 0.2, a = random() * 6.28, z = 0.5 + random() * 0.42, r = 0.13; const first = shape.count; for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) shape.vertices.push(x + Math.cos(a) * r * p, y + Math.sin(a) * r * p, z + r * q, x * 1.2, y * 2, 0.8, M.PLANT, i * 2 + (p + 1) / 2 * 0.999, (q + 1) / 2); shape.indices.push(first, first + 1, first + 2, first, first + 2, first + 3); }
   return shape;
 };
+/** A round bar along a line of [y, z, radius], bent only in the plane ahead. */
+function bend(shape: Shape, line: ReadonlyArray<readonly [number, number, number]>, sides: number, part: number): Shape {
+  return shape.skin(line.map(([y, z, r], k) => {
+    const [a, b] = line[Math.max(0, k - 1)], [c, d] = line[Math.min(line.length - 1, k + 1)], long = Math.hypot(c - a, d - b) || 1, ahead = (c - a) / long, up = (d - b) / long;
+    return Array.from({ length: sides + 1 }, (_, i): Corner => { const t = i / sides * 2 * Math.PI, v = Math.sin(t) * r; return [Math.cos(t) * r, y + up * v, z - ahead * v]; });
+  }), part, () => [0, 0], true);
+}
+/** Rings round the upright axis at `y`: [height, radius]. */
+const turned = (line: ReadonlyArray<readonly [number, number]>, y = 0) => line.map(([z, r]) => [0, y, z, r, r] as const);
+
+/** Street lamps: post, arm and light stand where the far ones do (cityStreets.ts), the light at (0, 2.05, 8.36). Marks of the glass: -1 to 1 both ways, from 3 to 4 and 0 to 1 a bowl over small lenses. */
+export const modernLamp = (): Shape => {
+  const shape = new Shape().box(-0.19, 0.19, -0.19, 0.19, 0, 0.028, M.METAL);
+  for (const x of [-0.145, 0.145]) for (const y of [-0.145, 0.145]) shape.tube([[x, y, 0.028, 0.024, 0.024], [x, y, 0.055, 0.024, 0.024], [x, y, 0.056, 0.011, 0.011], [x, y, 0.085, 0.011, 0.011], [x, y, 0.086, 0.001, 0.001]], 6, M.IRON);
+  // A wide foot, a shoulder, and the slim pole.
+  shape.tube(turned([[0.028, 0.118], [0.05, 0.116], [0.075, 0.100]]), 16, M.METAL).tube(turned([[0.07, 0.098], [1.5, 0.094]]), 16, M.METAL).tube(turned([[1.5, 0.094], [1.53, 0.091], [1.60, 0.077]]), 16, M.METAL);
+  const R = 0.72, foot = 7.82, line: Array<[number, number, number]> = [[0, 1.60, 0.076], [0, 4.6, 0.064], [0, foot, 0.050]];
+  for (let i = 1; i <= 8; i++) { const t = i / 8 * Math.PI / 2; line.push([R * (1 - Math.cos(t)), foot + R * Math.sin(t), 0.050 - 0.010 * i / 8]); }
+  bend(shape, [...line, [1.62, 8.555, 0.034]], 12, M.METAL).tube(turned([[7.70, 0.052], [7.71, 0.062], [7.80, 0.062], [7.81, 0.050]]), 12, M.METAL);
+  // The hatch, towards the pavement: a dark joint, the lid in it, its lock.
+  const lid = (half: number, low: number, high: number, r: number, part: number) => shape.skin([low, high].map((z) => Array.from({ length: 6 }, (_, i): Corner => { const t = -Math.PI / 2 + half * (i / 2.5 - 1); return [Math.cos(t) * r, Math.sin(t) * r, z]; })), part);
+  lid(0.62, 0.50, 1.02, 0.0995, M.RUBBER); lid(0.55, 0.507, 1.013, 0.1025, M.METAL); shape.bar([0, -0.100, 0.94], [0, -0.108, 0.94], 0.012, 0.010, 6, M.IRON);
+  // The head: flat below, a low hump above, fins over the lights.
+  const ring = (y: number, half: number, low: number, high: number) => Array.from({ length: 17 }, (_, i): Corner => { const t = i / 16 * 2 * Math.PI, s = Math.sin(t), c = Math.cos(t); return [Math.sign(s) * Math.abs(s) ** 0.6 * half, y, c > 0 ? low + 0.02 + (high - low - 0.02) * c ** 0.8 : low + 0.02 - 0.02 * Math.abs(c) ** 0.4]; });
+  shape.skin([ring(1.46, 0.002, 8.555, 8.557), ring(1.46, 0.042, 8.505, 8.60), ring(1.62, 0.052, 8.47, 8.605), ring(1.74, 0.115, 8.415, 8.60), ring(1.84, 0.150, 8.395, 8.585), ring(2.10, 0.158, 8.390, 8.555), ring(2.34, 0.150, 8.392, 8.515), ring(2.44, 0.122, 8.398, 8.485), ring(2.475, 0.070, 8.41, 8.46), ring(2.476, 0.002, 8.43, 8.435)], M.METAL, () => [0, 0], true);
+  for (let i = -2; i <= 2; i++) shape.box(i * 0.036 - 0.004, i * 0.036 + 0.004, 1.86, 2.16, 8.50, 8.580 - Math.abs(i) * 0.012, M.METAL);
+  // Its glass, a shallow bowl that is seen from along the street too, and the photocell on top.
+  const bowl = [[8.325, 0.004], [8.333, 0.55], [8.352, 0.86], [8.392, 1]] as const, spot = (along: number, k: number) => [Math.cos(along * 2 * Math.PI) * k, Math.sin(along * 2 * Math.PI) * k] as const;
+  shape.skin(bowl.map(([z, k]) => Array.from({ length: 17 }, (_, i): Corner => { const [x, y] = spot(i / 16, k); return [x * 0.118, 2.07 + y * 0.25, z]; })), M.LAMP, (along, across) => { const [x, y] = spot(along, bowl[Math.round(across * 3)][1]); return [3.5 + x / 2, 0.5 + y / 2]; }, true);
+  shape.tube([[0, 2.07, 8.374, 0.119, 0.251], [0, 2.07, 8.372, 0.132, 0.264], [0, 2.07, 8.40, 0.134, 0.266]], 16, M.RUBBER);
+  return shape.tube([[0, 1.74, 8.59, 0.034, 0.034], [0, 1.74, 8.645, 0.032, 0.032], [0, 1.74, 8.655, 0.001, 0.001]], 8, M.IRON);
+};
+/** Cast iron, for Paris and London: a plinth, a fluted shaft with rings, a scrolled bracket and a six-sided lantern. */
+export const classicLamp = (): Shape => {
+  const shape = new Shape(), SIDES = 36;
+  // Eight-sided foot, then mouldings.
+  for (const [low, high, r, R] of [[0, 0.10, 0.225, 0.225], [0.10, 0.14, 0.225, 0.190], [0.14, 0.66, 0.185, 0.165], [0.66, 0.70, 0.165, 0.195], [0.70, 0.74, 0.195, 0.195], [0.74, 0.80, 0.195, 0.135]]) for (let i = 0; i < 8; i++) {
+    const [a, b] = [i - 0.5, i + 0.5].map((v) => v * Math.PI / 4), at = (t: number, k: number, z: number): Corner => [Math.cos(t) * k, Math.sin(t) * k, z];
+    shape.face([at(a, r, low), at(b, r, low), at(b, R, high), at(a, R, high)], M.IRON);
+  }
+  const bead = (z: number, r: number, out: number, high: number) => shape.tube(turned([-1, -0.6, 0.6, 1].map((v) => [z + v * high / 2, r + out * Math.sqrt(1 - v * v)] as const)), 10, M.IRON);
+  // Twelve grooves, two points deep and one on the edge between them.
+  const fluted = (z: number, r: number): Corner[] => Array.from({ length: SIDES + 1 }, (_, i) => { const t = i / SIDES * 2 * Math.PI, k = i % 3 ? r * 0.86 : r; return [Math.cos(t) * k, Math.sin(t) * k, z]; });
+  shape.skin([fluted(0.88, 0.112), fluted(2.55, 0.094)], M.IRON, () => [0, 0], true).skin([fluted(2.80, 0.084), fluted(7.55, 0.054)], M.IRON, () => [0, 0], true);
+  shape.tube(turned([[0.78, 0.14], [0.90, 0.106]]), 14, M.IRON); bead(0.84, 0.125, 0.030, 0.07);
+  shape.tube(turned([[2.53, 0.094], [2.57, 0.112], [2.70, 0.100], [2.82, 0.082]]), 14, M.IRON); bead(2.60, 0.105, 0.030, 0.07);
+  // Capital, the stub that bears the bracket, and its finial.
+  shape.tube(turned([[7.52, 0.054], [7.60, 0.062], [7.70, 0.088], [7.73, 0.088], [7.74, 0.050], [8.72, 0.044], [8.76, 0.066], [8.79, 0.066], [8.82, 0.030], [8.88, 0.046], [8.94, 0.030], [9.03, 0.001]]), 10, M.IRON); bead(7.56, 0.056, 0.018, 0.04);
+  // The arm bows over to the lantern; under it a scroll.
+  const arm: Array<[number, number, number]> = Array.from({ length: 13 }, (_, i) => { const t = i / 12; return [2.05 * t, 8.62 + 0.36 * Math.sin(Math.PI * t * 0.80) - 0.03 * t, 0.032 - 0.010 * t]; });
+  bend(shape, arm, 6, M.IRON);
+  const curl = (y: number, z: number, from: number, turns: number, r: number, end: number, way: 1 | -1, STEPS = 14): Array<[number, number, number]> => Array.from({ length: STEPS + 1 }, (_, i) => { const t = i / STEPS, a = from + way * turns * 2 * Math.PI * t, k = r * (1 - 0.80 * t); return [y + Math.cos(a) * k, z + Math.sin(a) * k, 0.018 - (0.018 - end) * t]; });
+  bend(shape, [[0.03, 7.85, 0.020], [0.20, 7.92, 0.020], [0.36, 8.05, 0.019], [0.49, 8.19, 0.018], ...curl(0.38, 8.54, -0.75, 1.35, 0.30, 0.010, 1)], 5, M.IRON);
+  bend(shape, curl(1.02, 8.80, 2.4, 1.2, 0.150, 0.008, 1, 12), 4, M.IRON);
+  // The lantern: six panes, wider above, held by bars; an iron cap over it.
+  const Y = 2.05, corner = (i: number, r: number, z: number): Corner => { const t = (i + 0.5) * Math.PI / 3; return [Math.cos(t) * r, Y + Math.sin(t) * r, z]; }, LOW = 8.08, HIGH = 8.58, r = 0.135, R = 0.215;
+  for (let i = 0; i < 6; i++) shape.face([corner(i, r, LOW), corner(i + 1, r, LOW), corner(i + 1, R, HIGH), corner(i, R, HIGH)], M.LAMP, [[-1, -1], [1, -1], [1, 1], [-1, 1]]).bar(corner(i, r + 0.004, LOW), corner(i, R + 0.004, HIGH), 0.011, 0.011, 4, M.IRON);
+  const six = (line: ReadonlyArray<readonly [number, number]>) => { for (let k = 0; k + 1 < line.length; k++) for (let i = 0; i < 6; i++) { const [z, a] = line[k], [Z, b] = line[k + 1]; shape.face([corner(i, a, z), corner(i + 1, a, z), corner(i + 1, b, Z), corner(i, b, Z)], M.IRON); } };
+  six([[HIGH - 0.02, R + 0.008], [HIGH - 0.01, R + 0.040], [HIGH + 0.025, R + 0.040], [HIGH + 0.085, 0.150], [HIGH + 0.16, 0.095], [HIGH + 0.165, 0.108], [HIGH + 0.20, 0.108], [HIGH + 0.25, 0.030]]);
+  six([[LOW - 0.075, 0.030], [LOW - 0.03, 0.100], [LOW - 0.02, r + 0.020], [LOW + 0.015, r + 0.018], [LOW + 0.018, r]]);
+  shape.tube([[0, Y, LOW - 0.155, 0.001, 0.001], [0, Y, LOW - 0.13, 0.024, 0.024], [0, Y, LOW - 0.10, 0.024, 0.024], [0, Y, LOW - 0.07, 0.014, 0.014]], 8, M.IRON);
+  // Hung from the arm's end, with a small finial over it.
+  return shape.tube(turned([[HIGH + 0.23, 0.030], [8.90, 0.024], [8.94, 0.040], [8.97, 0.030], [9.03, 0.001]], Y), 8, M.IRON);
+};
 /** What darkens the ground under and beside a thing: 1 wide and 1 long; the shader draws it out along the sun. */
 export const patch = (): Shape => new Shape().face([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], 0, [[-1, -1], [1, -1], [1, 1], [-1, 1]]);
+/** What a tree in a pavement stands in: a frame of stone, inside it an iron grate or bare earth, 1.3 m across. Marks: metres from the middle, and 4 more ahead on the frame. */
+export const pit = (): Shape => {
+  const shape = new Shape(), R = 0.65, r = 0.54, HIGH = 0.045, LOW = 0.022;
+  const slab = (corners: readonly Corner[], more: number) => shape.face(corners, M.PIT, corners.map(([x, y]) => [x, y + more]));
+  for (let k = 0; k < 4; k++) {
+    const c = [1, 0, -1, 0][k], s = [0, 1, 0, -1][k], at = (x: number, y: number, z: number): Corner => [x * c - y * s, x * s + y * c, z];
+    slab([at(-R, -R, HIGH), at(R, -R, HIGH), at(r, -r, HIGH), at(-r, -r, HIGH)], 4);
+    slab([at(-R, -R, -0.02), at(R, -R, -0.02), at(R, -R, HIGH), at(-R, -R, HIGH)], 4);
+    slab([at(r, -r, LOW), at(-r, -r, LOW), at(-r, -r, HIGH), at(r, -r, HIGH)], 4);
+  }
+  return slab([[-r, -r, LOW], [r, -r, LOW], [r, r, LOW], [-r, r, LOW]], 0);
+};

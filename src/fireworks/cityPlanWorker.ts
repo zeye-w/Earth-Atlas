@@ -67,7 +67,7 @@ self.onmessage = async (event: MessageEvent<PlanRequest>) => {
       post({ type: "festival", places: { ...places, towers } }, [places.strings, places.stalls, ...Object.values(towers ?? {})].map(({ buffer }) => buffer as ArrayBuffer));
     } else if (request.type === "walk") {
       if (!plan) return;
-      const grid = walkGrid(plan), set = streetSet(plan, WALK_REACH_M + 60);
+      const grid = walkGrid(plan), set = streetSet(plan, WALK_REACH_M + 60, trees);
       post({ type: "walk", grid, set }, [grid.bits.buffer as ArrayBuffer, ...Object.values(set).map(({ buffer }) => buffer as ArrayBuffer)]);
     } else if (request.type === "sun") {
       if (!terrain) return;

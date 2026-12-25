@@ -244,6 +244,45 @@ export function findJunctions(plan: CityPlan): { junctions: Junction[]; crossing
 const junctionsOf = new WeakMap<CityPlan, ReturnType<typeof findJunctions>>();
 const ASPHALT = ["#55585c", "#595c60", "#5d6063", "#626568", "#6a6c6e"];
 
+/** Finer than this (metres to a pixel) the roads show their wear. */
+const WORN_M = 0.3;
+/** What years leave on asphalt: tracks of the wheels, dirt in the gutters, mended places, trenches and sealed cracks. The same every time. */
+function drawWear(context: Canvas2D, plan: CityPlan, window: PlanWindow) {
+  const line = (points: readonly number[], width: number, style: string) => { context.lineWidth = width; context.strokeStyle = style; context.beginPath(); trace(context, points, false); context.stroke(); };
+  context.lineCap = "butt"; context.lineJoin = "round";
+  plan.roads.forEach(([kind, lanes, packed], index) => {
+    if (kind > 4) return;
+    const points = unpackLine(packed, plan.unit), width = roadWidth(kind, lanes);
+    if (!inWindow(points, window, width)) return;
+    const count = lanes || Math.max(2, Math.round(width / 3.4)), lane = width / count, random = randomFrom(index * 7919 + 13);
+    for (let i = 0; i < count; i++) for (const wheel of [-0.78, 0.78]) line(besideLine(points, (i + 0.5) * lane - width / 2 + wheel), 0.6, "rgba(24,26,30,.11)");
+    for (const edge of [-1, 1]) { line(besideLine(points, edge * (width / 2 - 0.45)), 0.9, "rgba(58,50,40,.13)"); line(besideLine(points, edge * (width / 2 - 0.16)), 0.32, "rgba(44,38,32,.32)"); }
+    let next = 30 * random();
+    for (let i = 0; i + 3 < points.length; i += 2) {
+      const [ax, ay, bx, by] = points.slice(i, i + 4), length = Math.hypot(bx - ax, by - ay);
+      if (length < 0.5) continue;
+      const ux = (bx - ax) / length, uy = (by - ay) / length, at = (s: number, aside: number): [number, number] => [ax + ux * s + uy * aside, ay + uy * s - ux * aside];
+      for (; next < length; next += 9 + 26 * random()) {
+        const pick = random(), aside = (random() - 0.5) * (width - 2), [x, y] = at(next, aside), room = length - next;
+        // Drawn even off the window, or the ones after it would change.
+        const long = pick < 0.42 ? 1.5 + 5 * random() : pick < 0.58 ? 12 + 25 * random() : 3 + 9 * random(), wide = pick < 0.42 ? 0.9 + 1.7 * random() : 0.55, dark = random() < 0.65, wander = Array.from({ length: 9 }, () => random() - 0.5);
+        if (Math.abs(x - window.x) > window.half + 40 || Math.abs(y - window.y) > window.half + 40) continue;
+        if (pick < 0.58) {
+          const end = Math.min(long, room), corners = [...at(next, aside - wide / 2), ...at(next + end, aside - wide / 2), ...at(next + end, aside + wide / 2), ...at(next, aside + wide / 2)];
+          context.fillStyle = dark ? "rgba(26,28,32,.30)" : "rgba(150,150,146,.20)"; context.beginPath(); trace(context, corners, true); context.fill();
+          context.lineWidth = 0.09; context.strokeStyle = "rgba(18,18,20,.55)"; context.stroke();
+        } else {
+          // A crack, filled with tar: along the road or across it.
+          const over = pick > 0.86, points_ = wander.flatMap((w, k) => over ? at(next + w * 0.9, (k / 8 - 0.5) * (width - 0.4)) : at(next + Math.min(long, room) * k / 8, aside + w * 0.7));
+          line(points_, 0.10, "rgba(16,16,18,.62)");
+        }
+      }
+      next -= length;
+    }
+  });
+  context.lineCap = "round";
+}
+
 /** Lane and edge lines, then zebra crossings with their stop lines. */
 function drawMarkings(context: Canvas2D, plan: CityPlan, window: PlanWindow) {
   let found = junctionsOf.get(plan);
@@ -354,6 +393,7 @@ export function drawPlan(plan: CityPlan, size: number, window = wholePlan(plan))
   if (fine) strokeRoads(context, plan, [4, 3, 2, 1, 0], "#868683", window, (kind, lanes) => roadWidth(kind, lanes) + 5.8);
   strokeRoads(context, plan, [4, 3, 2, 1, 0], "#b0afac", window, (kind, lanes) => roadWidth(kind, lanes) + 5);
   for (const kind of [4, 3, 2, 1, 0]) strokeRoads(context, plan, [kind], ASPHALT[kind], window, roadWidth);
+  if (!plan.ground && !plan.alpine && 2 * window.half / size < WORN_M) drawWear(context, plan, window);
   if (fine && !plan.ground) drawMarkings(context, plan, window);
   else strokeRoads(context, plan, [0, 1, 2], fine ? "rgba(255,255,255,.8)" : "rgba(255,255,255,.55)", window, () => fine ? 0.35 : 0.7, [6, 9]);
   if (plan.ground) drawPad(context);
