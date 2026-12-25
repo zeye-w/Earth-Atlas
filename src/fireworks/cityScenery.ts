@@ -449,7 +449,7 @@ export class CityScenery {
       this.festive = this.viewer.scene.primitives.add(new CityFestive(shown, places!, lamps!, this.frame, this.standing, place, places!.towers ?? null)) as CityFestive;
       this.behind();
     }
-    Cartesian4.fromElements(places?.spot.x ?? 0, places?.spot.y ?? 0, 44, shown ? 0.72 : 0, this.glow);
+    Cartesian4.fromElements(places?.spot.x ?? 0, places?.spot.y ?? 0, 58, shown ? 0.72 : 0, this.glow);
     Cartesian4.fromElements(places?.spot.x ?? 0, places?.spot.y ?? 0, this.options.terrain ? 520 : 1_300, shown ? (shown === "lunar" ? -1 : 1) * (this.options.terrain ? 0.12 : shown === "lunar" ? 0.28 : 0.42) : 0, this.strung);
     this.ground.uniforms.glow = this.glow;
     if (this.mountains) this.mountains.glow = this.glow;
@@ -461,7 +461,7 @@ export class CityScenery {
   }
 
   /** Where the great tree stands, once known. */
-  get festiveSpot(): { x: number; y: number } | null { return this.festive ? this.festivePlaces?.spot ?? null : null; }
+  get festiveSpot(): { x: number; y: number; clear: number } | null { return this.festive ? this.festivePlaces?.spot ?? null : null; }
 
   /** Light of a firework at `at` (metres in the city's frame); black for none. */
   setBurst(at: Cartesian3, color: Cartesian3): void {

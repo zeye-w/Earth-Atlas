@@ -83,7 +83,7 @@ test("the look at the great tree goes round what stands in the way", () => {
   // A tower south of the tree; heading 0 looks north, over it.
   const roofAt = (x, y) => Math.abs(x) < 30 && y < -40 && y > -90 ? 120 : 0;
   const camera = { poseOf: (orbit) => orbitPose(orbit), roofAt, missing: (orbit) => { const { x, y, z } = orbitPose(orbit).position; return Math.max(0, roofAt(x, y) + 35 - z); } };
-  const wish = { spot: { x: 0, y: 0 }, focus: 20, heading: 0, distances: [135, 115], pitches: [0.13, 0.3], keep: 0.25 };
+  const wish = { spot: { x: 0, y: 0 }, focus: 20, size: { high: 30, wide: 8, ring: 15 }, heading: 0, distances: [135, 115], pitches: [0.13, 0.3], keep: 0.25 };
   const look = bestLook(wish, camera), { x, y, z } = orbitPose(look).position;
   for (let t = 0; t < 1; t += 0.02) assert.ok(roofAt(x * (1 - t), y * (1 - t)) < z + (14 - z) * t);
   assert.ok(Math.abs(look.heading) > 0.3);

@@ -47,7 +47,13 @@ const WISHED: Readonly<Record<string, readonly [longitude: number, latitude: num
 const METRES = 111_320;
 export const wishedSpot = ({ lat, lon }: { lat: number; lon: number }, id: string): [number, number] => { const at = WISHED[id]; return at ? [(at[0] - lon) * METRES * Math.cos(lat * Math.PI / 180), (at[1] - lat) * METRES] : [0, 0]; };
 
-const TREE_ROOM_M = 21, STRINGS_REACH_M = 1_300, ARCH_EVERY_M = 44, ARCH_HEIGHT_M = 8.4, GARLAND_HEIGHT_M = 4.7;
+/** Metres around the great tree: the ring of stalls as wide as the open ground allows, the tree within it. */
+export function treeSize(clear: number): { ring: number; wide: number; high: number } {
+  const ring = Math.max(11, Math.min(24, clear - 4)), wide = Math.min(15, (ring - 2.6) / 1.2);
+  return { ring, wide, high: wide * 3.7 };
+}
+
+const TREE_ROOM_M = 28, FAR_COSTS = 0.02, STRINGS_REACH_M = 1_300, ARCH_EVERY_M = 44, ARCH_HEIGHT_M = 8.4, GARLAND_HEIGHT_M = 4.7;
 const chance = (x: number, y: number) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
 
 export function festivePlaces(plan: CityPlan, wished: readonly [number, number], terrain: Terrain | null = null, limits = { across: 560, garlands: 2_400 }): FestivePlaces {
@@ -60,21 +66,22 @@ export function festivePlaces(plan: CityPlan, wished: readonly [number, number],
     for (let r = 4; r <= 40; r += 3) for (let i = 0; i < 20; i++) if (!free(x + Math.cos(i * Math.PI / 10) * r, y + Math.sin(i * Math.PI / 10) * r)) return r - 3;
     return 40;
   };
-  // Rings around the wished place; the roomiest found so far where none has enough.
-  let spot = { x: wished[0], y: wished[1], clear: 0 };
-  search: for (let r = 0; r <= 900; r += 9) for (let i = 0, n = Math.max(1, Math.round(r * 0.7)); i < n; i++) {
+  // Rings around the wished place: room for a great tree counts most, but a smaller square close by wins over a large one far away.
+  let spot = { x: wished[0], y: wished[1], clear: 0 }, best = -Infinity;
+  const enough = TREE_ROOM_M - (terrain ? 6 : 0);
+  for (let r = 0; r <= 900 && enough - r * FAR_COSTS > best; r += 9) for (let i = 0, n = Math.max(1, Math.round(r * 0.7)); i < n; i++) {
     const x = wished[0] + Math.cos(i / n * 2 * Math.PI) * r, y = wished[1] + Math.sin(i / n * 2 * Math.PI) * r;
     const steep = terrain ? Math.abs(ground(x + 12, y) - ground(x - 12, y)) + Math.abs(ground(x, y + 12) - ground(x, y - 12)) : 0;
     if (steep > 3.2) continue;
     const clear = room(x, y);
-    if (clear > spot.clear) spot = { x, y, clear };
-    if (clear >= TREE_ROOM_M - (terrain ? 6 : 0)) break search;
+    const worth = Math.min(clear, enough) - r * FAR_COSTS;
+    if (worth > best) { best = worth; spot = { x, y, clear }; }
   }
   const away = (x: number, y: number) => Math.hypot(x - spot.x, y - spot.y);
 
   // A market around the tree, open towards it.
-  const stalls: number[] = [], strings: number[][] = [], ring = Math.max(11, Math.min(17, spot.clear - 4));
-  const COUNT = 14, corner = (i: number): [number, number] => [spot.x + Math.sin(i / COUNT * 2 * Math.PI) * ring, spot.y + Math.cos(i / COUNT * 2 * Math.PI) * ring];
+  const stalls: number[] = [], strings: number[][] = [], { ring } = treeSize(spot.clear);
+  const COUNT = ring > 19 ? 21 : 14, corner = (i: number): [number, number] => [spot.x + Math.sin(i / COUNT * 2 * Math.PI) * ring, spot.y + Math.cos(i / COUNT * 2 * Math.PI) * ring];
   for (let i = 0; i < COUNT; i++) {
     const [x, y] = corner(i), [u, v] = corner(i + 1), heading = Math.atan2(spot.x - x, spot.y - y);
     // Two ways in.

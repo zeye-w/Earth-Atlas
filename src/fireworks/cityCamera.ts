@@ -75,7 +75,7 @@ export function turnOrbit(orbit: CityOrbit, dx: number, dy: number): CityOrbit {
 }
 
 /** What a look at something tall on the ground may choose from, and where the best picture would be taken. */
-export interface LookChoice { spot: { x: number; y: number }; focus: number; heading: number; distances: readonly number[]; pitches: readonly number[]; /** How much turning away from `heading` counts, per radian. */ keep: number }
+export interface LookChoice { spot: { x: number; y: number }; size: { high: number; wide: number; ring: number }; focus: number; heading: number; distances: readonly number[]; pitches: readonly number[]; /** How much turning away from `heading` counts, per radian. */ keep: number }
 
 /**
  * The best place to look at a great tree from: all of it in sight, then the
@@ -83,10 +83,10 @@ export interface LookChoice { spot: { x: number; y: number }; focus: number; hea
  * the wished heading, low and at the usual distance. `camera` answers for the
  * ground: the camera's place, how much it would be lifted, and roof heights.
  */
-export function bestLook({ spot, focus, heading, distances, pitches, keep }: LookChoice, camera: { poseOf(orbit: CityOrbit): { position: { x: number; y: number; z: number } }; missing(orbit: CityOrbit): number; roofAt(east: number, north: number): number }): CityOrbit {
+export function bestLook({ spot, size, focus, heading, distances, pitches, keep }: LookChoice, camera: { poseOf(orbit: CityOrbit): { position: { x: number; y: number; z: number } }; missing(orbit: CityOrbit): number; roofAt(east: number, north: number): number }): CityOrbit {
   const floor = camera.roofAt(spot.x, spot.y), TURNS = 48;
   /** To the right of the tree, height above the ground, what it counts. */
-  const points = [[0, 3, 2], [0, 14, 2], [0, 27, 2], [-6, 5, 1], [6, 5, 1], [-16, 3, 0.8], [16, 3, 0.8], [-38, 8, 0.45], [38, 8, 0.45], [-64, 14, 0.35], [64, 14, 0.35]] as const;
+  const points = [[0, 3, 2], [0, size.high * 0.45, 2], [0, size.high * 0.9, 2], [-size.wide, 5, 1], [size.wide, 5, 1], [-size.ring, 3, 0.8], [size.ring, 3, 0.8], [-38, 8, 0.45], [38, 8, 0.45], [-64, 14, 0.35], [64, 14, 0.35]] as const;
   let best: CityOrbit | null = null, least = Infinity;
   for (const distance of distances) for (const pitch of pitches) for (let i = 0; i < TURNS; i++) {
     const turn = (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 2 * Math.PI / TURNS;

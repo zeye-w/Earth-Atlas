@@ -11,7 +11,7 @@ import { MOUNTAINS, terrainUrl } from "./mountains.ts";
 import { CityLook } from "./cityLook.ts";
 import { FramePacer } from "./framePacer.ts";
 import { CLEAR, conditionsFor, hourlyWeather, seasonAt, weatherAt, type CitySeason, type CityWeather, type Season, type WeatherNow } from "./cityWeather.ts";
-import { festivalAt, sleighAt, wishedSpot, type CityFestival, type Festival } from "./cityFestival.ts";
+import { festivalAt, sleighAt, treeSize, wishedSpot, type CityFestival, type Festival } from "./cityFestival.ts";
 import { CLOUD_M, SkyVeil, veilAt } from "./skyVeil.ts";
 import { CityScenery } from "./cityScenery.ts";
 
@@ -25,7 +25,7 @@ const SCENERY_HEIGHT_M = CLOUD_M;
 const SHADOW_DISTANCE_M = 5_000;
 
 /** The way to look at the great tree from: with something of the city behind it. */
-const FESTIVE_HEADINGS: Readonly<Record<string, number>> = { zermatt: 4.1, paris: 5.6, washington: 3.0, tokyo: 1.4, london: 0.9 };
+const FESTIVE_HEADINGS: Readonly<Record<string, number>> = { zermatt: 4.1, paris: 5.78, washington: 3.0, tokyo: 1.4, london: 2.2 };
 
 /** Nothing in a city is closer to the camera (cityCamera.ts keeps clear of roofs); as far out as the depth buffer can still tell surfaces apart. */
 const CITY_NEAR_M = 8, CITY_FAR_TO_NEAR = 12_500;
@@ -286,8 +286,10 @@ export class CityContext {
     const spot = this.scenery?.festiveSpot, { camera } = this;
     if (!spot || !camera) return null;
     const alpine = Boolean(this.viewedId && MOUNTAINS[this.viewedId]), wished = FESTIVE_HEADINGS[this.viewedId ?? ""] ?? 0.5;
-    return bestLook(alpine ? { spot, focus: 26, heading: wished, distances: [125, 110, 145], pitches: [0.04], keep: 2.5 }
-      : { spot, focus: 20, heading: wished, distances: [135, 115, 160], pitches: [0.13, 0.2, 0.3, 0.42, 0.55], keep: 0.25 }, camera);
+    // Far enough to have all of it in the picture.
+    const { high, wide, ring } = treeSize(spot.clear), away = Math.max(115, high * 2.75), size = { high, wide, ring };
+    return bestLook(alpine ? { spot, size, focus: high * 0.62, heading: wished, distances: [away, away * 0.9, away * 1.15], pitches: [0.04], keep: 2.5 }
+      : { spot, size, focus: high * 0.52, heading: wished, distances: [away, away * 0.88, away * 1.2], pitches: [0.13, 0.2, 0.3, 0.42, 0.55], keep: 0.25 }, camera);
   }
 
   /** Night for a show; the light chosen before comes back when the city is left. */
