@@ -21,6 +21,8 @@ export function facadeHash(x: number, y: number): number {
   const p = f(a + dot), q = f(b + dot);
   return part(f(f(p + q) * f(a + dot)));
 }
+/** Whether a glass building has a lobby at its foot instead of shops (cityHasLobby of cityFacade.ts); `top` in metres. */
+export const lobbyOf = (number: number, top: number): boolean => top > 24 && facadeHash(number & 0xffff, 71) < f(0.66);
 /** Where a masonry wall's windows are (cityFacade.ts): bays, their width, the first storey's floor and the storeys' height; none if there are none. */
 export function windowsOf(long: number, top: number, number: number, french: boolean): { bays: number; wide: number; foot: number; storeys: number; high: number } | null {
   const seed = facadeHash(number, 7), module = french ? 2.35 + 0.5 * seed : 2.6 + 1.2 * seed, bays = Math.max(1, Math.floor(long / module + 0.5)), foot = 4.2, room = top - 0.75 - foot, storeys = Math.floor(room / 3.2 + 0.5);
@@ -93,6 +95,8 @@ export function streetSet(plan: CityPlan, reach: number): StreetSet {
       const way = Math.sign(area) || 1, dye = random();
       // What hangs on walls of stone or brick: cornices, balconies, air conditioners.
       const tint = tintOf(kind, top * unit, index, style.walls), flat = !roof && kind !== 3 && tint >= MASONRY && tint < PLAIN && Math.abs(area) > 120 && top * unit < 60, french = style.look === 1;
+      // No awnings and tables before a lobby; the dice fall as if there were.
+      const shops = tint < MASONRY && lobbyOf(index, top * unit) ? { awning: [], cafe: [], planter: [] } as Record<"awning" | "cafe" | "planter", number[]> : out;
       const outline = way > 0 ? outer : outer.reduceRight<number[]>((list, _, k) => { if (k % 2 === 0) list.push(outer[k], outer[k + 1]); return list; }, []);
       const eaves = flat ? (kind < 2 ? mansardRoof(style, [outline], top * unit, index)?.eaves : undefined) ?? top * unit : 0, homely = facadeHash(index, 83);
       for (let i = 0; i < outer.length; i += 2) {
@@ -117,10 +121,10 @@ export function streetSet(plan: CityPlan, reach: number): StreetSet {
           if (random() > 0.5) continue;
           const s = (bay + 0.5) * wide, x = outer[i] + ax * s, y = outer[i + 1] + ay * s, heading = Math.atan2(nx, ny);
           if (taken.at(x + nx * 1.8, y + ny * 1.8) || onRoad(x + nx * 1.4, y + ny * 1.4, 0.2)) continue;
-          out.awning.push(x + nx * 0.03, y + ny * 0.03, heading, 3.9 * wide / 4.4, dye);
+          shops.awning.push(x + nx * 0.03, y + ny * 0.03, heading, 3.9 * wide / 4.4, dye);
           const extra = random(), clear = !onRoad(x + nx * 2.6, y + ny * 2.6, 0.3) && !taken.at(x + nx * 2.4, y + ny * 2.4);
-          if (extra < 0.30 && clear) for (const v of [-1, 1]) out.cafe.push(x + nx * 1.0 + ax * v * 1.05, y + ny * 1.0 + ay * v * 1.05, heading + 0.3 * (random() - 0.5), 1, random());
-          else if (extra < 0.55) for (const v of [-1.6, 1.6]) out.planter.push(x + nx * 0.45 + ax * v, y + ny * 0.45 + ay * v, heading, 1, random());
+          if (extra < 0.30 && clear) for (const v of [-1, 1]) shops.cafe.push(x + nx * 1.0 + ax * v * 1.05, y + ny * 1.0 + ay * v * 1.05, heading + 0.3 * (random() - 0.5), 1, random());
+          else if (extra < 0.55) for (const v of [-1.6, 1.6]) shops.planter.push(x + nx * 0.45 + ax * v, y + ny * 0.45 + ay * v, heading, 1, random());
         }
       }
     });
