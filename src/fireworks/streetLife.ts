@@ -598,7 +598,8 @@ export class StreetLife {
     for (let i = 0; i < still.length; i += 7) { const paint = Math.floor(still[i + 5] * 64) % 8, tall = still[i + 5] * 13 % 1 > 0.9; car(still[i], still[i + 1], still[i + 2], still[i + 3], tall ? 2 : 1.82, tall ? 5.2 : still[i + 4], tall ? 2.3 : 1.42 + 0.16 * (still[i + 5] * 29 % 1), paint === 7 ? 1 : paint, 0); }
     const traffic = streets?.traffic;
     if (traffic) {
-      traffic.walker = this.walker;
+      traffic.walker = this.walker; traffic.crowd = people;
+      if (people) people.cars = traffic;
       const { places, bodies } = traffic;
       for (let i = 0; i < traffic.count; i++) { const x = places[i * 4], y = places[i * 4 + 1]; if (Math.abs(x - east) < NEAR_CARS_M && Math.abs(y - north) < NEAR_CARS_M && Math.hypot(x - east, y - north) < NEAR_CARS_M) car(x, y, places[i * 4 + 2], places[i * 4 + 3], bodies[i * 4], bodies[i * 4 + 1], bodies[i * 4 + 2], bodies[i * 4 + 3], 1); }
     }
@@ -676,7 +677,7 @@ export class StreetLife {
 
   destroy(): void {
     const traffic = this.options.streets?.traffic;
-    if (traffic) traffic.walker = null;
+    if (traffic) { traffic.walker = null; traffic.crowd = null; }
     this.avatars?.destroy();
     for (const resource of this.resources) if (!resource.isDestroyed()) resource.destroy();
     this.resources = [];

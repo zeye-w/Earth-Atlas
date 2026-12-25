@@ -94,7 +94,11 @@ export class Traffic {
   private readonly lane: Float32Array;
   private state = 20261223;
   /** How fast each goes, 1 at its street's usual speed. */
-  private readonly pace: Float32Array;
+  readonly pace: Float32Array;
+  /** The cars near somebody on foot. */
+  near: number[] = [];
+  /** Passers-by (passersBy.ts); those on the carriageway are waited for. */
+  crowd: { count: number; places: Float32Array; crossing: Uint8Array } | null = null;
   /** Somebody on foot: cars stop for them, and near them keep behind each other. */
   walker: { east: number; north: number } | null = null;
 
@@ -190,13 +194,17 @@ export class Traffic {
   }
 
   private watch(seconds: number): void {
-    const { walker, places, bodies, pace } = this, near: number[] = [];
+    const { walker, places, bodies, pace, crowd } = this, near: number[] = [];
     for (let car = 0; car < this.count; car++) if (walker && Math.abs(places[car * 4] - walker.east) < 140 && Math.abs(places[car * 4 + 1] - walker.north) < 140) near.push(car); else pace[car] = 1;
+    this.near = near;
+    const afoot: number[] = [];
+    if (walker && crowd) for (let i = 0; i < crowd.count; i++) if (crowd.crossing[i]) afoot.push(i);
     for (const car of near) {
       const at = car * 4, [x, y, sin, cos] = [places[at], places[at + 1], places[at + 2], places[at + 3]], front = bodies[car * BODY + 1] / 2;
       let wish = 1;
-      const meet = (east: number, north: number, gap: number, wide: number) => { const dx = east - x, dy = north - y, ahead = dx * sin + dy * cos - front; if (ahead > -front && ahead < gap + 9 && Math.abs(dx * cos - dy * sin) < wide) wish = Math.min(wish, Math.max(0, (ahead - gap) / 8)); };
+      const meet = (east: number, north: number, gap: number, wide: number, beside = front) => { const dx = east - x, dy = north - y, ahead = dx * sin + dy * cos - front; if (ahead > -beside && ahead < gap + 9 && Math.abs(dx * cos - dy * sin) < wide) wish = Math.min(wish, Math.max(0, (ahead - gap) / 8)); };
       meet(walker!.east, walker!.north, 2.2, 1.7);
+      for (const i of afoot) meet(crowd!.places[i * 4], crowd!.places[i * 4 + 1], 2.0, 1.75, 0.4);
       for (const other of near) if (other !== car && places[other * 4 + 2] * sin + places[other * 4 + 3] * cos > 0.4) meet(places[other * 4] - places[other * 4 + 2] * bodies[other * BODY + 1] / 2, places[other * 4 + 1] - places[other * 4 + 3] * bodies[other * BODY + 1] / 2, 1.6, 1.3);
       pace[car] += (wish - pace[car]) * (1 - Math.exp(-(wish < pace[car] ? 7 : 1.4) * seconds));
     }

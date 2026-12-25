@@ -66,7 +66,8 @@ export class FramePacer {
   private readonly viewer: Viewer;
   private readonly gl: WebGL2RenderingContext | null;
   private readonly waiting: Array<{ sync: WebGLSync; since: number }> = [];
-  private readonly motion = new MotionScale();
+  private motion = new MotionScale();
+  private walking = false;
   private readonly removeListener: () => void;
   private skip = false;
   private held = false;
@@ -98,6 +99,14 @@ export class FramePacer {
       delete (widget as { resize?: unknown }).resize;
       delete (widget as { render?: unknown }).render;
     };
+  }
+
+  /** Somebody walks in the streets: people and cars never rest there, so neither the resolution nor the pace changes when the walker does. */
+  set afoot(on: boolean) {
+    if (on === this.walking) return;
+    this.walking = on; this.motion = new MotionScale(); this.quick = 0;
+    window.clearTimeout(this.stillTimer); window.clearTimeout(this.lifeTimer);
+    if (!this.viewer.isDestroyed()) this.viewer.scene.requestRender();
   }
 
   private busy(most = MAX_WAITING): boolean {
@@ -134,6 +143,14 @@ export class FramePacer {
     const sync = gl?.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (gl && sync) { this.waiting.push({ sync, since: now }); gl.flush(); }
     window.clearTimeout(this.lifeTimer);
+    if (this.walking && this.living) {
+      window.clearTimeout(this.stillTimer);
+      if (this.measuring && gap < STILL_MS && ++this.quick > 2) this.motion.add(gap, this.held);
+      this.held = false;
+      this.apply(this.motion.scale);
+      this.viewer.scene.requestRender();
+      return;
+    }
     // The view rests: neither its resolution nor the measure of movement is touched.
     if (life) { this.held = false; this.live(now); return; }
     window.clearTimeout(this.stillTimer);

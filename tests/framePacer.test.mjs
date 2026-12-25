@@ -55,3 +55,21 @@ test("a resting view goes on moving at up to 30 pictures a second, on half a car
   const answers = Array.from({ length: 8 }, () => slow.next(90));
   assert.ok(answers.slice(0, 6).every((next) => next > 0)); assert.equal(answers[6], null);
 });
+
+test("somebody in the streets who stops sees them go on as before: same resolution, picture after picture", () => {
+  const listeners = [];
+  let asked = 0;
+  const gl = { SYNC_STATUS: 1, SIGNALED: 2, SYNC_GPU_COMMANDS_COMPLETE: 3, fenceSync: () => ({}), getSyncParameter: () => 2, deleteSync() {}, flush() {} };
+  const cesiumWidget = { resize() {}, render() { listeners.forEach((listener) => listener()); } }, view = Array.from({ length: 16 }, () => 0);
+  const viewer = { cesiumWidget, canvas: { style: {} }, camera: { viewMatrix: view }, resolutionScale: 1, isDestroyed: () => false,
+    scene: { context: { _gl: gl }, requestRender() { asked++; }, postRender: { addEventListener: (listener) => { listeners.push(listener); return () => {}; } } } };
+  globalThis.window ??= globalThis;
+  const pacer = new FramePacer(viewer);
+  pacer.measuring = pacer.living = true; pacer.afoot = true;
+  asked = 0;
+  // The view never changes: nobody moves.
+  for (let i = 0; i < 40; i++) { cesiumWidget.resize(); cesiumWidget.render(); }
+  assert.equal(asked, 40, "each picture asks for the next one");
+  assert.ok(viewer.resolutionScale <= 1, "not finer than in movement");
+  pacer.dispose();
+});

@@ -279,6 +279,7 @@ export class CityContext {
         sleigh = feast === "christmas" && (festival !== "live" || sleighAt(at, site.longitude));
         publishNow({ festival: calendar, season: seasonAt(at, site.latitude), weather: now, known: now !== null });
       }
+      if (this.pacer) this.pacer.afoot = Boolean(this.walk);
       if (this.pacer) this.pacer.living = holding && status === "ready" && (scenery.lively || conditions.rain + conditions.snowfall > 0) && !stillLife;
       // There is no dusk at a launch site: a rocket and its smoke know only day and night.
       const dusky = light === "dusk" && !launch, day = light === "day" || (light === "dusk" && launch);
