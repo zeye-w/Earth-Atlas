@@ -11,8 +11,8 @@ import { M } from "./streetModels.ts";
 import { WALL_TINTS } from "./cityMesh.ts";
 import { HUNG, THING, THINGS, unhung, type StreetSet, type Thing } from "./streetPlaces.ts";
 
-/** Within these distances (metres) trees and cars are drawn in detail here, and left out of cityStreets.ts. */
-export const NEAR_TREES_M = 230, LEAFY_TREES_M = 72, NEAR_CARS_M = 110;
+/** Within these distances (metres) trees, cars and street lamps are drawn in detail here, and left out of cityStreets.ts. */
+export const NEAR_TREES_M = 230, LEAFY_TREES_M = 72, NEAR_CARS_M = 110, NEAR_LAMPS_M = 120;
 /** How far each thing on the pavement is drawn. */
 const REACH: Record<Thing, number> = { kerb: 85, parked: 80, bench: 70, bin: 70, bollard: 60, bicycles: 60, planter: 60, awning: 130, cafe: 60, cornice: 170, balcony: 130, unit: 95 };
 const MOST: Record<Thing, number> = { kerb: 700, parked: 130, bench: 60, bin: 60, bollard: 180, bicycles: 50, planter: 90, awning: 220, cafe: 80, cornice: 260, balcony: 620, unit: 320 };
@@ -36,6 +36,7 @@ uniform float u_wet;
 uniform vec4 u_season;
 uniform vec4 u_strung;
 uniform vec4 u_air;
+uniform float u_night;
 uniform vec3 u_eye;
 uniform vec3 u_sunLocal;
 uniform sampler2D u_heights;
@@ -64,6 +65,8 @@ void main() {
     if (part == ${M.LEAF} && u_season.z > 0.5 && kind > 0.22 && !lamps) gone = true;
     if (part == ${M.NEEDLE} && u_season.z > 0.5 && kind > 0.58 && mod(floor(a_mark.x / 2.0), 3.0) > 0.5) gone = true;
   }
+  // By night a lamp dazzles: farther off its light outgrows the glass, up to the size it has in cityStreets.ts.
+  if (part == ${M.LAMP}) p += normalize(p - vec3(0.0, 2.05, 8.36)) * 0.0026 * clamp(distance(u_eye, vec3(a_place.xy, a_extra.x + 8.36)) - 12.0, 0.0, 110.0) * min(1.0, 1.7 * u_night);
   p *= a_body.xyz;
   vec2 ahead = a_place.zw, right = vec2(ahead.y, -ahead.x);
   float slope = a_extra.w < 0.0 ? a_extra.w + 2.0 : 0.0;
@@ -240,6 +243,13 @@ void main() {
       base = pow(tint, vec3(2.2)) * 0.62 * (0.84 + 0.2 * noise(vec2(v_place.x + v_place.y, v_place.z) * 2.0) + 0.08 * noise(vec2(v_place.x + v_place.y, v_place.z) * 21.0));
     }
   }
+  else if (part == ${M.LAMP}) {
+    // A bowl over small lenses, or a pane with the light behind its middle.
+    bool plate = v_mark.x > 2.0; vec2 cell = plate ? (fract(v_mark * vec2(4.0, 8.0)) - 0.5) * 2.4 : v_mark;
+    float core = 1.0 - smoothstep(0.1, 1.0, length(cell)); if (plate) core = mix(core, 0.4, smoothstep(12.0, 30.0, far));
+    base = vec3(0.62, 0.60, 0.55) * (plate ? 0.45 + 0.75 * core : 0.75 + 0.35 * core); gloss = 0.8 * (1.0 - lamps); rough = 0.0;
+    glow = vec3(1.0, 0.612, 0.218) * lamps * (0.80 + 1.1 * core);
+  }
   else if (part == ${M.BLIND}) base = mix(vec3(0.10, 0.045, 0.02), vec3(0.03, 0.035, 0.04), step(0.5, fract(seed * 3.0)));
   // Snow lies on what faces up and does not move.
   if (!foliage && part != ${M.BROLLY} && v_moving < 0.001) base = mix(base, vec3(0.70, 0.74, 0.80), u_season.w * smoothstep(0.55, 0.85, n.z) * 0.92 * step(0.10, v_place.z));
@@ -327,6 +337,7 @@ interface Crowd { shape: models.Shape; most: number; reach: number; /** Not draw
 export interface StreetLifeOptions {
   set: StreetSet; trees: Float32Array; net: StreetNet | null; streets: CityStreets | null; frame: Matrix4; blocked: Blocked;
   ground: ((x: number, y: number) => number) | null; east: number; north: number; people: number; small: boolean;
+  /** Of the houses (cityStyle.ts): 1 in Paris, 2 in London. */ look: number;
 }
 
 /** What is close by when somebody walks through a city (a Cesium scene primitive); `shades` belongs to it and is drawn after the ground. */
@@ -365,6 +376,7 @@ export class StreetLife {
     for (const [kind, most] of [["saloon", 260], ["suv", 160], ["van", 60]] as const) { crowd(kind, models[kind](), 60, NEAR_CARS_M); crowd(kind + "Far", models[kind](false), most, NEAR_CARS_M); } crowd("bus", models.bus(), 24, NEAR_CARS_M);
     if (options.ground) { crowd("tree0", models.spruce(3), 130, LEAFY_TREES_M); crowd("far0", models.spruce(3, 9), 330, NEAR_TREES_M, LEAFY_TREES_M); } else for (let i = 0; i < 3; i++) { crowd("tree" + i, models.leafyTree(11 + i * 7, options.small ? 300 : 560), 60, LEAFY_TREES_M); crowd("far" + i, models.leafyTree(11 + i * 7, 84, true), options.small ? 90 : 190, NEAR_TREES_M, LEAFY_TREES_M); }
     for (const thing of THINGS) if (thing !== "parked") crowd(thing, models[thing](), MOST[thing], REACH[thing]);
+    crowd("lamp", options.look ? models.classicLamp() : models.modernLamp(), 90, NEAR_LAMPS_M);
     this.shade = { shape: models.patch(), most: 600, reach: 75, from: 0, rows: new Float32Array(600 * FLOATS), count: 0, fresh: true };
     const draw = (state: FrameState) => { const { command } = this.shade; if (!this.destroyed && command && this.shade.count && state.passes.render) state.commandList.push(command); };
     this.shades = { update: draw, isDestroyed: () => this.destroyed, destroy: () => undefined };
@@ -419,6 +431,13 @@ export class StreetLife {
         else if (thing === "planter" || thing === "cafe") this.bodies.push([x, y, thing === "cafe" ? 0.7 : 0.4]);
       }
     }
+    const { lamp } = this.crowds, lamps = this.options.streets?.lamps;
+    lamp.count = 0;
+    if (lamps) for (const i of this.around("lamps", lamps, 3, NEAR_LAMPS_M + MORE, lamp.most)) {
+      const [x, y, heading] = lamps.subarray(i, i + 3);
+      this.add(lamp, x, y, Math.sin(heading), Math.cos(heading), 1, 1, 1, 0, floor(x, y) - (ground ? 0.04 : 0));
+      this.bodies.push([x, y, 0.12]);
+    }
     const kinds = ground ? 1 : 3;
     for (let k = 0; k < kinds; k++) this.crowds["tree" + k].count = this.crowds["far" + k].count = 0;
     for (const i of this.around("trees", trees, 4, NEAR_TREES_M + MORE, 620)) {
@@ -465,7 +484,7 @@ export class StreetLife {
         if (rain) { const [a, b, c] = avatars.set.people[model].hand, size = Avatars.sizeOf(who); this.add(crowds.brolly, x + (cos * a + sin * b) * size, y + (cos * b - sin * a) * size, sin, cos, 1, 1, 1, who, z + c * size); }
       }
     }
-    for (const [name, a, b, high] of [["bin", 0.22, 0.22, 1], ["bench", 0.8, 0.25, 0.75], ["cafe", 0.9, 0.28, 0.75], ["planter", 0.42, 0.2, 0.85], ["bicycles", 0.42, 0.75, 0.8]] as const) {
+    for (const [name, a, b, high] of [["bin", 0.22, 0.22, 1], ["bench", 0.8, 0.25, 0.75], ["cafe", 0.9, 0.28, 0.75], ["planter", 0.42, 0.2, 0.85], ["bicycles", 0.42, 0.75, 0.8], ["lamp", 0.16, 0.16, 0]] as const) {
       const { rows, count } = crowds[name];
       for (let i = 0; i < count; i++) { const at = i * FLOATS; if (Math.hypot(rows[at] - east, rows[at + 1] - north) < 40) this.add(shade, rows[at], rows[at + 1], rows[at + 2], rows[at + 3], a, b, high, name === "bicycles" ? 0.15 : 0.55, rows[at + 8]); }
     }
