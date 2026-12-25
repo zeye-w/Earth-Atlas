@@ -3,10 +3,11 @@ import { Buffer, BufferUsage, DrawCommand, Pass, RenderState, ShaderProgram, Ver
 import { Sampler, Texture } from "./cityTerrain.ts";
 import { HAZE_GLSL } from "./cityFacade.ts";
 import type { FestiveTowers } from "./festiveTowers.ts";
-import type { Festival, FestivePlaces } from "./cityFestival.ts";
+import { BAUBLE, BAUBLES, BOUGH, BULB, greatTree, SASH } from "./greatTree.ts";
+import { treeSize, type Festival, type FestivePlaces } from "./cityFestival.ts";
 
 /** Surfaces, told apart in the shader. */
-const SOLID = 0, STRING = 1, MOTIF = 2, FIR = 3, LANTERN = 4, SCREEN = 5, RIBBON = 6, BEAD = 7;
+const SOLID = 0, STRING = 1, MOTIF = 2, LANTERN = 4, SCREEN = 5, RIBBON = 6, BEAD = 7;
 /** Colours of solid things, by index. */
 const COLORS = ["#7a5138", "#c9302c", "#f3efe6", "#e2b13c", "#5b3a26", "#2f6b3c", "#ffd489", "#b9241f", "#1d1a18", "#e8751a"] as const;
 const WOOD = 0, RED = 1, WHITE = 2, GOLD = 3, HIDE = 4, GREEN = 5, GLOW = 6, SCARLET = 7, DARK = 8, CARROT = 9;
@@ -73,14 +74,6 @@ const stall = (roof: number, trim: number) => {
   model.face([[-2.0, 1.75, 2.15], [2.0, 1.75, 2.15], [2.0, 0, 3.15], [-2.0, 0, 3.15]].reverse() as unknown as Corner[], roof).face([[2.0, -1.45, 2.3], [-2.0, -1.45, 2.3], [-2.0, 0, 3.15], [2.0, 0, 3.15]].reverse() as unknown as Corner[], roof);
   for (let i = 0; i < 8; i++) model.block(-2 + i * 0.5, -1.5 + i * 0.5, 1.70, 1.76, 1.90, 2.17, i % 2 ? trim : WHITE);
   return model.block(-1.8, 1.8, -1.2, 1.2, 2.32, 2.4, WOOD);
-};
-
-/** 1 high and 1 wide: five skirts of branches, a trunk and a star. */
-const greatTree = () => {
-  const model = new Model().turned([[0.035, 0], [0.03, 0.1]], 8, SOLID, 0, 0, HIDE);
-  const TIERS = [[0.05, 0.34, 0.5], [0.22, 0.52, 0.41], [0.40, 0.69, 0.31], [0.57, 0.84, 0.215], [0.73, 0.97, 0.125]] as const;
-  for (const [low, high, wide] of TIERS) model.turned([[0.02, low + 0.03], [wide, low], [wide * 0.52, low + (high - low) * 0.52], [0.006, high]], 22, FIR);
-  return model.motif([0, 0, 0.995], 1.9);
 };
 
 /** 1 wide and 1 high, with golden caps and a tassel below; its middle at height 0.5. */
@@ -270,6 +263,12 @@ void main() {
     v_positionEC += vec3(a_detail * size, 0.0) - normalize(v_positionEC) * 0.3;
     v_wide = size;
   }
+  if (part == ${BULB}) {
+    // Never smaller than about a pixel; just before the bough it hangs on.
+    float size = max(a_normalPart.x, far * 0.00105);
+    v_positionEC += vec3(a_detail * size, 0.0) - normalize(v_positionEC) * 0.35;
+    v_normal = vec3(0.0, 0.0, a_normalPart.y);
+  }
   gl_Position = czm_projection * vec4(v_positionEC, 1.0);
 }`;
 
@@ -294,6 +293,7 @@ uniform vec4 u_air;
 uniform vec4 u_season;
 ${HAZE_GLSL}
 const vec3 COLORS[${COLORS.length}] = vec3[${COLORS.length}](${COLORS.map(rgb).join(", ")});
+const vec3 BAUBLES[${BAUBLES.length}] = vec3[${BAUBLES.length}](${BAUBLES.map(rgb).join(", ")});
 const vec3 BULBS[5] = vec3[5](vec3(1.0, 0.78, 0.42), vec3(1.0, 0.22, 0.16), vec3(0.28, 0.95, 0.36), vec3(0.30, 0.55, 1.0), vec3(1.0, 0.70, 0.20));
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 behindAir(vec3 color, float hidden) { return pow(mix(pow(max(color, 0.0), vec3(2.2)), pow(cityHaze(u_night), vec3(2.2)), hidden), vec3(1.0 / 2.2)); }
@@ -443,32 +443,50 @@ void main() {
     vec3 skin = mix(vec3(0.86, 0.08, 0.05), vec3(1.0, 0.72, 0.18), max(belly, smoothstep(0.42, 0.50, scale)));
     color = skin * mix(shade * 1.2, vec3(0.90 + 0.25 * sin(u_time * 3.0 + v_detail.y * 40.0) * belly), lamps);
     glow = lamps;
-  } else if (part == ${FIR}) {
-    vec2 at = vec2(v_detail.x, v_detail.y);
-    float high = v_sizes.y, round = 6.28318 * max(0.6, 0.5 * v_sizes.x * (1.0 - at.y));
-    float needles = mix(0.5, hash(floor(vec2(at.x * round * 5.0, at.y * high * 5.0))), 1.0 - smoothstep(120.0, 400.0, far));
-    color = mix(vec3(0.060, 0.135, 0.075), vec3(0.120, 0.225, 0.115), needles) * 1.7 * shade * (0.75 + 0.5 * smoothstep(-0.2, 0.8, n.z));
-    color = mix(color, vec3(0.80, 0.84, 0.90) * shade, 0.75 * u_season.w * smoothstep(0.30, 0.65, n.z + 0.5 * (needles - 0.5)));
-    // The lights inside brighten the branches around them.
-    color += mix(vec3(0.125, 0.215, 0.065), vec3(0.36, 0.33, 0.26), 0.75 * u_season.w * smoothstep(0.30, 0.65, n.z + 0.5 * (needles - 0.5))) * lamps * (0.6 + 0.6 * needles);
-    // Balls, each in a cell of its own; the rows shift.
-    for (int layer = 0; layer < 2; layer++) {
-      float size = layer == 0 ? 1.9 : 0.80, row = floor(at.y * high / size), ringed = max(3.0, floor(6.28318 * 0.5 * v_sizes.x * max(0.06, 1.02 - (row + 0.5) * size / high) / size));
-      vec2 cell = vec2(floor(at.x * ringed + 0.5 * mod(row, 2.0)), row), in_cell = vec2(fract(at.x * ringed + 0.5 * mod(row, 2.0)), fract(at.y * high / size)) - 0.5;
-      float seed = hash(cell + 13.0 * float(layer)), d = length(in_cell) * size;
-      if (layer == 0) {
-        float ball = 0.40;
-        if (seed < 0.72 && d < ball) {
-          vec3 paint = seed < 0.24 ? vec3(0.80, 0.09, 0.09) : seed < 0.50 ? vec3(0.92, 0.68, 0.20) : seed < 0.62 ? vec3(0.86, 0.88, 0.92) : vec3(0.15, 0.36, 0.72);
-          float bulge = sqrt(1.0 - d * d / (ball * ball)), gleam = pow(max(0.0, 1.0 - length(in_cell * size / ball - vec2(-0.3, 0.35))), 3.0);
-          color = paint * (mix(0.95, 0.62, u_night)) * (0.45 + 0.55 * bulge) + gleam * 0.8;
-        }
-      } else if (seed > 0.25) {
-        float bulb = max(0.15, 0.0013 * far), blink = twinkle(seed), seen = min(1.0, 0.034 / (bulb * bulb) + 0.35);
-        if (d < bulb) color = mix(color, BULBS[seed > 0.93 ? 1 : seed > 0.86 ? 3 : 0] * 1.7 * blink, max(0.25, lamps) * seen);
-      }
+  } else if (part == ${BOUGH}) {
+    // Twigs to both sides of a rib, pointing outwards; their ends make the edge.
+    float along = fract(v_detail.y), seed = floor(v_detail.y), side = abs(v_detail.x), near = 1.0 - smoothstep(150.0, 420.0, far);
+    float comb = seed < 0.5 ? 0.5 : abs(fract(along * 13.0 - side * 1.5 + seed * 0.37) - 0.5) * 2.0;
+    if (seed > 0.5 && side > (0.98 - 0.50 * pow(along, 5.0)) * mix(0.82, 0.42 + 0.58 * comb, near)) discard;
+    float needles = mix(0.5, hash(floor(vec2(v_detail.x * 9.0 + along * 14.0, along * 46.0 + seed * 7.0))), near), tip = seed < 0.5 ? 0.0 : smoothstep(0.30, 1.0, along);
+    // Dark within, fresh at the tips; every bough a little different.
+    vec3 green = mix(vec3(0.050, 0.105, 0.070), mix(vec3(0.085, 0.255, 0.105), vec3(0.120, 0.265, 0.120), fract(seed * 0.31)), tip * (0.55 + 0.45 * comb) * (0.70 + 0.45 * needles));
+    float white = 0.62 * u_season.w * smoothstep(0.55, 1.05, tip * (1.05 - 0.55 * side) + 0.5 * (needles - 0.5)) * step(0.5, seed);
+    color = mix(green * 1.75, vec3(0.80, 0.84, 0.90), white) * shade;
+    // Lit by its own lamps.
+    color += mix(green * vec3(1.55, 1.45, 0.65), vec3(0.30, 0.27, 0.18), white) * lamps * (0.35 + 0.85 * tip) * (0.7 + 0.5 * needles);
+    glow = 0.7 * lamps;
+  } else if (part == ${BAUBLE}) {
+    vec3 paint = BAUBLES[clamp(int(v_detail.x + 0.5), 0, ${BAUBLES.length - 1})], look = normalize(ray);
+    int finish = int(v_detail.y + 0.5);
+    if (int(v_detail.x + 0.5) == ${BAUBLES.length - 1}) {
+      // The star: cut faces, lit from inside.
+      color = paint * mix(0.70 + 0.55 * max(0.0, dot(n, u_sunLocal)) + 0.15 * n.z, 1.0 + 0.22 * abs(dot(n, look)) + 0.05 * twinkle(0.3), lamps);
+    } else if (finish == 2) {
+      color = paint * (shade * 1.1 + vec3(0.62, 0.47, 0.30) * lamps * (0.75 + 0.35 * abs(n.z)));
+      if (n.z > 0.9) color = mix(color, vec3(0.80, 0.84, 0.90) * (shade + 0.45 * lamps), 0.35 * u_season.w);
+    } else {
+      // Glass mirrors the sky above, the dark boughs below and the lamps around; frosted glass glitters instead.
+      vec3 r = reflect(look, n);
+      vec3 above = mix(mix(vec3(0.72, 0.80, 0.92), vec3(0.42, 0.58, 0.85), max(0.0, r.z)), vec3(0.10, 0.11, 0.20), u_night), mirror = mix(vec3(0.05, 0.07, 0.05), above, smoothstep(-0.25, 0.25, r.z));
+      vec2 turn = vec2(atan(r.y, r.x) * 4.0, r.z * 6.0);
+      float sparks = smoothstep(0.30, 0.10, length(fract(turn) - 0.5)) * step(0.45, hash(floor(turn) + 3.0)), rim = pow(1.0 - abs(dot(n, look)), 3.0);
+      color = paint * (shade * 0.85 + mirror * 0.75 + vec3(0.40, 0.29, 0.17) * lamps) + mirror * rim * 0.6 + vec3(1.0, 0.95, 0.85) * pow(max(0.0, dot(r, u_sunLocal)), 60.0) * (1.0 - u_night) * (1.0 - overcast);
+      color += vec3(1.0, 0.80, 0.48) * sparks * lamps * 0.55;
+      if (finish == 1) color = paint * (shade + vec3(0.50, 0.38, 0.24) * lamps) * (0.75 + 0.75 * hash(floor(n.xy * 24.0) + floor(n.z * 24.0) + floor(u_time * 1.5)));
     }
-    glow = 0.8 * lamps;
+    glow = 0.7 * lamps;
+  } else if (part == ${BULB}) {
+    float r = length(v_detail), blink = twinkle(v_normal.z);
+    if (r > 1.0) discard;
+    // A white-hot middle in warm glass; unlit, only the glass.
+    color = mix(vec3(0.86, 0.78, 0.60) * shade * 1.2, mix(vec3(1.0, 0.70, 0.32), vec3(1.0, 0.95, 0.80), 1.0 - r * r) * (1.0 + 0.45 * blink), max(0.30, lamps));
+    glow = lamps;
+  } else if (part == ${SASH}) {
+    // Gold satin between two woven edges.
+    float edge = abs(v_detail.x), fold = 0.55 + 0.45 * abs(dot(n, normalize(ray))), wave = 0.86 + 0.22 * sin(v_detail.y * 2.6 + v_detail.x * 0.8);
+    color = mix(vec3(0.74, 0.07, 0.09), vec3(0.95, 0.74, 0.32), step(0.76, edge)) * (shade * 1.15 + vec3(0.72, 0.58, 0.42) * lamps) * fold * wave;
+    glow = 0.6 * lamps;
   } else if (part == ${LANTERN}) {
     // Silk over ribs, lit from inside.
     float rib = smoothstep(0.10, 0.0, abs(fract(v_detail.x * 12.0) - 0.5) - 0.40), facing = abs(dot(n, normalize(ray)));
@@ -491,7 +509,7 @@ const LOCATIONS = { a_corner: 0, a_normalPart: 1, a_detail: 2, a_place: 3, a_bod
 interface FrameState { context: unknown; camera: { positionWC: Cartesian3 }; passes: { render: boolean }; commandList: CesiumCommand[] }
 interface Things { model: Model; /** x, y, heading, width, length, height, scheme, metres above the ground there, size of flat figures. */ rows: number[][]; flies?: boolean }
 
-const TREE_HIGH_M = 32, SLEIGH_ROUND_S = 75, DRAGON_ROUND_S = 110;
+const SLEIGH_ROUND_S = 75, DRAGON_ROUND_S = 110;
 
 /** A city's decorations for a feast (a Cesium scene primitive): places from cityFestival.ts and the street lamps. */
 export class CityFestive {
@@ -639,17 +657,19 @@ export function arrange(feast: Festival, { spot, strings, across, stalls }: Fest
   for (let i = 0; i < stalls.length; i += 3) stallRows.push([stalls[i], stalls[i + 1], stalls[i + 2], 1, 1, 1, christmas ? 0 : 5, 0]);
   things.push({ model: christmas ? stall(WHITE, RED) : stall(SCARLET, GOLD), rows: stallRows });
   if (christmas) {
-    const room = Math.max(9, Math.min(17, spot.clear - 4)), high = Math.min(TREE_HIGH_M, room * 2.4);
-    things.push({ model: greatTree(), rows: [[spot.x, spot.y, 0.4, high * 0.52, high * 0.52, high, 3, 0]] });
+    const { high, wide } = treeSize(spot.clear), model = new Model();
+    greatTree(model, high, wide);
+    things.push({ model, rows: [[spot.x, spot.y, 0.4, 1, 1, 1, 3, 0]] });
     things.push({ model: sleigh(), rows: [[spot.x, spot.y, 0, 3, 3, 3, 4, 0, 3]], flies: true });
   } else {
     // A tower of great lanterns, one over another, and six around it on posts.
     const tower = new Model();
+    const big = Math.max(1, treeSize(spot.clear).ring / 17);
     let z = 1.2;
     for (const [wide, high] of [[9, 8], [7, 6.4], [5, 4.8], [3.2, 3.2]]) { lantern(tower, 0, 0, z, wide, high); z += high * 0.8; }
     tower.block(-0.25, 0.25, -0.25, 0.25, 0, z, DARK).block(-3.4, 3.4, -3.4, 3.4, 0, 0.7, SCARLET).block(-3, 3, -3, 3, 0.7, 1.1, GOLD);
     for (let i = 0; i < 6; i++) { const x = Math.cos(i * Math.PI / 3) * 8, y = Math.sin(i * Math.PI / 3) * 8; tower.block(x - 0.08, x + 0.08, y - 0.08, y + 0.08, 0, 6.2, DARK); lantern(tower, x, y, 3.4, 2.4, 2.4); }
-    things.push({ model: tower, rows: [[spot.x, spot.y, 0, 1, 1, 1, 5, 0]] });
+    things.push({ model: tower, rows: [[spot.x, spot.y, 0, big, big, big, 5, 0]] });
   }
   return things;
 }

@@ -137,7 +137,7 @@ void main() {
   // No tree right in front of the camera on a wooded slope.
   if (u_shadeHalf > 0.0 && a_normalPart.w > ${LEAVES - 0.5} && far < 130.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   // The market around the great tree has no other trees in it.
-  if (u_strung.w != 0.0 && a_normalPart.w > ${LEAVES - 0.5} && distance(a_place.xy, u_strung.xy) < 23.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if (u_strung.w != 0.0 && a_normalPart.w > ${LEAVES - 0.5} && distance(a_place.xy, u_strung.xy) < 38.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   if (far > u_reach) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
