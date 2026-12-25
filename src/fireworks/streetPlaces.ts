@@ -4,7 +4,7 @@ import { styleOf } from "./cityStyle.ts";
 import { drivesOnLeft, findJunctions, roadWidth, unpackLine, type CityPlan } from "./cityPlan.ts";
 
 /** Kinds of things on a pavement. */
-export const THINGS = ["kerb", "parked", "bench", "bin", "bollard", "bicycles", "planter", "awning", "cafe", "cornice", "balcony", "unit"] as const;
+export const THINGS = ["kerb", "parked", "bench", "bin", "bollard", "bicycles", "planter", "awning", "cafe", "cornice", "balcony", "unit", "cover", "drain"] as const;
 export type Thing = typeof THINGS[number];
 /** Five numbers each: x, y (metres east and north), heading (radians clockwise from north), length or width in metres, and a number from 0 to 1 of its own; for what hangs on a wall (HUNG) that is packed by `hung`. */
 export type StreetSet = Record<Thing, Float32Array>;
@@ -29,7 +29,7 @@ export function windowsOf(long: number, top: number, number: number, french: boo
 
 /** Illustrative street furniture, parked cars, kerbs and awnings; none of it is mapped. */
 export function streetSet(plan: CityPlan, reach: number): StreetSet {
-  const out: Record<Thing, number[]> = { kerb: [], parked: [], bench: [], bin: [], bollard: [], bicycles: [], planter: [], awning: [], cafe: [], cornice: [], balcony: [], unit: [] };
+  const out: Record<Thing, number[]> = { kerb: [], parked: [], bench: [], bin: [], bollard: [], bicycles: [], planter: [], awning: [], cafe: [], cornice: [], balcony: [], unit: [], cover: [], drain: [] };
   const style = styleOf(plan), asian = (plan.longitude ?? 0) > 90;
   if (!plan.ground) {
     const taken = new AreaGrid(Math.min(plan.half, reach + 60), 1), onRoad = roadCheck(plan, reach + 60), { unit } = plan, gone = landmarkBlocks(plan);
@@ -83,6 +83,23 @@ export function streetSet(plan: CityPlan, reach: number): StreetSet {
         }
       }
     }
+    // Covers in the lanes and grates in the gutters, by chances of their own so that everything else stays where it was.
+    if (!plan.alpine) plan.roads.forEach(([kind, lanes, packed], index) => {
+      if (kind < 1 || kind > 4) return;
+      const points = unpackLine(packed, unit), width = roadWidth(kind, lanes);
+      let from = 0;
+      for (let i = 0; i + 3 < points.length; i += 2) {
+        const [ax, ay, bx, by] = points.slice(i, i + 4), long = Math.hypot(bx - ax, by - ay);
+        if (long < 0.3) continue;
+        const ux = (bx - ax) / long, uy = (by - ay) / long, heading = Math.atan2(ux, uy);
+        for (let k = Math.ceil(from / 13); k * 13 < from + long; k++) {
+          const s = k * 13 - from, own = facadeHash(index * 3.7 + k, 5), aside = k % 2 ? (own > 0.5 ? 1 : -1) * (width / 2 - 0.22) : (own - 0.5) * (width - 2.4), x = ax + ux * s + uy * aside, y = ay + uy * s - ux * aside;
+          if (Math.hypot(x, y) > reach || taken.at(x, y) || close(near, x, y, 2)) continue;
+          if (k % 2 ? !close(corners, x, y, 1) : own < 0.7) out[k % 2 ? "drain" : "cover"].push(x, y, heading, 1, own);
+        }
+        from += long;
+      }
+    });
     if (!plan.alpine) plan.buildings.forEach(([top, base, kind, roof, , rings], index) => {
       if (base || kind === 5 || gone.has(index) || top * unit < 7) return;
       const trades = random() <= 0.62;

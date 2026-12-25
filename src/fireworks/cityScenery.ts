@@ -194,6 +194,24 @@ export class CityScenery {
         // Grain of asphalt and stone, blades of grass: only underfoot.
         float underfoot = 1.0 - smoothstep(7.0, 34.0, far);
         if (underfoot > 0.0) color *= 1.0 + underfoot * mix(0.55, 0.26, paved) * (0.5 * groundNoise(metres * mix(vec2(9.0, 23.0), vec2(16.0), paved)) + 0.5 * groundNoise(metres * mix(vec2(31.0, 12.0), vec2(47.0), paved)) - 0.5);
+        // Close by, asphalt is stones in tar: pale and dark chips, fine cracks, stripes worn off where wheels pass.
+        float strides = (1.0 - smoothstep(5.0, 26.0, far)) * (1.0 - wild) * inside * paved * strolling;
+        if (strides > 0.0) {
+          float stripe = smoothstep(0.62, 0.74, min(color.r, color.b)) * step(road, 0.5), tarred = max(road, 0.0);
+          vec2 grit = metres * 62.0, grain = floor(grit); float chip = groundHash(grain), size_of = length(fract(grit) - 0.5 - 0.25 * (vec2(groundHash(grain + 7.0), groundHash(grain + 13.0)) - 0.5));
+          float stones = smoothstep(0.46, 0.30, size_of) * (chip - 0.45) * (1.0 - smoothstep(2.5, 9.0, far));
+          color *= 1.0 + strides * (0.55 * tarred + 0.22 * (1.0 - tarred)) * stones;
+          // Cracks: where a bent noise passes its middle, in some places only.
+          vec2 bent = metres + 0.45 * vec2(groundNoise(metres * 2.3), groundNoise(metres * 2.3 + 31.0)) + 0.10 * vec2(groundNoise(metres * 11.0), groundNoise(metres * 11.0 + 31.0));
+          float rift = abs(groundNoise(bent * 0.55) - 0.5), fork = abs(groundNoise(bent * 1.9 + 11.0) - 0.5), old = smoothstep(0.52, 0.70, groundNoise(metres / 6.5 + 3.0));
+          float width_of = 0.0016 + 0.0005 * far, crack = max(1.0 - smoothstep(width_of, width_of * 2.2, rift), (1.0 - smoothstep(width_of * 2.0, width_of * 4.5, fork)) * step(0.62, groundNoise(metres / 1.7))) * old;
+          color *= 1.0 - 0.55 * crack * strides * mix(0.12, 1.0, tarred);
+          float worn = smoothstep(0.42, 0.72, 0.55 * groundNoise(metres * 2.3) + 0.45 * groundNoise(metres * 11.0));
+          color = mix(color, color * 0.62, strides * stripe * worn * 0.75);
+          // Drops of oil in the middle of a lane, gum on the pavement.
+          vec2 lot_of = metres / 0.9, spot = floor(lot_of); float blot = groundHash(spot + 41.0);
+          color *= 1.0 - strides * 0.30 * step(0.90, blot) * smoothstep(0.16 * fract(blot * 57.0) + 0.02, 0.0, length(fract(lot_of) - 0.3 - 0.4 * vec2(fract(blot * 91.0), fract(blot * 37.0))));
+        }
         // Slabs on pavements and squares.
         vec2 slab = abs(fract(metres / 3.0) - 0.5);
         color *= 1.0 - 0.13 * paved * (1.0 - smoothstep(90.0, 320.0, far)) * step(0.55, color.r + 0.1) * smoothstep(0.485, 0.495, max(slab.x, slab.y));
@@ -219,7 +237,10 @@ export class CityScenery {
           color = mix(color, vec3(0.86, 0.885, 0.92) * (0.93 + 0.10 * wear), cover * (1.0 - water) * 0.95);
         }
         // Rain darkens everything and leaves puddles in the hollows of paved ground.
-        float puddle = wet * paved * (1.0 - water) * (0.30 + 0.70 * smoothstep(0.50, 0.64, groundNoise(metres / 7.0) * 0.6 + groundNoise(metres / 23.0) * 0.4));
+        float hollow = groundNoise(metres / 7.0) * 0.6 + groundNoise(metres / 23.0) * 0.4;
+        // Seen from the pavement they have an edge, frayed by the grain of the road.
+        hollow = mix(smoothstep(0.50, 0.64, hollow), smoothstep(0.555, 0.585, hollow + 0.030 * (groundNoise(metres * 2.6) - 0.5) + 0.012 * (groundNoise(metres * 17.0) - 0.5)), strolling * 0.85);
+        float puddle = wet * paved * (1.0 - water) * (0.30 + 0.70 * hollow);
         color *= 1.0 - 0.42 * wet * (1.0 - water);
         float mirror = max(water, puddle);
         vec3 shine = vec3(0.0);

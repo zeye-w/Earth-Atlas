@@ -14,8 +14,8 @@ import { HUNG, THING, THINGS, unhung, type StreetSet, type Thing } from "./stree
 /** Within these distances (metres) trees and cars are drawn in detail here, and left out of cityStreets.ts. */
 export const NEAR_TREES_M = 230, LEAFY_TREES_M = 72, NEAR_CARS_M = 110;
 /** How far each thing on the pavement is drawn. */
-const REACH: Record<Thing, number> = { kerb: 85, parked: 80, bench: 70, bin: 70, bollard: 60, bicycles: 60, planter: 60, awning: 130, cafe: 60, cornice: 170, balcony: 130, unit: 95 };
-const MOST: Record<Thing, number> = { kerb: 700, parked: 130, bench: 60, bin: 60, bollard: 180, bicycles: 50, planter: 90, awning: 220, cafe: 80, cornice: 260, balcony: 620, unit: 320 };
+const REACH: Record<Thing, number> = { kerb: 85, parked: 80, bench: 70, bin: 70, bollard: 60, bicycles: 60, planter: 60, awning: 130, cafe: 60, cornice: 170, balcony: 130, unit: 95, cover: 45, drain: 45 };
+const MOST: Record<Thing, number> = { kerb: 700, parked: 130, bench: 60, bin: 60, bollard: 180, bicycles: 50, planter: 90, awning: 220, cafe: 80, cornice: 260, balcony: 620, unit: 320, cover: 40, drain: 50 };
 /** The walls' tints, a colour in one number. */
 const WALL_PAINTS = WALL_TINTS.map((hex) => parseInt(hex.slice(1), 16));
 /** Closer than this cars have all their corners. */
@@ -239,6 +239,17 @@ void main() {
       vec3 tint = vec3(floor(v_paint / 65536.0), mod(floor(v_paint / 256.0), 256.0), mod(v_paint, 256.0)) / 255.0;
       base = pow(tint, vec3(2.2)) * 0.62 * (0.84 + 0.2 * noise(vec2(v_place.x + v_place.y, v_place.z) * 2.0) + 0.08 * noise(vec2(v_place.x + v_place.y, v_place.z) * 21.0));
     }
+  }
+  else if (part == ${M.COVER}) {
+    // Cast iron: a raised pattern polished by tyres, dirt between; the grate's slots are black.
+    float fade = 1.0 - smoothstep(9.0, 24.0, far), high;
+    if (v_mark.x < 1.5) {
+      float r = length(v_mark), turn = atan(v_mark.y, v_mark.x) / 6.28318; vec2 stud = fract(v_mark * 6.0) - 0.5;
+      high = r > 0.90 ? 1.0 : r > 0.86 ? -0.9 : r > 0.70 ? step(0.35, fract(turn * 24.0)) : step(abs(stud.x) + abs(stud.y), 0.34);
+      if (seed > 0.35 && r < 0.70) high = step(0.42, fract((abs(v_mark.x) + abs(v_mark.y)) * 7.0));
+    } else { vec2 q = vec2(v_mark.x - 2.0, v_mark.y); high = q.x < 0.10 || q.x > 0.90 || q.y < 0.06 || q.y > 0.94 ? 0.8 : abs(q.x - 0.5) < 0.05 || fract(q.y * 9.0) < 0.45 ? 0.6 : -1.0; }
+    base = mix(vec3(0.075, 0.072, 0.068), high < 0.0 ? vec3(0.006) : mix(vec3(0.040, 0.034, 0.028), vec3(0.125, 0.120, 0.112), high), fade) * (0.8 + 0.4 * noise(v_place.xy * 9.0));
+    gloss = 0.35 * step(0.5, high) * fade + 0.3 * u_wet;
   }
   else if (part == ${M.BLIND}) base = mix(vec3(0.10, 0.045, 0.02), vec3(0.03, 0.035, 0.04), step(0.5, fract(seed * 3.0)));
   // Snow lies on what faces up and does not move.

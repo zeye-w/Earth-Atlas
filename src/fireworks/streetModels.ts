@@ -4,7 +4,7 @@
  * pavement. x to the right, y ahead, z up. Nine numbers a vertex: place,
  * normal, material, and two that the material explains (streetLife.ts).
  */
-export const M = { RUBBER: 4, PAINT: 5, GLASS: 6, METAL: 7, HEAD: 8, TAIL: 9, BARK: 10, LEAF: 11, NEEDLE: 12, WOOD: 13, IRON: 14, CLOTH: 15, STONE: 16, BROLLY: 18, PLANT: 19, HUB: 20, BLIND: 21, GRILLE: 22, WALL: 23, RAIL: 24 } as const;
+export const M = { RUBBER: 4, PAINT: 5, GLASS: 6, METAL: 7, HEAD: 8, TAIL: 9, BARK: 10, LEAF: 11, NEEDLE: 12, WOOD: 13, IRON: 14, CLOTH: 15, STONE: 16, BROLLY: 18, PLANT: 19, HUB: 20, BLIND: 21, GRILLE: 22, WALL: 23, RAIL: 24, COVER: 29 } as const;
 type Corner = readonly [number, number, number];
 
 export class Shape {
@@ -307,6 +307,12 @@ export const unit = (): Shape => {
   for (const x of [-0.3, 0.3]) shape.box(x - 0.02, x + 0.02, 0, 0.40, -0.05, 0, M.IRON);
   return shape.bar([-0.36, 0.14, 0.1], [-0.46, 0.03, -0.7], 0.022, 0.022, 5, M.STONE);
 };
+/** A round iron cover in the road, and a grate in the gutter. Marks: across and along, a grate's from 2 on. */
+export const cover = (): Shape => {
+  const shape = new Shape(), rim = Array.from({ length: 28 }, (_, i): Corner => { const a = i / 28 * 2 * Math.PI; return [Math.cos(a) * 0.36, Math.sin(a) * 0.36, 0.014]; });
+  return shape.face(rim, M.COVER, rim.map(([x, y]): [number, number] => [x / 0.36, y / 0.36]));
+};
+export const drain = (): Shape => new Shape().face([[-0.19, -0.30, 0.012], [0.19, -0.30, 0.012], [0.19, 0.30, 0.012], [-0.19, 0.30, 0.012]], M.COVER, [[2, 0], [3, 0], [3, 1], [2, 1]]);
 /** A round table with two chairs. */
 export const cafe = (): Shape => {
   const shape = new Shape().tube([[0, 0, 0.71, 0.33, 0.33], [0, 0, 0.735, 0.33, 0.33], [0, 0, 0.736, 0.001, 0.001]], 16, M.STONE).tube([[0, 0, 0, 0.17, 0.17], [0, 0, 0.03, 0.16, 0.16], [0, 0, 0.05, 0.03, 0.03], [0, 0, 0.71, 0.03, 0.03]], 8, M.IRON);
