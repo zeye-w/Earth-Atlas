@@ -157,7 +157,7 @@ export function streetSet(plan: CityPlan, reach: number, trees: ReadonlyArray<{ 
         if (flat && eaves > 6) {
           const heading = Math.atan2(nx, ny), spot = (s: number): [number, number] => [outer[i] + dx * s / long, outer[i + 1] + dy * s / long];
           out.cornice.push(...spot(long / 2), heading, long + 0.5, hung(eaves, tint));
-          const windows = windowsOf(long, eaves, index, french);
+          const windows = french || style.look === 2 || facadeHash(index, 7) >= 0.25 ? windowsOf(long, eaves, index, french) : null; // Nothing hangs before windows that run right along the wall.
           if (windows) for (let storey = 0; storey < Math.min(windows.storeys, 9); storey++) for (let bay = 0; bay < windows.bays; bay++) {
             const z = windows.foot + storey * windows.high, middle = spot((bay + 0.5) * windows.wide);
             if (french ? storey === 1 || storey === 4 : homely < 0.30 && kind < 2 && storey > 0 && windows.wide > 2.4 && (bay + (homely < 0.1 ? 0 : index)) % (homely < 0.1 ? 1 : 2) === 0) out.balcony.push(...middle, heading, french || homely < 0.1 ? windows.wide : windows.wide * 0.86, hung(z, tint));

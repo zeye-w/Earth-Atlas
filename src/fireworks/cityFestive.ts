@@ -430,6 +430,8 @@ void main() {
     color = shown * (0.92 + 0.35 * apart);
     glow = lamps;
   } else if (part == ${RIBBON}) {
+    // Tied round a box about the house, it would hang in mid-air for somebody in the street below.
+    if (u_air.w < 30.0 && fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.0058)))) > smoothstep(90.0, 130.0, length(v_positionEC))) discard;
     // Satin with a line of lights along both edges.
     float edge = abs(v_detail.x), fold = 0.5 + 0.5 * abs(dot(n, normalize(ray)));
     vec3 satin = scheme == 6 ? vec3(0.92, 0.66, 0.16) : v_seed < 0.55 ? vec3(0.84, 0.07, 0.08) : v_seed < 0.8 ? vec3(0.90, 0.68, 0.20) : vec3(0.06, 0.48, 0.18);
