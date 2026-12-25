@@ -1,10 +1,10 @@
 /**
- * What one sees close by on foot, as small meshes without Cesium: people,
+ * What one sees close by on foot, as small meshes without Cesium:
  * vehicles, trees with single branches and leaves, and what stands on a
  * pavement. x to the right, y ahead, z up. Nine numbers a vertex: place,
  * normal, material, and two that the material explains (streetLife.ts).
  */
-export const M = { JACKET: 0, TROUSERS: 1, SKIN: 2, HAIR: 3, RUBBER: 4, PAINT: 5, GLASS: 6, METAL: 7, HEAD: 8, TAIL: 9, BARK: 10, LEAF: 11, NEEDLE: 12, WOOD: 13, IRON: 14, CLOTH: 15, STONE: 16, BAG: 17, BROLLY: 18, PLANT: 19, HUB: 20, BLIND: 21 } as const;
+export const M = { RUBBER: 4, PAINT: 5, GLASS: 6, METAL: 7, HEAD: 8, TAIL: 9, BARK: 10, LEAF: 11, NEEDLE: 12, WOOD: 13, IRON: 14, CLOTH: 15, STONE: 16, BROLLY: 18, PLANT: 19, HUB: 20, BLIND: 21 } as const;
 type Corner = readonly [number, number, number];
 
 export class Shape {
@@ -58,33 +58,11 @@ export class Shape {
   }
 }
 
-/** Limbs, told apart by the first mark; the second is 1 below knee or elbow. The shader swings them. */
-const BODY = 0, LEFT_LEG = 1, RIGHT_LEG = 2, LEFT_ARM = 3, RIGHT_ARM = 4;
-/** 1.75 m tall. */
-export function person(): Shape {
-  const shape = new Shape();
-  // Hips to shoulders, in a jacket that hangs a little over the trousers.
-  shape.tube([[0, 0, 0.79, 0.172, 0.122], [0, 0, 0.84, 0.184, 0.132], [0, 0, 0.98, 0.160, 0.112], [0, 0.005, 1.10, 0.152, 0.106], [0, 0.01, 1.26, 0.182, 0.122], [0, 0.0, 1.38, 0.192, 0.112], [0, -0.005, 1.445, 0.150, 0.086], [0, -0.005, 1.475, 0.070, 0.062]], 12, M.JACKET, [BODY, 0]);
-  shape.tube([[0, 0, 1.45, 0.056, 0.056], [0, 0.012, 1.54, 0.052, 0.054]], 8, M.SKIN);
-  const head = (grow: number, from: number, part: number, shift: number) => shape.tube(Array.from({ length: 8 }, (_, k): [number, number, number, number, number] => { const t = (from + (1 - from) * k / 7) * Math.PI; return [0, 0.018 + shift, 1.635 - Math.cos(t) * 0.122 * grow, Math.max(0.001, Math.sin(t) * 0.080 * grow), Math.max(0.001, Math.sin(t) * 0.098 * grow)]; }), 11, part);
-  head(1, 0.06, M.SKIN, 0);
-  head(1.09, 0.50, M.HAIR, -0.014);
-  // Hair behind, and the nose, so that a face has a front.
-  shape.tube([[0, -0.052, 1.52, 0.060, 0.040], [0, -0.050, 1.60, 0.078, 0.052], [0, -0.030, 1.68, 0.080, 0.070]], 9, M.HAIR).box(-0.011, 0.011, 0.105, 0.128, 1.605, 1.640, M.SKIN);
-  for (const side of [-1, 1]) {
-    const leg = side < 0 ? LEFT_LEG : RIGHT_LEG, arm = side < 0 ? LEFT_ARM : RIGHT_ARM, x = side * 0.085, a = side * 0.215;
-    shape.tube([[x, 0, 0.47, 0.058, 0.064], [x, 0, 0.62, 0.070, 0.078], [x * 0.9, 0, 0.90, 0.076, 0.090]], 9, M.TROUSERS, [leg, 0]);
-    shape.tube([[x, -0.005, 0.07, 0.044, 0.050], [x, -0.012, 0.30, 0.055, 0.062], [x, 0, 0.50, 0.058, 0.064]], 9, M.TROUSERS, [leg, 1]);
-    shape.tube([[x, 0.045, 0.0, 0.043, 0.128], [x, 0.045, 0.035, 0.046, 0.130], [x, 0.018, 0.085, 0.040, 0.085], [x, 0, 0.115, 0.036, 0.045]], 9, M.RUBBER, [leg, 1]);
-    shape.tube([[a, 0, 1.12, 0.041, 0.045], [a, 0, 1.27, 0.047, 0.052], [a * 0.95, 0, 1.40, 0.054, 0.058], [a * 0.84, 0, 1.442, 0.034, 0.044], [a * 0.72, 0, 1.456, 0.001, 0.001]], 8, M.JACKET, [arm, 0]);
-    shape.tube([[a, 0, 0.87, 0.030, 0.034], [a, 0, 1.0, 0.037, 0.041], [a, 0, 1.13, 0.041, 0.045]], 8, M.JACKET, [arm, 1]);
-    shape.tube([[a, 0.01, 0.765, 0.012, 0.026], [a, 0.008, 0.82, 0.022, 0.040], [a, 0, 0.88, 0.024, 0.028]], 7, M.SKIN, [arm, 1]);
-  }
-  // A shoulder bag, for some; an umbrella, for all in the rain.
-  shape.box(0.19, 0.27, -0.13, 0.13, 0.82, 1.03, M.BAG).bar([0.23, 0, 1.03], [0.06, 0, 1.43], 0.009, 0.009, 4, M.BAG);
-  const rim = (r: number, z: number) => Array.from({ length: 9 }, (_, i): Corner => [0.16 + Math.cos(i * Math.PI / 4) * r, 0.16 + Math.sin(i * Math.PI / 4) * r, z]);
-  return shape.skin([rim(0.56, 1.86), rim(0.42, 1.99), rim(0.2, 2.07), rim(0.01, 2.10)], M.BROLLY, () => [0, 0], true).bar([0.16, 0.16, 1.10], [0.16, 0.16, 2.1], 0.009, 0.009, 4, M.BROLLY);
-}
+/** Open, its handle's end at the origin. */
+export const umbrella = (): Shape => {
+  const rim = (r: number, z: number) => Array.from({ length: 9 }, (_, i): Corner => [Math.cos(i * Math.PI / 4) * r, 0.03 + Math.sin(i * Math.PI / 4) * r, z]);
+  return new Shape().skin([rim(0.56, 0.50), rim(0.42, 0.63), rim(0.2, 0.71), rim(0.01, 0.74)], M.BROLLY, () => [0, 0], true).bar([0, 0.03, -0.10], [0, 0.03, 0.74], 0.009, 0.009, 5, M.BROLLY);
+};
 
 /** One wheel, its middle at the height of its radius; `way`: the side it faces. */
 function wheel(shape: Shape, x: number, y: number, r: number, wide: number, way: 1 | -1): void {

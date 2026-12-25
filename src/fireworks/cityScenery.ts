@@ -9,10 +9,12 @@ import { CityFestive } from "./cityFestive.ts";
 import { treeSize } from "./cityFestival.ts";
 import type { StreetNet } from "./cityTraffic.ts";
 import type { Blocked } from "./cityWalk.ts";
+import { loadAvatars, type AvatarSet } from "./avatars.ts";
 import { StreetLife } from "./streetLife.ts";
 import type { StreetSet } from "./streetPlaces.ts";
 import type { WalkGrid } from "./walkGrid.ts";
 
+let people: Promise<AvatarSet> | null = null;
 export interface Walkable { grid: WalkGrid; set: StreetSet }
 import type { Festival, FestivePlaces } from "./cityFestival.ts";
 import { CityTerrain, LEVEL } from "./cityTerrain.ts";
@@ -426,6 +428,10 @@ export class CityScenery {
       this.life = primitives.add(new StreetLife({ set, trees: this.treePlaces, net: this.net, streets: this.streets, frame: this.frame, blocked, ground: this.standing, east: walker.east, north: walker.north, people: this.options.terrain ? 34 : small ? 60 : 110, small })) as StreetLife;
       primitives.add(this.life.shades);
       this.behind();
+      const { life } = this;
+      // Kept for the next walk.
+      people ??= loadAvatars(small ? 6 : 14);
+      people.then((cast) => { if (this.life === life) { life.setCast(cast); this.viewer.scene.requestRender(); } }, (error) => { people = null; console.warn("Nobody about in the streets.", error); });
     } else if (!walker && this.life) {
       const { primitives } = this.viewer.scene;
       primitives.remove(this.life.shades); primitives.remove(this.life);

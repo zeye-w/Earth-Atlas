@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { REGIONS } from "../src/cityViews.ts";
+import { checkAvatars } from "../src/fireworks/avatars.ts";
 import { roadCheck } from "../src/fireworks/cityFurniture.ts";
 import { checkPlan } from "../src/fireworks/cityPlan.ts";
 import { buildNet, Traffic } from "../src/fireworks/cityTraffic.ts";
@@ -14,7 +15,7 @@ import { walkGrid } from "../src/fireworks/walkGrid.ts";
 const load = (id) => { const plan = checkPlan(JSON.parse(readFileSync(new URL(`../public/data/cities/${id}.json`, import.meta.url)))); if (id === "zermatt") plan.alpine = true; return plan; };
 
 test("street models are whole, of their size, and light enough", () => {
-  for (const [name, shape, wide, long, high] of [["person", models.person(), 1.2, 1.2, 2.15], ["saloon", models.saloon(), 2.15, 4.6, 1.5], ["van", models.van(), 2.3, 5.5, 2.4], ["bus", models.bus(), 2.6, 11.1, 3.2], ["tree", models.leafyTree(1), 1.3, 1.3, 1.15], ["spruce", models.spruce(1), 1.4, 1.4, 1.05],
+  for (const [name, shape, wide, long, high] of [["umbrella", models.umbrella(), 1.2, 1.2, 1], ["saloon", models.saloon(), 2.15, 4.6, 1.5], ["van", models.van(), 2.3, 5.5, 2.4], ["bus", models.bus(), 2.6, 11.1, 3.2], ["tree", models.leafyTree(1), 1.3, 1.3, 1.15], ["spruce", models.spruce(1), 1.4, 1.4, 1.05],
     ...["bench", "bin", "bollard", "kerb", "awning", "cafe", "bicycles", "planter"].map((thing) => [thing, models[thing](), 2, 3, 3.4])]) {
     const { vertices, indices } = shape, at = (axis) => Array.from({ length: vertices.length / 9 }, (_, i) => vertices[i * 9 + axis]), span = (axis) => { const all = at(axis); return all.reduce((a, b) => Math.max(a, b)) - all.reduce((a, b) => Math.min(a, b)); };
     assert.ok(vertices.every(Number.isFinite) && indices.every((i) => i < vertices.length / 9) && indices.length % 3 === 0, name);
@@ -66,4 +67,17 @@ test("a car stops for somebody on foot, and goes on afterwards", () => {
   traffic.walker = null;
   for (let i = 0; i < 40; i++) traffic.advance(0.05);
   assert.ok((at() - y) * cos > 25);
+});
+
+test("the people's data is whole, and small enough to fetch", () => {
+  const at = (name) => new URL("../public/data/people/" + name, import.meta.url), bin = readFileSync(at("people.bin")), list = checkAvatars(JSON.parse(readFileSync(at("people.json"))), bin.length);
+  assert.ok(list.people.length >= 12 && bin.length < 2e6);
+  let pictures = 0;
+  for (const { name, vertices: [from, count], near, far, stride, hand } of list.people) {
+    pictures += readFileSync(at(name + ".webp")).length;
+    for (const [start, size] of [near, far]) for (let i = 0; i < size; i++) assert.ok(bin.readUInt16LE(start + i * 2) < count);
+    for (let i = 0; i < count; i += 17) { const o = from + i * 24, weights = [0, 1, 2, 3].map((k) => bin[o + 20 + k]); assert.equal(weights.reduce((a, b) => a + b), 255); assert.ok([0, 1, 2, 3].every((k) => bin[o + 16 + k] < list.bones)); }
+    assert.ok(near[1] / 3 <= 3_500 && far[1] / 3 <= 800 && stride > 1 && stride < 1.7 && hand[2] > 1.2 && hand[2] < 1.6, name);
+  }
+  assert.ok(pictures < 2e6 && readFileSync(at("LICENSE.txt"), "utf8").includes("MIT License"));
 });

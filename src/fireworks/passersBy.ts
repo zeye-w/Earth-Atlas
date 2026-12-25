@@ -16,6 +16,8 @@ export class PassersBy {
   readonly places: Float32Array;
   /** Per person: how far through a pair of steps (radians), and how much they stride, 0 to 1. */
   readonly gait: Float32Array;
+  /** Per person: metres in a pair of steps. */
+  readonly stride: Float32Array;
   /** 0 to 1, which one it is. */
   readonly who: Float32Array;
   private readonly net: StreetNet;
@@ -43,7 +45,7 @@ export class PassersBy {
       if (list) list.push(k); else this.cells.set(key, [k]);
     }
     this.count = this.cells.size ? count : 0;
-    this.places = new Float32Array(count * 4); this.gait = new Float32Array(count * 2); this.who = Float32Array.from({ length: count }, () => this.random());
+    this.places = new Float32Array(count * 4); this.gait = new Float32Array(count * 2); this.stride = new Float32Array(count).fill(STRIDE_M); this.who = Float32Array.from({ length: count }, () => this.random());
     this.corner = new Int32Array(count).fill(-1); this.forward = new Int8Array(count); this.side = new Int8Array(count);
     this.done = new Float32Array(count); this.aside = new Float32Array(count); this.speed = new Float32Array(count); this.rest = new Float32Array(count);
     for (let i = 0; i < this.count; i++) this.enter(i, east, north, 5);
@@ -131,7 +133,7 @@ export class PassersBy {
       }
       // They step aside for the one who walks here.
       if (away < 1.1) { const push = (1.1 - away) * share, ux = away > 0.01 ? (places[at] - east) / away : 1, uy = away > 0.01 ? (places[at + 1] - north) / away : 0; places[at] += ux * push; places[at + 1] += uy * push; }
-      gait[i * 2] = (gait[i * 2] + moved / STRIDE_M * 2 * Math.PI) % (2 * Math.PI);
+      gait[i * 2] = (gait[i * 2] + moved / this.stride[i] * 2 * Math.PI) % (2 * Math.PI);
       gait[i * 2 + 1] += ((seconds > 0 ? Math.min(1, moved / seconds / 1.25) : 0) - gait[i * 2 + 1]) * share;
     }
   }

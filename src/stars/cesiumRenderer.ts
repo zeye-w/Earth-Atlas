@@ -12,7 +12,7 @@ export interface CesiumCommand { execute(context: unknown, passState: unknown): 
 
 export const Buffer = CesiumBuffer as {
   createVertexBuffer(options: { context: unknown; typedArray: Float32Array | Uint8Array; usage: unknown }): Destroyable;
-  createIndexBuffer(options: { context: unknown; typedArray: Uint32Array; usage: unknown; indexDatatype: unknown }): Destroyable;
+  createIndexBuffer(options: { context: unknown; typedArray: Uint32Array | Uint16Array; usage: unknown; indexDatatype: unknown }): Destroyable;
 };
 export const BufferUsage = CesiumBufferUsage as { STATIC_DRAW: unknown; STREAM_DRAW: unknown };
 export const DrawCommand = CesiumDrawCommand as new (options: Record<string, unknown>) => CesiumCommand & Record<string, any>;

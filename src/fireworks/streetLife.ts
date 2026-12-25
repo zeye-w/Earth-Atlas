@@ -4,6 +4,7 @@ import { HAZE_GLSL, HEIGHTS_GLSL } from "./cityFacade.ts";
 import type { CityStreets } from "./cityStreets.ts";
 import type { StreetNet } from "./cityTraffic.ts";
 import type { Blocked } from "./cityWalk.ts";
+import { Avatars, type AvatarSet } from "./avatars.ts";
 import { PassersBy } from "./passersBy.ts";
 import * as models from "./streetModels.ts";
 import { M } from "./streetModels.ts";
@@ -14,6 +15,8 @@ export const NEAR_TREES_M = 230, LEAFY_TREES_M = 72, NEAR_CARS_M = 110;
 /** How far each thing on the pavement is drawn. */
 const REACH: Record<Thing, number> = { kerb: 85, parked: 80, bench: 70, bin: 70, bollard: 60, bicycles: 60, planter: 60, awning: 130, cafe: 60 };
 const MOST: Record<Thing, number> = { kerb: 700, parked: 130, bench: 60, bin: 60, bollard: 180, bicycles: 50, planter: 90, awning: 220, cafe: 80 };
+/** Closer than this people have all their corners. */
+const PEOPLE_CLOSE_M = 20;
 const PEOPLE_REACH_M = 135, FLOATS = 12;
 
 const VS = `
@@ -38,45 +41,15 @@ out vec3 v_place;
 out vec3 v_normal;
 out vec3 v_positionEC;
 out vec2 v_mark;
-out vec3 v_own;
 flat out float v_part;
 flat out float v_paint;
 flat out float v_moving;
 flat out vec2 v_lit;
 ${HEIGHTS_GLSL}
-// Forwards (+y) by an angle about a joint at height z.
-vec3 swing(vec3 p, float z, float a) { float c = cos(a), s = sin(a), h = p.z - z; return vec3(p.x, p.y * c - h * s, z + p.y * s + h * c); }
-vec3 swung(vec3 n, float a) { float c = cos(a), s = sin(a); return vec3(n.x, n.y * c - n.z * s, n.y * s + n.z * c); }
 void main() {
   int part = int(a_normalPart.w + 0.5);
   vec3 p = a_corner, n = a_normalPart.xyz;
-  v_own = a_corner;
   bool gone = false;
-  if (part <= ${M.RUBBER} || part == ${M.BAG} || part == ${M.BROLLY}) {
-    // People: extra.y how far through a pair of steps, extra.z how much they stride. Anything on wheels has extra.w below 0.
-    if (a_extra.w >= 0.0) {
-      float amount = a_extra.z, limb = a_mark.x, side = mod(limb, 2.0) > 0.5 ? 1.0 : -1.0, phase = a_extra.y + (side > 0.0 ? 3.14159 : 0.0);
-      bool rain = u_wet > 0.35;
-      if (part <= ${M.RUBBER} && limb > 0.5 && limb < 2.5) {
-        float thigh = 0.46 * sin(phase) * amount, knee = -(0.06 + 0.92 * max(0.0, cos(phase)) * amount);
-        if (a_mark.y > 0.5) { p = swing(p, 0.50, knee); n = swung(n, knee); }
-        p = swing(p, 0.92, thigh); n = swung(n, thigh);
-      } else if (part <= ${M.RUBBER} && limb > 2.5) {
-        float upper = -0.40 * sin(phase) * amount, lower = 0.16 + 0.22 * amount;
-        if (rain && limb > 3.5) { upper = 0.35; lower = 1.75; }
-        if (a_mark.y > 0.5) { p = swing(p, 1.13, lower); n = swung(n, lower); }
-        p = swing(p, 1.41, upper); n = swung(n, upper);
-        if (rain && limb > 3.5) p.x -= 0.10 * step(0.5, a_mark.y);
-      }
-      // Long hair for some.
-      if (part == ${M.HAIR} && p.z < 1.56 && fract(a_body.w * 47.0) > 0.52) { p.z -= 0.13; p.xy *= vec2(1.25, 1.15); }
-      // With the legs apart the hips are lower: the foot in front stays on the ground.
-      p.z -= 0.90 * (1.0 - cos(0.46 * sin(a_extra.y) * amount));
-      p.x += 0.012 * sin(a_extra.y) * amount;
-      if (part == ${M.JACKET} && limb < 0.5 && p.z < 0.9) p.xy *= 1.0 + 0.16 * u_season.z;
-      gone = (part == ${M.BAG} && fract(a_body.w * 17.3) > 0.42) || (part == ${M.BROLLY} && !rain);
-    }
-  }
   if (part == ${M.LEAF} || part == ${M.NEEDLE} || part == ${M.PLANT}) {
     float gust = 0.5 + 0.5 * sin(u_time * 0.43 + a_place.x * 0.05);
     p.xy += (part == ${M.PLANT} ? 0.010 : 0.0045) * (0.5 + gust) * vec2(sin(u_time * 1.9 + a_mark.x * 3.0 + a_place.x), cos(u_time * 1.6 + a_mark.x * 2.0 + a_place.y));
@@ -100,7 +73,6 @@ void main() {
 }`;
 
 const list = (colors: readonly string[]) => colors.map((hex) => `vec3(${[1, 3, 5].map((i) => ((parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2).toFixed(4)).join(", ")})`).join(", ");
-const JACKETS = ["#23262e", "#3a4658", "#6b6257", "#8a2f2c", "#c7bda9", "#2f4a3c", "#55524e", "#a58457", "#7c8794", "#1c1d20", "#c9ccd0", "#46324a"], TROUSERS = ["#22252c", "#2f3d57", "#5a5245", "#17181b", "#43566f", "#7a7060"], SKINS = ["#f0c9ab", "#e0ac86", "#c58a62", "#8d5b3c", "#5c3a28"], HAIRS = ["#17130f", "#2c1f16", "#5a3c22", "#a57c46", "#8f8d89"];
 // The paints of cityStreets.ts, so that a car keeps its colour on coming near.
 const PAINTS = ["#e6e8e8", "#b8bdc2", "#292b30", "#6b7078", "#e0e3e0", "#2b4775", "#9e211f", "#dba829"], CLOTHS = ["#8f1f24", "#1f4a38", "#233a5e", "#7a5a34", "#2b2b2e", "#a8552d"];
 
@@ -109,7 +81,6 @@ in vec3 v_place;
 in vec3 v_normal;
 in vec3 v_positionEC;
 in vec2 v_mark;
-in vec3 v_own;
 flat in float v_part;
 flat in float v_paint;
 flat in float v_moving;
@@ -126,10 +97,6 @@ uniform vec4 u_air;
 uniform vec4 u_season;
 uniform vec4 u_strung;
 ${HAZE_GLSL}
-const vec3 JACKETS[${JACKETS.length}] = vec3[${JACKETS.length}](${list(JACKETS)});
-const vec3 TROUSERS[${TROUSERS.length}] = vec3[${TROUSERS.length}](${list(TROUSERS)});
-const vec3 SKINS[${SKINS.length}] = vec3[${SKINS.length}](${list(SKINS)});
-const vec3 HAIRS[${HAIRS.length}] = vec3[${HAIRS.length}](${list(HAIRS)});
 const vec3 PAINTS[${PAINTS.length}] = vec3[${PAINTS.length}](${list(PAINTS)});
 const vec3 CLOTHS[${CLOTHS.length}] = vec3[${CLOTHS.length}](${list(CLOTHS)});
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -157,36 +124,7 @@ void main() {
   cityAt = v_place.z; cityThin = u_thin;
   cityToward = dot(normalize(ray.xy + 1e-5), normalize(u_sunLocal.xy + 1e-5));
   float lamps = max(u_night, min(1.0, 1.7 * u_night * u_air.x)), gloss = 0.0, rough = 1.0, through = 0.0, seed = v_paint;
-  if (part == ${M.JACKET}) {
-    base = JACKETS[int(fract(seed * 7.7) * ${JACKETS.length}.0)] * (0.82 + 0.36 * noise(v_place.xz * 19.0 + v_place.y * 11.0));
-    if (u_season.z > 0.5) base *= 0.8; else if (u_season.x + u_season.y < 0.5) base = mix(base, vec3(dot(base, vec3(0.33))) + 0.22, 0.30 * step(0.4, fract(seed * 5.1)));
-    if (abs(v_mark.x) < 0.5 && far < 40.0) {
-      // Open jacket over a shirt, or a closed one with its zip; a collar, pockets, a hem.
-      float x = v_own.x, z = v_own.z, front = step(0.0, v_own.y), style = fract(seed * 61.0);
-      if (style < 0.45) { if (front > 0.5 && abs(x) < 0.018 + 0.075 * smoothstep(0.95, 1.45, z)) base = mix(vec3(0.62, 0.62, 0.60), vec3(0.05, 0.07, 0.12), step(0.5, fract(seed * 83.0))); }
-      else if (front > 0.5 && abs(x) < 0.005) base *= 0.35;
-      if (front > 0.5 && abs(abs(x) - 0.10) < 0.045 && abs(z - 0.97) < 0.006) base *= 0.45;
-      base *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.012, abs(z - 0.86))) - 0.35 * smoothstep(1.435, 1.45, z);
-      base *= 0.86 + 0.20 * noise(vec2(x * 9.0, z * 5.0) + seed * 40.0);
-    } else if (far < 40.0 && v_mark.y > 0.5) base *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.012, abs(v_own.z - 0.895)));
-  } else if (part == ${M.TROUSERS}) base = TROUSERS[int(fract(seed * 13.3) * ${TROUSERS.length}.0)] * (0.85 + 0.3 * noise(v_place.xz * 23.0));
-  else if (part == ${M.SKIN}) {
-    base = SKINS[int(fract(seed * 23.9) * ${SKINS.length}.0)];
-    if (v_own.z > 1.53 && v_own.y > 0.03 && far < 30.0) {
-      // A face: sockets, eyes, brows, lips, a little colour in the cheeks.
-      vec2 q = vec2(abs(v_own.x), v_own.z); vec2 eye = (q - vec2(0.031, 1.652)) / vec2(0.0140, 0.0058);
-      base *= 1.0 - 0.28 * exp(-dot(q - vec2(0.030, 1.655), q - vec2(0.030, 1.655)) / 0.00035);
-      base = mix(base, base * vec3(1.18, 0.82, 0.78), 0.6 * exp(-dot(q - vec2(0.040, 1.618), q - vec2(0.040, 1.618)) / 0.0003));
-      if (dot(eye, eye) < 1.0) base = length((q - vec2(0.031, 1.652)) / 0.0062) < 1.0 ? vec3(0.018, 0.012, 0.010) : vec3(0.40, 0.38, 0.36);
-      if (abs(q.y - 1.6695 + 5.0 * (q.x - 0.03) * (q.x - 0.03)) < 0.0030 && q.x > 0.014 && q.x < 0.050) base *= 0.22;
-      if (abs(q.y - 1.5845) < 0.0058 * sqrt(max(0.0, 1.0 - pow(q.x / 0.024, 2.0)))) base = mix(base, base * vec3(0.85, 0.38, 0.36), 0.85);
-      base *= 1.0 - 0.30 * exp(-pow((q.y - 1.603) / 0.004, 2.0)) * step(q.x, 0.013);
-      // A beard for some of those with short hair.
-      if (fract(seed * 47.0) <= 0.52 && fract(seed * 71.0) > 0.62) base = mix(base, HAIRS[int(fract(seed * 31.1) * ${HAIRS.length}.0)], 0.75 * smoothstep(1.612, 1.590, q.y - 0.35 * q.x) * step(0.0065, abs(q.y - 1.5845) + step(0.024, q.x)));
-    }
-  }
-  else if (part == ${M.HAIR}) base = HAIRS[int(fract(seed * 31.1) * ${HAIRS.length}.0)] * (0.75 + 0.5 * noise(v_place.xy * 60.0));
-  else if (part == ${M.RUBBER}) base = vec3(0.012);
+  if (part == ${M.RUBBER}) base = vec3(0.012);
   else if (part == ${M.PAINT}) {
     base = PAINTS[clamp(int(v_paint + 0.5), 0, 7)] * 0.9; gloss = 1.0; rough = 0.0;
     // Joints of doors, bonnet and boot; handles.
@@ -253,11 +191,10 @@ void main() {
     if (v_mark.y > 2.5) base *= 0.45;
     through = 0.2;
   } else if (part == ${M.STONE}) { base = vec3(0.33, 0.325, 0.31) * (0.72 + 0.4 * noise(v_place.xy * 24.0) + 0.16 * noise(v_place.xy * 2.0)); if (v_mark.x > 0.5) base *= 1.0 - 0.5 * step(v_mark.y, 0.004 + 0.0004 * far); }
-  else if (part == ${M.BAG}) base = mix(vec3(0.055, 0.028, 0.014), vec3(0.02), step(0.5, fract(seed * 9.0)));
   else if (part == ${M.BROLLY}) { base = mix(vec3(0.015), CLOTHS[int(fract(seed * 5.7) * ${CLOTHS.length}.0)], step(0.55, fract(seed * 3.3))); gloss = 0.15; }
   else if (part == ${M.BLIND}) base = mix(vec3(0.10, 0.045, 0.02), vec3(0.03, 0.035, 0.04), step(0.5, fract(seed * 3.0)));
   // Snow lies on what faces up and does not move.
-  if (!foliage && part > ${M.HAIR} && part != ${M.BROLLY} && v_moving < 0.001) base = mix(base, vec3(0.70, 0.74, 0.80), u_season.w * smoothstep(0.55, 0.85, n.z) * 0.92 * step(0.10, v_place.z));
+  if (!foliage && part != ${M.BROLLY} && v_moving < 0.001) base = mix(base, vec3(0.70, 0.74, 0.80), u_season.w * smoothstep(0.55, 0.85, n.z) * 0.92 * step(0.10, v_place.z));
   float wet = u_wet * step(0.3, n.z); base *= 1.0 - 0.35 * wet * rough;
 
   float facing = dot(n, u_sunLocal), sun = foliage ? 0.30 + 0.70 * max(0.0, 0.25 + 0.75 * facing) : max(0.0, facing);
@@ -356,6 +293,8 @@ export class StreetLife {
   private readonly people: PassersBy | null;
   private readonly crowds: Record<string, Crowd> = {};
   private readonly shade: Crowd;
+  private avatars: Avatars | null = null;
+  private cast: AvatarSet | null = null;
   private readonly buckets = new Map<string, Map<number, number[]>>();
   private readonly eye = new Cartesian3();
   private readonly toCity: Matrix4;
@@ -365,6 +304,7 @@ export class StreetLife {
   private still: number[] = [];
   private last = 0;
   private built = false;
+  private shared: Record<string, () => unknown> = {};
   private destroyed = false;
 
   constructor(options: StreetLifeOptions) {
@@ -373,7 +313,7 @@ export class StreetLife {
     this.toCity = Matrix4.inverseTransformation(options.frame, new Matrix4());
     this.people = options.net ? new PassersBy(options.net, options.people, options.blocked, options.east, options.north) : null;
     const crowd = (name: string, shape: models.Shape, most: number, reach: number, from = 0) => { this.crowds[name] = { shape, most: options.small ? Math.ceil(most * 0.6) : most, reach, from, rows: new Float32Array(most * FLOATS), count: 0, fresh: true }; };
-    crowd("people", models.person(), options.people, PEOPLE_REACH_M);
+    crowd("brolly", models.umbrella(), options.people, PEOPLE_REACH_M);
     crowd("saloon", models.saloon(), 260, NEAR_CARS_M); crowd("van", models.van(), 60, NEAR_CARS_M); crowd("bus", models.bus(), 24, NEAR_CARS_M);
     if (options.ground) { crowd("tree0", models.spruce(3), 130, LEAFY_TREES_M); crowd("far0", models.spruce(3, 9), 330, NEAR_TREES_M, LEAFY_TREES_M); } else for (let i = 0; i < 3; i++) { crowd("tree" + i, models.leafyTree(11 + i * 7, options.small ? 300 : 560), 60, LEAFY_TREES_M); crowd("far" + i, models.leafyTree(11 + i * 7, 84, true), options.small ? 90 : 190, NEAR_TREES_M, LEAFY_TREES_M); }
     for (const thing of THINGS) if (thing !== "parked") crowd(thing, models[thing](), MOST[thing], REACH[thing]);
@@ -381,6 +321,10 @@ export class StreetLife {
     const draw = (state: FrameState) => { const { command } = this.shade; if (!this.destroyed && command && this.shade.count && state.passes.render) state.commandList.push(command); };
     this.shades = { update: draw, isDestroyed: () => this.destroyed, destroy: () => undefined };
   }
+
+  /** The people have arrived: from now on they are about. */
+  setCast(cast: AvatarSet): void { this.cast = cast; if (this.people) for (let i = 0; i < this.people.count; i++) this.people.stride[i] = cast.people[this.who(i)].stride * Avatars.sizeOf(this.people.who[i]); }
+  private who(i: number): number { return Math.floor(this.people!.who[i] * 97 % 1 * this.cast!.people.length); }
 
   /** Whether something slim or low is in the way: a trunk, a lamp post, a parked car. */
   readonly solid: Blocked = (east, north) => this.bodies.some(([x, y, r]) => Math.abs(x - east) < r + 0.35 && Math.hypot(x - east, y - north) < r + 0.35);
@@ -441,7 +385,8 @@ export class StreetLife {
   private move(seconds: number): void {
     const { people, shade, crowds, options } = this, { east, north } = this.walker, { ground, streets } = options, floor = (x: number, y: number) => ground?.(x, y) ?? 0;
     shade.count = 0;
-    crowds.saloon.count = crowds.van.count = crowds.bus.count = crowds.people.count = 0;
+    crowds.saloon.count = crowds.van.count = crowds.bus.count = crowds.brolly.count = 0;
+    this.avatars?.clear();
     const car = (x: number, y: number, sin: number, cos: number, wide: number, long: number, high: number, paint: number, moving: number) => {
       const kind = high > 2.6 ? "bus" : high > 1.9 ? "van" : "saloon", [w, l, h] = kind === "bus" ? [2.5, 11, 3.1] : kind === "van" ? [2.0, 5.4, 2.3] : [1.85, 4.5, 1.45];
       let z = 0, slope = 0;
@@ -457,14 +402,17 @@ export class StreetLife {
       const { places, bodies } = traffic;
       for (let i = 0; i < traffic.count; i++) { const x = places[i * 4], y = places[i * 4 + 1]; if (Math.abs(x - east) < NEAR_CARS_M && Math.abs(y - north) < NEAR_CARS_M && Math.hypot(x - east, y - north) < NEAR_CARS_M) car(x, y, places[i * 4 + 2], places[i * 4 + 3], bodies[i * 4], bodies[i * 4 + 1], bodies[i * 4 + 2], bodies[i * 4 + 3], 1); }
     }
-    if (people) {
+    const { avatars } = this;
+    if (people && avatars) {
       people.advance(seconds, east, north);
+      const rain = this.wet > 0.35;
       for (let i = 0; i < people.count; i++) {
-        const [x, y, sin, cos] = people.places.subarray(i * 4, i * 4 + 4), who = people.who[i], tall = who * 53 % 1 < 0.07 ? 0.72 : 0.92 + 0.14 * (who * 97 % 1), broad = 0.92 + 0.20 * (who * 41 % 1);
-        if (Math.hypot(x - east, y - north) > PEOPLE_REACH_M) continue;
-        const z = floor(x, y);
-        this.add(crowds.people, x, y, sin, cos, tall * broad, tall * broad, tall, who, z, people.gait[i * 2], people.gait[i * 2 + 1], 0);
-        if (Math.hypot(x - east, y - north) < 60) this.add(shade, x, y, sin, cos, 0.17, 0.13, tall * 1.7, 0.5, z);
+        const [x, y, sin, cos] = people.places.subarray(i * 4, i * 4 + 4), who = people.who[i], far = Math.hypot(x - east, y - north);
+        if (far > PEOPLE_REACH_M) continue;
+        const z = floor(x, y), model = this.who(i);
+        avatars.add(model, far < PEOPLE_CLOSE_M, x, y, sin, cos, z, people.gait[i * 2] / (2 * Math.PI), people.gait[i * 2 + 1], who);
+        if (far < 60) this.add(shade, x, y, sin, cos, 0.17, 0.13, 1.65, 0.5, z);
+        if (rain) { const [a, b, c] = avatars.set.people[model].hand, size = Avatars.sizeOf(who); this.add(crowds.brolly, x + (cos * a + sin * b) * size, y + (cos * b - sin * a) * size, sin, cos, 1, 1, 1, who, z + c * size); }
       }
     }
     for (const [name, a, b, high] of [["bin", 0.22, 0.22, 1], ["bench", 0.8, 0.25, 0.75], ["cafe", 0.9, 0.28, 0.75], ["planter", 0.42, 0.2, 0.85], ["bicycles", 0.42, 0.75, 0.8]] as const) {
@@ -480,6 +428,8 @@ export class StreetLife {
     if (Math.hypot(walker.east - gathered.east, walker.north - gathered.north) > 6) this.gather();
     this.move(seconds);
     if (!this.built) { this.built = true; this.build(frameState.context); }
+    if (this.cast && !this.avatars) this.avatars = new Avatars(frameState.context, this.cast, Math.ceil(this.options.people / this.cast.people.length * 2.5), this.options.frame, { ...this.shared, u_reach: () => PEOPLE_REACH_M });
+    this.avatars?.draw(frameState.commandList);
     Matrix4.multiplyByPoint(this.toCity, frameState.camera.positionWC, this.eye);
     for (const crowd of [...Object.values(this.crowds), this.shade]) {
       if (crowd.fresh && crowd.count) crowd.buffer!.copyFromArrayView(crowd.rows.subarray(0, crowd.count * FLOATS));
@@ -493,6 +443,9 @@ export class StreetLife {
     const things = ShaderProgram.fromCache({ context, vertexShaderSource: VS, fragmentShaderSource: FS, attributeLocations: LOCATIONS }), dim = ShaderProgram.fromCache({ context, vertexShaderSource: SHADE_VS, fragmentShaderSource: SHADE_FS, attributeLocations: LOCATIONS });
     this.resources.push(things, dim);
     const { defaultTexture } = context as { defaultTexture: unknown }, float = { componentDatatype: ComponentDatatype.FLOAT };
+    const shared = { u_night: () => this.night, u_wet: () => this.wet, u_time: () => performance.now() / 1000 % 1000, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_strung: () => this.strung, u_sunLocal: () => this.sunLocal,
+      u_heights: () => this.heights ?? defaultTexture, u_half: () => this.heights ? this.half : 0, u_top: () => this.top, u_thin: () => this.options.ground ? 0.36 : 1 };
+    this.shared = shared;
     for (const crowd of [...Object.values(this.crowds), this.shade]) {
       const { shape, most, reach, from, rows } = crowd, usage = BufferUsage.STATIC_DRAW;
       const corners = Buffer.createVertexBuffer({ context, typedArray: Float32Array.from(shape.vertices), usage }), indexBuffer = Buffer.createIndexBuffer({ context, typedArray: Uint32Array.from(shape.indices), usage, indexDatatype: IndexDatatype.UNSIGNED_INT });
@@ -507,8 +460,7 @@ export class StreetLife {
         vertexArray, shaderProgram: dims ? dim : things, owner: this, primitiveType: PrimitiveType.TRIANGLES, count: shape.indices.length, instanceCount: crowd.count,
         boundingVolume: new BoundingSphere(Matrix4.getTranslation(this.options.frame, new Cartesian3()), 4_500), modelMatrix: this.options.frame, pass: Pass.OPAQUE, castShadows: false,
         renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: !dims, cull: { enabled: false }, ...(dims ? { blending: BlendingState.ALPHA_BLEND } : {}) }),
-        uniformMap: { u_night: () => this.night, u_wet: () => this.wet, u_time: () => performance.now() / 1000 % 1000, u_eye: () => this.eye, u_reach: () => reach, u_from: () => from, u_air: () => this.air, u_season: () => this.season, u_strung: () => this.strung, u_sunLocal: () => this.sunLocal,
-          u_heights: () => this.heights ?? defaultTexture, u_half: () => this.heights ? this.half : 0, u_top: () => this.top, u_thin: () => this.options.ground ? 0.36 : 1 },
+        uniformMap: { ...shared, u_reach: () => reach, u_from: () => from },
       }) as Crowd["command"];
     }
   }
@@ -518,6 +470,7 @@ export class StreetLife {
   destroy(): void {
     const traffic = this.options.streets?.traffic;
     if (traffic) traffic.walker = null;
+    this.avatars?.destroy();
     for (const resource of this.resources) if (!resource.isDestroyed()) resource.destroy();
     this.resources = [];
     this.destroyed = true;
