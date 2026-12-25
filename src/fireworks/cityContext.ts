@@ -5,7 +5,8 @@ import {
 import { currentRenderQuality } from "../performance.ts";
 import { setCityFocus } from "../layerPause.ts";
 import { bestLook, CITY_START, CityCamera, orbitPose, type CityOrbit } from "./cityCamera.ts";
-import { blockedLookup, CityWalk, freePlace, openHeading, roomFor } from "./cityWalk.ts";
+import { blockedLookup, CityWalk, freePlace, openHeading, roomFor, type Blocked } from "./cityWalk.ts";
+import type { StreetSet } from "./streetPlaces.ts";
 import { WALK_REACH_M } from "./walkGrid.ts";
 import { roofLookup } from "./cityPlan.ts";
 import { skipBlending } from "./cityBlending.ts";
@@ -33,6 +34,8 @@ const FESTIVE_HEADINGS: Readonly<Record<string, number>> = { zermatt: 4.1, paris
 const CITY_NEAR_M = 8, CITY_FAR_TO_NEAR = 12_500;
 /** On foot walls are close, and one sees a wider picture (radians). */
 const WALK_NEAR_M = 0.4, WALK_FAR_TO_NEAR = 150_000, WALK_FOV = 1.36, WALK_BELOW_M = 60;
+/** People and leaves are there before one has quite landed. */
+const STREET_LIFE_BELOW_M = 90;
 
 interface Site { longitude: number; latitude: number }
 /** `id` names the ground plan in public/data/cities/. */
@@ -164,6 +167,7 @@ export class CityContext {
   private walk: CityWalk | null = null;
   private walkAsked = 0;
   private walkAgain = false;
+  private walkable: { set: StreetSet; solid: Blocked } | null = null;
   private lens: { near: number; fov: number; ratio: number } | null = null;
   /** A show moves the camera itself. */
   guided = false;
@@ -241,7 +245,7 @@ export class CityContext {
       const holding = this.arrived && !flying && near && !this.guided;
       if (this.walk && !holding) this.dropWalk();
       this.useLens((this.walk?.height ?? 1_000) < WALK_BELOW_M);
-      scenery.onFoot = this.walk !== null;
+      scenery.setWalker(this.walk && this.walk.height < STREET_LIFE_BELOW_M ? this.walk.walker : null, this.walkable?.set, this.walkable?.solid);
       camera.setActive(holding && !this.walk);
       if (holding) scene.screenSpaceCameraController.enableInputs = false;
       this.useScenery(near);
@@ -324,10 +328,11 @@ export class CityContext {
     if (this.walk?.leaving) { this.walkAgain = true; return; }
     if (!scenery || !camera || this.walk || this.walkAsked === generation || !this.arrived || status !== "ready") return;
     this.walkAsked = generation;
-    const grid = await scenery.walkGrid();
+    const { grid, set } = await scenery.walkGrid();
     this.walkAsked = -1;
     if (generation !== this.generation || this.guided || this.walk || this.viewer.isDestroyed()) return;
     const solid = blockedLookup(grid.bits, grid.half, grid.cell);
+    this.walkable = { set, solid };
     // Looked up each time: the feast may change under way.
     let bodies = scenery.festiveBodies, counted = performance.now();
     const blocked = (east: number, north: number) => {
@@ -340,7 +345,7 @@ export class CityContext {
     const start = { east: at[0], north: at[1], heading: openHeading(at[0], at[1], view.heading, blocked), pitch: 0.06 };
     camera.setActive(false);
     this.walk = new CityWalk(this.viewer, frame, {
-      blocked, ground: (east, north) => camera.floorAt(east, north), reach: WALK_REACH_M, from: { ...camera.standing, heading: view.heading }, start,
+      blocked, posts: scenery.posts, ground: (east, north) => camera.floorAt(east, north), reach: WALK_REACH_M, from: { ...camera.standing, heading: view.heading }, start,
       onQuit: () => this.stopWalk(frame), still: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     });
     setWalking(true);

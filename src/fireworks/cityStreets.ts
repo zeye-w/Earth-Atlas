@@ -2,6 +2,7 @@ import { BoundingSphere, Cartesian3, Cartesian4, ComponentDatatype, IndexDatatyp
 import { Buffer, BufferUsage, DrawCommand, Pass, RenderState, ShaderProgram, VertexArray, type CesiumCommand, type Destroyable } from "../stars/cesiumRenderer.ts";
 import { BURST_GLSL, HAZE_GLSL } from "./cityFacade.ts";
 import { LEVEL, SHADE_GLSL, type Footing } from "./cityTerrain.ts";
+import { NEAR_CARS_M, NEAR_TREES_M } from "./streetLife.ts";
 import { BODY, Traffic, type StreetNet } from "./cityTraffic.ts";
 
 /** What stands and moves in the streets, from the worker: lamps as x, y, heading; boats as x, y, heading, length. */
@@ -96,6 +97,7 @@ in vec4 a_place;
 in vec4 a_body;
 // Metres the ground lies above the city's middle, and how much it rises per metre ahead.
 in vec2 a_ground;
+uniform vec3 u_eye;
 out float v_sun;
 uniform float u_reach;
 uniform vec4 u_strung;
@@ -107,6 +109,7 @@ out vec3 v_positionEC;
 out vec2 v_spread;
 flat out float v_part;
 flat out float v_paint;
+flat out float v_kept;
 ${SHADE_GLSL}
 void main() {
   vec2 ahead = a_place.zw, right = vec2(ahead.y, -ahead.x);
@@ -137,6 +140,10 @@ void main() {
   gl_Position = czm_projection * vec4(v_positionEC, 1.0);
   // No tree right in front of the camera on a wooded slope.
   if (u_shadeHalf > 0.0 && a_normalPart.w > ${LEAVES - 0.5} && far < u_gap) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  // Close to somebody on foot streetLife.ts draws trees and cars, with every leaf and wheel; one gives way to the other bit by bit.
+  float apart = distance(a_place.xy, u_eye.xy), edge = a_normalPart.w > ${LEAVES - 0.5} ? ${NEAR_TREES_M}.0 : ${NEAR_CARS_M}.0;
+  v_kept = u_gap < 10.0 && a_normalPart.w != ${LAMP}.0 && a_normalPart.w != ${METAL}.0 ? smoothstep(edge * 0.86, edge, apart) : 1.0;
+  if (v_kept <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   // Cars do not drive through somebody on foot.
   if (u_gap < 10.0 && far < 3.6 && (a_normalPart.w < ${METAL - 0.5} || a_normalPart.w == ${SHADE}.0)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   // The market around the great tree has no other trees in it.
@@ -151,6 +158,7 @@ in vec3 v_positionEC;
 in vec2 v_spread;
 flat in float v_part;
 flat in float v_paint;
+flat in float v_kept;
 in float v_sun;
 uniform float u_thin;
 uniform vec3 u_sun;
@@ -162,6 +170,7 @@ uniform vec4 u_air;
 uniform vec4 u_season;
 uniform vec3 u_sunLocal;
 uniform vec4 u_strung;
+uniform float u_gap;
 float leafHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
 float leafNoise(vec3 p) {
   vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -177,6 +186,7 @@ const vec3 PAINTS[8] = vec3[8](vec3(0.90, 0.91, 0.91), vec3(0.72, 0.74, 0.76), v
 void main() {
   int part = int(v_part + 0.5);
   if (dot(v_spread, v_spread) > 1.0) discard;
+  if (v_kept < 1.0 && leafHash(vec3(gl_FragCoord.xy, 11.0)) > v_kept) discard;
   float far = length(v_positionEC);
   vec3 n = normalize(v_normal), ray = v_place - u_eye;
   cityAt = v_place.z; cityThin = u_thin;
@@ -196,13 +206,7 @@ void main() {
     }
     if (part == ${NEEDLES}) {
       float detail = 1.0 - smoothstep(350.0, 900.0, far), clump = detail > 0.0 ? mix(0.5, leafNoise(v_place * vec3(1.9, 1.9, 1.1)), detail) : 0.5;
-      float facing = abs(dot(n, normalize(v_place - u_eye))), close = 1.0 - smoothstep(28.0, 95.0, far);
-      if (facing < 0.55 * clump * detail) discard;
-      if (close > 0.0) {
-        float blade = 0.5 * leafNoise(v_place * vec3(5.0, 5.0, 8.0)) + 0.5 * leafNoise(v_place * vec3(14.0, 14.0, 9.0));
-        if (blade < 0.5 - (0.08 + 0.40 * (1.0 - facing)) * close) discard;
-        clump = mix(clump, clamp(2.4 * blade - 0.7, 0.0, 1.0), 0.8 * close);
-      }
+      if (abs(dot(n, normalize(v_place - u_eye))) < 0.55 * clump * detail) discard;
       float kind = fract(v_paint * 71.7), larch = step(0.58, kind);
       // Larches drop their needles: only their branches are left.
       if (larch > 0.5 && u_season.z > 0.5 && leafHash(vec3(gl_FragCoord.xy, 5.0)) < 0.45) discard;
@@ -216,14 +220,6 @@ void main() {
       // Gaps where the crown is seen edge-on.
       float facing = abs(dot(n, normalize(v_place - u_eye)));
       if (facing < 0.42 * (0.55 * clump + 0.75 * fine) * detail + 0.02) discard;
-      // From the pavement: single leaves, gaps between them, and the far side of the crown through these.
-      float close = 1.0 - smoothstep(28.0, 95.0, far), blade = 0.5;
-      if (close > 0.0) {
-        vec3 twist = v_place + 0.10 * vec3(leafNoise(v_place * 5.0), leafNoise(v_place * 5.0 + 7.0), leafNoise(v_place * 5.0 + 13.0));
-        blade = mix(0.5, 0.55 * leafNoise(twist * 6.5) + 0.45 * leafNoise(twist * 15.0), close);
-        if (blade < 0.5 - (0.10 + 0.42 * (1.0 - facing) * (1.0 - facing)) * close * (1.25 - 0.5 * clump)) discard;
-        fine = mix(fine, clamp(2.4 * blade - 0.7, 0.0, 1.0), 0.75 * close);
-      }
       // Which kind of tree it is: some evergreen, some that blossom.
       float kind = fract(v_paint * 71.7);
       bool bare = u_season.z > 0.5 && kind > 0.22;
@@ -242,10 +238,10 @@ void main() {
       dense = 0.45 + 0.55 * clump + 0.45 * (fine - 0.5);
       n = normalize(n + 0.9 * (vec3(clump, fine, (detail > 0.0 ? leafNoise(v_place * 1.3 + 9.0) : clump)) - 0.5));
     }
-    // The inside of a crown, seen through its gaps, lies in its own shade.
-    if (part != ${BARK} && dot(normalize(v_normal), ray) > 0.0) dense *= 0.55;
     float top = max(0.0, dot(n, u_sunLocal));
     vec3 shade = mix(vec3(0.52, 0.60, 0.70) * (0.75 + 0.45 * n.z) + mix(vec3(1.45, 1.30, 0.95), vec3(2.6, 1.25, 0.50), u_air.x) * top * v_sun * (1.0 - 0.9 * overcast), vec3(0.13, 0.12, 0.13), u_night);
+    // Seen from below, light comes through the crown.
+    if (u_gap < 10.0) shade += vec3(0.42, 0.46, 0.30) * (1.0 - u_night) * (1.0 - n.z) * (1.0 - 0.6 * overcast);
     vec3 crown = leaf * shade * dense + (u_strung.w < 0.0 ? vec3(0.36, 0.075, 0.03) : vec3(0.34, 0.235, 0.10)) * shimmer * (0.5 + 0.7 * dense);
     if (u_burstColor.r + u_burstColor.g + u_burstColor.b > 0.002) crown += leaf * cityBurst(v_place, n, u_burst, u_burstColor);
     out_FragColor = vec4(behindAir(crown, cityHazeAmount(far)), 1.0);

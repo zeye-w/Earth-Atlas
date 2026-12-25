@@ -7,7 +7,13 @@ import { Sampler as CesiumSampler, Texture as CesiumTexture } from "cesium";
 import { CityBuildings } from "./cityBuildings.ts";
 import { CityFestive } from "./cityFestive.ts";
 import { treeSize } from "./cityFestival.ts";
+import type { StreetNet } from "./cityTraffic.ts";
+import type { Blocked } from "./cityWalk.ts";
+import { StreetLife } from "./streetLife.ts";
+import type { StreetSet } from "./streetPlaces.ts";
 import type { WalkGrid } from "./walkGrid.ts";
+
+export interface Walkable { grid: WalkGrid; set: StreetSet }
 import type { Festival, FestivePlaces } from "./cityFestival.ts";
 import { CityTerrain, LEVEL } from "./cityTerrain.ts";
 import { gentleGround, groundAt, type Terrain } from "./terrain.ts";
@@ -80,8 +86,11 @@ export class CityScenery {
   private festive: CityFestive | null = null;
   private lamps: Float32Array | null = null;
   private festivePlaces: FestivePlaces | null = null;
-  private walkable: Promise<WalkGrid> | null = null;
-  private readonly walkWaits: Array<(grid: WalkGrid) => void> = [];
+  private walkable: Promise<Walkable> | null = null;
+  private readonly walkWaits: Array<(found: Walkable) => void> = [];
+  private life: StreetLife | null = null;
+  private treePlaces = new Float32Array(0);
+  private net: StreetNet | null = null;
   private festiveAsked = false;
   /** Middle, reach and strength of the great tree's light on the ground. */
   private readonly glow = new Cartesian4();
@@ -323,6 +332,7 @@ export class CityScenery {
         this.streets = this.viewer.scene.primitives.add(new CityStreets(reply.things, this.options.cars, this.frame, this.standing)) as CityStreets;
         this.streets.show = this.visible;
         this.lamps = reply.things.lamps ?? null;
+        this.net = reply.things.net ?? null;
         this.behind();
       } else if (reply.type === "terrain") {
         const { terrain } = reply;
@@ -336,7 +346,7 @@ export class CityScenery {
       } else if (reply.type === "festival") {
         this.festivePlaces = reply.places;
       } else if (reply.type === "walk") {
-        this.walkWaits.splice(0).forEach((resolve) => resolve(reply.grid));
+        this.walkWaits.splice(0).forEach((resolve) => resolve({ grid: reply.grid, set: reply.set }));
       } else if (reply.type === "shade") {
         this.mountains?.setShades(reply.shades);
       } else if (reply.type === "light") {
@@ -360,7 +370,8 @@ export class CityScenery {
         this.ground.uniforms.heights = this.heights;
         if (reply.outpost) this.ground.uniforms.outpost = new Cartesian3(...reply.outpost);
         if (reply.trees.length) {
-          this.trees = this.viewer.scene.primitives.add(new CityStreets({ trees: Float32Array.from(reply.trees.flatMap(({ x, y, height, tone }) => [x, y, height, tone])) }, 0, this.frame, this.standing)) as CityStreets;
+          this.treePlaces = Float32Array.from(reply.trees.flatMap(({ x, y, height, tone }) => [x, y, height, tone]));
+          this.trees = this.viewer.scene.primitives.add(new CityStreets({ trees: this.treePlaces }, 0, this.frame, this.standing)) as CityStreets;
           this.trees.show = this.visible;
         }
         this.behind();
@@ -377,18 +388,38 @@ export class CityScenery {
   private behind(): void {
     if (this.mountains) this.viewer.scene.primitives.raiseToTop(this.mountains);
     for (const primitive of this.primitives.slice(0, 2)) this.viewer.scene.primitives.raiseToTop(primitive);
+    // Shades lie on the ground.
+    if (this.life) this.viewer.scene.primitives.raiseToTop(this.life.shades);
   }
 
   /** Ground heights for what stands in the streets, or null where it is level. */
   private get standing(): ((x: number, y: number) => number) | null { const { terrain } = this; return terrain && ((x, y) => groundAt(terrain, x, y)); }
 
   /** Where one can go on foot; worked out when first asked for. */
-  walkGrid(): Promise<WalkGrid> {
+  walkGrid(): Promise<Walkable> {
     return this.walkable ??= new Promise((resolve) => { this.walkWaits.push(resolve); this.send({ type: "walk" }); });
   }
 
-  /** On foot the trees close by are there too. */
-  set onFoot(on: boolean) { if (this.trees) this.trees.onFoot = on; }
+  /** Somebody is in the streets there, or nobody: people, cars, trees and pavements close by come with them. */
+  setWalker(walker: { east: number; north: number } | null, set?: StreetSet, blocked?: Blocked): void {
+    if (walker && !this.life && set && blocked) {
+      const { primitives } = this.viewer.scene, small = window.innerWidth < 760;
+      this.life = primitives.add(new StreetLife({ set, trees: this.treePlaces, net: this.net, streets: this.streets, frame: this.frame, blocked, ground: this.standing, east: walker.east, north: walker.north, people: this.options.terrain ? 34 : small ? 60 : 110, small })) as StreetLife;
+      primitives.add(this.life.shades);
+      this.behind();
+    } else if (!walker && this.life) {
+      const { primitives } = this.viewer.scene;
+      primitives.remove(this.life.shades); primitives.remove(this.life);
+      this.life = null;
+    }
+    for (const things of [this.trees, this.streets]) if (things) things.onFoot = this.life !== null;
+    if (!this.life || !walker) return;
+    this.life.walker = { east: walker.east, north: walker.north };
+    const { night, wet } = this.ground.uniforms;
+    Object.assign(this.life, { night, wet, heights: this.heights, half: this.half, air: this.air, season: this.season, strung: this.strung, sunLocal: this.sunLocal });
+  }
+  /** Trunks, posts and parked cars beside the walker. */
+  readonly posts = (east: number, north: number): boolean => this.life?.solid(east, north) ?? false;
 
   /** Stalls, and the great tree or lanterns: places not to walk into, x, y and radius. */
   get festiveBodies(): Array<[number, number, number]> {
@@ -510,6 +541,7 @@ export class CityScenery {
     this.worker?.terminate();
     this.worker = null;
     if (this.viewer.isDestroyed()) return;
+    this.setWalker(null);
     if (this.buildings) this.viewer.scene.primitives.remove(this.buildings);
     this.buildings = null;
     for (const things of [this.streets, this.trees]) if (things) this.viewer.scene.primitives.remove(things);

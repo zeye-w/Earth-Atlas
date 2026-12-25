@@ -93,6 +93,10 @@ export class Traffic {
   private readonly done: Float32Array;
   private readonly lane: Float32Array;
   private state = 20261223;
+  /** How fast each goes, 1 at its street's usual speed. */
+  private readonly pace: Float32Array;
+  /** Somebody on foot: cars stop for them, and near them keep behind each other. */
+  walker: { east: number; north: number } | null = null;
 
   constructor(net: StreetNet, limit: number) {
     this.net = net;
@@ -108,6 +112,7 @@ export class Traffic {
     this.places = new Float32Array(this.count * 4);
     this.bodies = new Float32Array(this.count * BODY);
     this.street = new Uint32Array(this.count); this.corner = new Uint32Array(this.count); this.forward = new Int8Array(this.count);
+    this.pace = new Float32Array(this.count).fill(1);
     this.done = new Float32Array(this.count); this.lane = new Float32Array(this.count);
     for (let car = 0, i = 0; car < this.count; car++) {
       const at = (car + 0.2 + 0.6 * this.random()) / this.count * all;
@@ -184,11 +189,25 @@ export class Traffic {
     this.put(car, Math.floor(this.random() * net.kinds.length), 0);
   }
 
+  private watch(seconds: number): void {
+    const { walker, places, bodies, pace } = this, near: number[] = [];
+    for (let car = 0; car < this.count; car++) if (walker && Math.abs(places[car * 4] - walker.east) < 140 && Math.abs(places[car * 4 + 1] - walker.north) < 140) near.push(car); else pace[car] = 1;
+    for (const car of near) {
+      const at = car * 4, [x, y, sin, cos] = [places[at], places[at + 1], places[at + 2], places[at + 3]], front = bodies[car * BODY + 1] / 2;
+      let wish = 1;
+      const meet = (east: number, north: number, gap: number, wide: number) => { const dx = east - x, dy = north - y, ahead = dx * sin + dy * cos - front; if (ahead > -front && ahead < gap + 9 && Math.abs(dx * cos - dy * sin) < wide) wish = Math.min(wish, Math.max(0, (ahead - gap) / 8)); };
+      meet(walker!.east, walker!.north, 2.2, 1.7);
+      for (const other of near) if (other !== car && places[other * 4 + 2] * sin + places[other * 4 + 3] * cos > 0.4) meet(places[other * 4] - places[other * 4 + 2] * bodies[other * BODY + 1] / 2, places[other * 4 + 1] - places[other * 4 + 3] * bodies[other * BODY + 1] / 2, 1.6, 1.3);
+      pace[car] += (wish - pace[car]) * (1 - Math.exp(-(wish < pace[car] ? 7 : 1.4) * seconds));
+    }
+  }
+
   advance(seconds: number): void {
     if (!(seconds > 0)) return;
+    this.watch(seconds);
     const { net } = this, share = 1 - Math.exp(-5 * seconds);
     for (let car = 0; car < this.count; car++) {
-      this.done[car] += SPEEDS[net.kinds[this.street[car]]] * seconds;
+      this.done[car] += SPEEDS[net.kinds[this.street[car]]] * this.pace[car] * seconds;
       for (let pieces = 0; pieces < 12; pieces++) {
         const k = this.corner[car], length = this.length(k);
         if (this.done[car] < length) break;

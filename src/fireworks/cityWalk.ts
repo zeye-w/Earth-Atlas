@@ -110,7 +110,7 @@ const smooth = (t: number) => { const s = Math.min(1, Math.max(0, t)); return s 
 interface Pose { x: number; y: number; z: number; heading: number; pitch: number }
 interface Trip { from: Pose; to: Pose; since: number; long: number; down: boolean; done: () => void }
 
-export interface WalkOptions { blocked: Blocked; ground: (east: number, north: number) => number; reach: number; /** The camera's place before; its pitch looks down. */ from: View; start: Walker; /** Esc was pressed. */ onQuit: () => void; still: boolean }
+export interface WalkOptions { blocked: Blocked; /** Slim things, which one can pass closely. */ posts: Blocked; ground: (east: number, north: number) => number; reach: number; /** The camera's place before; its pitch looks down. */ from: View; start: Walker; /** Esc was pressed. */ onQuit: () => void; still: boolean }
 
 export class CityWalk {
   readonly walker: Walker;
@@ -139,7 +139,8 @@ export class CityWalk {
     this.viewer = viewer;
     this.frame = frame;
     this.options = options;
-    this.tight = roomFor((east, north) => Math.hypot(east, north) > options.reach || options.blocked(east, north));
+    const room = roomFor((east, north) => Math.hypot(east, north) > options.reach || options.blocked(east, north));
+    this.tight = (east, north) => room(east, north) || (options.posts(east, north) && !options.posts(this.walker.east, this.walker.north));
     this.walker = { ...options.start };
     this.goal = { heading: this.walker.heading, pitch: this.walker.pitch };
     this.lift = options.ground(this.walker.east, this.walker.north);
@@ -213,8 +214,8 @@ export class CityWalk {
   private pose(): Pose {
     const { east, north, heading, pitch } = this.walker;
     // A slight sway with each step.
-    const sway = this.options.still ? 0 : 0.028 * Math.sin(this.gone * 2.1) * Math.min(1, Math.hypot(this.speed.east, this.speed.north));
-    return { x: east, y: north, z: this.lift + EYE_M + sway, heading, pitch };
+    const pace = this.options.still ? 0 : Math.min(1, Math.hypot(this.speed.east, this.speed.north) / WALK_MPS), step = this.gone * 1.9, aside = 0.018 * Math.sin(step) * pace;
+    return { x: east + Math.cos(heading) * aside, y: north - Math.sin(heading) * aside, z: this.lift + EYE_M + (0.034 * Math.abs(Math.cos(step)) - 0.017) * pace, heading, pitch };
   }
 
   private fovy(): number { return (this.viewer.camera.frustum as unknown as { fovy?: number }).fovy ?? 0.8; }
@@ -254,7 +255,8 @@ export class CityWalk {
       if (far < 0.6 || this.target.stuck > 0.9) this.target = null;
       else { const pace = Math.min(RUN_MPS * 0.62, 1.2 + far * 1.4); east = dx / far * pace; north = dy / far * pace; }
     }
-    const ease = 1 - Math.exp(-9 * seconds);
+    // Off with a push, and a few steps to stand still.
+    const ease = 1 - Math.exp(-(Math.hypot(east, north) > 0.1 ? 5.5 : 7.5) * seconds);
     speed.east += (east - speed.east) * ease; speed.north += (north - speed.north) * ease; speed.turn += (keys.turn * 1.5 - speed.turn) * ease;
     const going = Math.hypot(speed.east, speed.north);
     if (going > 0.02) {
@@ -264,7 +266,7 @@ export class CityWalk {
       walker.east = next.east; walker.north = next.north;
     } else speed.east = speed.north = 0;
     goal.heading += speed.turn * seconds;
-    const catching = 1 - Math.exp(-22 * seconds);
+    const catching = 1 - Math.exp(-16 * seconds);
     walker.heading += (goal.heading - walker.heading) * catching;
     walker.pitch += (goal.pitch - walker.pitch) * catching;
     const floor = this.options.ground(walker.east, walker.north);
