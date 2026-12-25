@@ -443,11 +443,13 @@ export class CityScenery {
     return this.walkable ??= new Promise((resolve) => { this.walkWaits.push(resolve); this.send({ type: "walk" }); });
   }
 
+  /** How many of the most people are about: see streetCrowd.ts. */
+  busy = 1;
   /** Somebody is in the streets there, or nobody: people, cars, trees and pavements close by come with them. */
   setWalker(walker: { east: number; north: number } | null, set?: StreetSet, blocked?: Blocked): void {
     if (walker && !this.life && set && blocked) {
       const { primitives } = this.viewer.scene, small = window.innerWidth < 760;
-      this.life = primitives.add(new StreetLife({ set, trees: this.treePlaces, net: this.net, streets: this.streets, frame: this.frame, blocked, ground: this.standing, east: walker.east, north: walker.north, people: this.options.terrain ? 20 : small ? 34 : 60, small, look: this.buildings?.style ?? 0 })) as StreetLife;
+      this.life = primitives.add(new StreetLife({ set, trees: this.treePlaces, net: this.net, streets: this.streets, frame: this.frame, blocked, ground: this.standing, east: walker.east, north: walker.north, people: this.options.terrain ? 14 : small ? 20 : 34, busy: this.busy, small, look: this.buildings?.style ?? 0 })) as StreetLife;
       primitives.add(this.life.shades);
       this.behind();
       const { life } = this;
@@ -467,7 +469,7 @@ export class CityScenery {
     if (!this.life || !walker) return;
     this.life.walker = { east: walker.east, north: walker.north };
     const { night, wet } = this.ground.uniforms;
-    Object.assign(this.life, { night, wet, heights: this.heights, half: this.half, air: this.air, season: this.season, strung: this.strung, sunLocal: this.sunLocal });
+    Object.assign(this.life, { night, wet, busy: this.busy, heights: this.heights, half: this.half, air: this.air, season: this.season, strung: this.strung, sunLocal: this.sunLocal });
   }
   /** What makes a sound around the walker. */
   get heard() { return { cars: this.streets?.traffic ?? null, ...(this.life?.company ?? { trees: 0, people: 0 }) }; }

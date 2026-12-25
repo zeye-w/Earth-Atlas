@@ -15,8 +15,10 @@ export const modelOf = (who: number, picks: readonly number[]): number => picks[
 /**
  * Adds to `out` who is at one place: the same ones each time, as its `own`
  * number says. In rain only those under an awning stay; at night fewer sit out.
+ * `busy`, 0 to 1: how many of the places are taken.
  */
-export function settle(haunt: Haunt, x: number, y: number, heading: number, kind: number, own: number, z: number, reach: number, picks: readonly number[], rain: boolean, late: boolean, out: number[]): void {
+export function settle(haunt: Haunt, x: number, y: number, heading: number, kind: number, own: number, z: number, reach: number, picks: readonly number[], rain: boolean, late: boolean, out: number[], busy = 1): void {
+  if (part(own, 97.3) > busy) return;
   const sin = Math.sin(heading), cos = Math.cos(heading), draw = part(own, 37);
   let last = -1;
   // To the right, ahead, and the way they face, seen from the place.
@@ -31,11 +33,11 @@ export function settle(haunt: Haunt, x: number, y: number, heading: number, kind
   const seat = (n: number) => part(own, 53 + n * 18) < 0.5 ? CLIP.SIT : CLIP.SIT_LOOK;
   if (haunt === "folk") {
     // A few of the places only: a street is not a fair.
-    if (part(own, 43) > 0.5) return;
+    if (part(own, 43) > (kind === FOLK.GROUP ? 0.25 : 0.5)) return;
     if (kind === FOLK.PHONE) put(0, 0, 0, 0.8 * (draw - 0.5), CLIP.PHONE);
     else if (kind === FOLK.WINDOW) put(0, 0, 0, 0.3 * (draw - 0.5), CLIP.LOOK);
     else if (!rain) {
-      const count = draw < 0.3 ? 3 : 2, far = count > 2 ? 0.62 : 0.48;
+      const count = draw < 0.12 ? 3 : 2, far = count > 2 ? 0.62 : 0.48;
       for (let n = 0; n < count; n++) { const turn = (part(own, 11) + n / count) * 2 * Math.PI; put(n, Math.sin(turn) * far, Math.cos(turn) * far, turn + Math.PI + 0.3 * (part(own, 29 + n * 6) - 0.5), n ? CLIP.LISTEN : CLIP.TALK); }
     }
     return;
