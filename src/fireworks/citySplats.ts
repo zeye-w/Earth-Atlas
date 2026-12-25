@@ -15,12 +15,13 @@ export interface CitySplat {
 
 /**
  * Trials of Gaussian splats in the city views, by city id. Knock Community Hall is in Ireland: it
- * stands on open ground in Lower Manhattan only to see how a photographed building sits among the
- * mapped ones. It has no collision, so the walk goes through it.
+ * stands on Peter Minuit Plaza at the southern tip of Manhattan, in front of the opening view, only to
+ * see how a photographed building sits among the mapped ones. It has no collision, so the walk goes
+ * through it.
  */
 export const CITY_SPLATS: Readonly<Record<string, readonly CitySplat[]>> = {
   "new-york": [{
-    name: "Knock Community Hall", url: "/splats/knock-hall/tileset.json", at: [190, 5], heading: 0,
+    name: "Knock Community Hall", url: "/splats/knock-hall/tileset.json", at: [-72, -558], heading: 45,
     credit: '<a href="https://superspl.at/scene/0ff2e6dc" target="_blank" rel="noopener noreferrer">Knock Community Hall splat: scbenoit · CC BY 4.0</a>',
   }],
 };
