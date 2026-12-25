@@ -16,27 +16,13 @@ test("about two thirds of the tall glass buildings have a lobby, always the same
 });
 
 test("no awnings hang before a lobby", () => {
-  const plan = checkPlan(JSON.parse(readFileSync(new URL("../public/data/cities/new-york.json", import.meta.url)))), { awning } = streetSet(plan, 900);
-  let lobbies = 0;
-  assert.ok(awning.length > THING * 50);
-  plan.buildings.forEach(([top, base, kind, , , rings], index) => {
-    if (base || kind === 5 || tintOf(kind, top * plan.unit, index) >= MASONRY || !lobbyOf(index, top * plan.unit)) return;
-    const outer = unpackLine(rings[0], plan.unit);
-    if (Math.hypot(outer[0], outer[1]) > 900) return;
-    lobbies++;
-    const way = Math.sign(signedArea(outer));
-    for (let i = 0; i < outer.length; i += 2) {
-      const j = (i + 2) % outer.length, dx = outer[j] - outer[i], dy = outer[j + 1] - outer[i + 1], long = Math.hypot(dx, dy), nx = dy / long * way, ny = -dx / long * way;
-      if (long < 5) continue;
-      for (let k = 0; k < awning.length; k += THING) {
-        const x = awning[k] - outer[i], y = awning[k + 1] - outer[i + 1], along = (x * dx + y * dy) / long;
-        // Its own awnings would hang 3 cm before it, turned the same way.
-        const own = Math.sin(awning[k + 2]) * nx + Math.cos(awning[k + 2]) * ny > 0.999 && Math.abs(x * nx + y * ny - 0.03) < 0.005;
-        assert.ok(along < 1 || along > long - 1 || !own, `building ${index}`);
-      }
-    }
-  });
-  assert.ok(lobbies > 10, String(lobbies));
+  const plan = checkPlan(JSON.parse(readFileSync(new URL("../public/data/cities/new-york.json", import.meta.url)))), { unit } = plan;
+  const lobby = plan.buildings.map(([top, base, kind], index) => !base && kind !== 5 && tintOf(kind, top * unit, index) < MASONRY && lobbyOf(index, top * unit));
+  // Kind 5 is passed over: only those with a lobby are left, then all the others.
+  const only = (kept) => ({ ...plan, buildings: plan.buildings.map((building, i) => lobby[i] === kept ? building : [building[0], building[1], 5, ...building.slice(3)]) });
+  assert.ok(lobby.filter(Boolean).length > 10);
+  assert.equal(streetSet(only(true), 900).awning.length, 0);
+  assert.ok(streetSet(only(false), 900).awning.length > THING * 50);
 });
 
 test("the facade shader keeps clear of reserved words and of comments that Cesium trips over", () => {
