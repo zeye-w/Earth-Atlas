@@ -4,7 +4,7 @@ import { styleOf } from "./cityStyle.ts";
 import { drivesOnLeft, findJunctions, roadWidth, unpackLine, type CityPlan } from "./cityPlan.ts";
 
 /** Kinds of things on a pavement. */
-export const THINGS = ["kerb", "parked", "bench", "bin", "bollard", "bicycles", "planter", "awning", "cafe", "cornice", "balcony", "unit"] as const;
+export const THINGS = ["kerb", "parked", "bench", "bin", "bollard", "bicycles", "planter", "awning", "cafe", "cornice", "balcony", "unit", "pit"] as const;
 export type Thing = typeof THINGS[number];
 /** Five numbers each: x, y (metres east and north), heading (radians clockwise from north), length or width in metres, and a number from 0 to 1 of its own; for what hangs on a wall (HUNG) that is packed by `hung`. */
 export type StreetSet = Record<Thing, Float32Array>;
@@ -27,14 +27,42 @@ export function windowsOf(long: number, top: number, number: number, french: boo
   return long > 1.5 && storeys > 0 ? { bays, wide: long / bays, foot, storeys, high: room / storeys } : null;
 }
 
+/**
+ * Pits of the trees that stand on paving. Paved for certain is only the strip
+ * that drawPlan (cityPlan.ts) lays along streets, 2.5 m wide; so a pit needs
+ * its tree beside a street, at most a hand beyond that strip, and neither in
+ * grass or a wood nor so near a street, a house or water that it would reach
+ * into them. Trees on squares go without.
+ */
+function pits(plan: CityPlan, reach: number, trees: ReadonlyArray<{ x: number; y: number }>, taken: AreaGrid): number[] {
+  const out: number[] = [], CELL = 24, SLACK = 2.75, cells = new Map<string, number[]>(), green = new AreaGrid(Math.min(plan.half, reach + 60), 1), { unit } = plan, streets = plan.roads.filter(([kind]) => kind < 5), onRoad = roadCheck({ ...plan, roads: streets }, reach), done = new Set<number>();
+  for (const rings of [...plan.grass, ...plan.wooded]) green.fill(rings.map((ring) => unpackLine(ring, unit)));
+  trees.forEach(({ x, y }, i) => { if (Math.hypot(x, y) > reach) return; const key = Math.floor(x / CELL) + "," + Math.floor(y / CELL), cell = cells.get(key); if (cell) cell.push(i); else cells.set(key, [i]); });
+  for (const [kind, lanes, packed] of streets) {
+    const points = unpackLine(packed, unit), half = roadWidth(kind, lanes) / 2, wide = half + SLACK;
+    if (kind) for (let i = 0; i + 3 < points.length; i += 2) {
+      const [ax, ay, bx, by] = points.slice(i, i + 4), long = Math.hypot(bx - ax, by - ay);
+      if (long < 0.3 || Math.min(Math.hypot(ax, ay), Math.hypot(bx, by)) > reach + long) continue;
+      for (let a = Math.floor((Math.min(ax, bx) - wide) / CELL); a <= Math.floor((Math.max(ax, bx) + wide) / CELL); a++) for (let b = Math.floor((Math.min(ay, by) - wide) / CELL); b <= Math.floor((Math.max(ay, by) + wide) / CELL); b++) for (const k of cells.get(a + "," + b) ?? []) {
+        const { x, y } = trees[k], ux = (bx - ax) / long, uy = (by - ay) / long, ahead = (x - ax) * ux + (y - ay) * uy, aside = Math.abs((x - ax) * uy - (y - ay) * ux);
+        if (done.has(k) || ahead < 0 || ahead > long || aside > wide || aside < half + 0.95 || green.at(x, y) || onRoad(x, y, 0.9)) continue;
+        if ([-0.65, 0.65].some((u) => [-0.65, 0.65].some((v) => taken.at(x + ux * u + uy * v, y + uy * u - ux * v)))) continue;
+        done.add(k); out.push(x, y, Math.atan2(ux, uy), 1, (x * 0.37 + y * 0.73) % 1 * 0.5 + 0.5);
+      }
+    }
+  }
+  return out;
+}
+
 /** Illustrative street furniture, parked cars, kerbs and awnings; none of it is mapped. */
-export function streetSet(plan: CityPlan, reach: number): StreetSet {
-  const out: Record<Thing, number[]> = { kerb: [], parked: [], bench: [], bin: [], bollard: [], bicycles: [], planter: [], awning: [], cafe: [], cornice: [], balcony: [], unit: [] };
+export function streetSet(plan: CityPlan, reach: number, trees: ReadonlyArray<{ x: number; y: number }> = []): StreetSet {
+  const out: Record<Thing, number[]> = { kerb: [], parked: [], bench: [], bin: [], bollard: [], bicycles: [], planter: [], awning: [], cafe: [], cornice: [], balcony: [], unit: [], pit: [] };
   const style = styleOf(plan), asian = (plan.longitude ?? 0) > 90;
   if (!plan.ground) {
     const taken = new AreaGrid(Math.min(plan.half, reach + 60), 1), onRoad = roadCheck(plan, reach + 60), { unit } = plan, gone = landmarkBlocks(plan);
     for (const rings of plan.water) taken.fill(rings.map((ring) => unpackLine(ring, unit)));
     for (const [, base, , , , rings] of plan.buildings) if (base * unit < 3) taken.fill([unpackLine(rings[0], unit)]);
+    if (!plan.alpine) out.pit = pits(plan, reach, trees, taken);
     let state = 90210;
     const random = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296; };
     const free = (x: number, y: number, r: number) => ![[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => taken.at(x + a, y + b));

@@ -14,8 +14,8 @@ import { HUNG, THING, THINGS, unhung, type StreetSet, type Thing } from "./stree
 /** Within these distances (metres) trees and cars are drawn in detail here, and left out of cityStreets.ts. */
 export const NEAR_TREES_M = 230, LEAFY_TREES_M = 72, NEAR_CARS_M = 110;
 /** How far each thing on the pavement is drawn. */
-const REACH: Record<Thing, number> = { kerb: 85, parked: 80, bench: 70, bin: 70, bollard: 60, bicycles: 60, planter: 60, awning: 130, cafe: 60, cornice: 170, balcony: 130, unit: 95 };
-const MOST: Record<Thing, number> = { kerb: 700, parked: 130, bench: 60, bin: 60, bollard: 180, bicycles: 50, planter: 90, awning: 220, cafe: 80, cornice: 260, balcony: 620, unit: 320 };
+const REACH: Record<Thing, number> = { kerb: 85, parked: 80, bench: 70, bin: 70, bollard: 60, bicycles: 60, planter: 60, awning: 130, cafe: 60, cornice: 170, balcony: 130, unit: 95, pit: 45 };
+const MOST: Record<Thing, number> = { kerb: 700, parked: 130, bench: 60, bin: 60, bollard: 180, bicycles: 50, planter: 90, awning: 220, cafe: 80, cornice: 260, balcony: 620, unit: 320, pit: 60 };
 /** The walls' tints, a colour in one number. */
 const WALL_PAINTS = WALL_TINTS.map((hex) => parseInt(hex.slice(1), 16));
 /** Closer than this cars have all their corners. */
@@ -50,6 +50,8 @@ flat out float v_part;
 flat out float v_paint;
 flat out float v_moving;
 flat out vec2 v_lit;
+// Bark: metres round this piece, and 1 on conifers.
+flat out vec2 v_stem;
 ${HEIGHTS_GLSL}
 void main() {
   int part = int(a_normalPart.w + 0.5);
@@ -71,6 +73,13 @@ void main() {
   v_place = at;
   v_normal = vec3(right * (n.x / a_body.x) + ahead * (n.y / a_body.y), n.z / a_body.z);
   v_part = a_normalPart.w; v_mark = a_mark; v_paint = a_body.w; v_moving = a_extra.w < 0.0 ? a_extra.z : 0.0;
+  v_stem = vec2(0.0);
+  if (part == ${M.BARK}) {
+    // streetModels.ts: barkMark. On along the piece in metres, whatever the size of the tree.
+    float code = floor(a_mark.y);
+    v_stem = vec2(mod(code, 200.0) / 2000.0 * 3.14159 * (a_body.x + a_body.y), step(200.0, code));
+    v_mark.y = (fract(a_mark.y) * 2.0 - 0.05) * a_body.z;
+  }
   vec3 middle = vec3(a_place.xy + ahead * (part == ${M.CLOTH} || a_extra.w > 0.5 ? 1.5 : 0.0), a_extra.x + 0.5);
   v_lit = vec2(citySunlit(middle, vec3(0.0, 0.0, 0.3)), citySky(middle, vec3(0.0, 0.0, 1.0)));
   v_positionEC = (czm_modelView * vec4(at, 1.0)).xyz;
@@ -90,6 +99,7 @@ flat in float v_part;
 flat in float v_paint;
 flat in float v_moving;
 flat in vec2 v_lit;
+flat in vec2 v_stem;
 uniform float u_night;
 uniform float u_time;
 uniform float u_reach;
@@ -117,6 +127,52 @@ vec2 leaves(vec2 uv, float seed, float grow) {
     if (abs(x) < 1.0 && in_leaf > max(0.0, best.x)) best = vec2(in_leaf + 0.001, k);
   }
   return best;
+}
+// Noise that meets itself after n cells round a stem.
+float ring(vec2 p, float n) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = mod(i.x, n), b = mod(i.x + 1.0, n); return mix(mix(hash(vec2(a, i.y)), hash(vec2(b, i.y)), f.x), mix(hash(vec2(a, i.y + 1.0)), hash(vec2(b, i.y + 1.0)), f.x), f.y); }
+// Plates of bark, n of them round the stem: how far inside one (0 in the crack between two), and which.
+vec2 plates(vec2 p, float n) {
+  vec2 cell = floor(p), f = p - cell; float first = 9.0, second = 9.0, which = 0.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 o = vec2(float(i), float(j)); float h = hash(vec2(mod(cell.x + o.x, n), cell.y + o.y) + 3.7);
+    vec2 d = abs(o + vec2(0.1 + 0.8 * h, 0.1 + 0.8 * fract(h * 57.31)) - f); float r = d.x + 0.75 * d.y;
+    if (r < first) { second = first; first = r; which = h; } else if (r < second) second = r;
+  }
+  return vec2(second - first, which);
+}
+// Bark at a share u round a stem and v metres up it: colour, and height in metres. trunk is metres round, kind picks the species, keep is 0 where it gets too fine to see.
+vec4 bark(float u, float v, float trunk, float conifer, float kind, float tone, float keep) {
+  float shift = tone * 40.0, broad = max(3.0, floor(trunk / 0.22 + 0.5)), patches = ring(vec2(u * broad, v * 2.6 + shift), broad), fine = max(6.0, floor(trunk / 0.012 + 0.5));
+  if (conifer < 0.5 && kind > 0.34 && kind < 0.60) {
+    // Plane: smooth, and scaling off in patches of three ages.
+    float n = max(3.0, floor(trunk / 0.15 + 0.5)), wavy = 0.35 * (ring(vec2(u * n * 4.0, v * 22.0), n * 4.0) - 0.5);
+    float old = ring(vec2(u * n, v * 5.0 + shift), n) + wavy, young = ring(vec2(u * n * 2.0, v * 8.0 + shift + 9.0), n * 2.0) + wavy;
+    float a = smoothstep(0.44, 0.50, old), b = smoothstep(0.60, 0.64, young);
+    vec3 color = mix(mix(vec3(0.275, 0.255, 0.180), vec3(0.165, 0.155, 0.108), a), vec3(0.195, 0.165, 0.122), b);
+    // Older at the foot: brown and rough.
+    float rough = 1.0 - smoothstep(0.2, 1.3, v + 1.6 * patches - 0.6);
+    color = mix(color, vec3(0.120, 0.100, 0.074) * (0.7 + 0.6 * young), 0.75 * rough);
+    float grain = ring(vec2(u * fine, v * 60.0), fine);
+    return vec4(color * (0.88 + 0.24 * mix(0.5, grain, keep)), 0.0022 * (a + b) + 0.0006 * grain + 0.006 * rough * young);
+  }
+  if (conifer < 0.5 && kind > 0.24 && kind <= 0.34) {
+    // Birch: pale, with dark bars across it, black and torn at the foot.
+    float n = max(3.0, floor(trunk / 0.17 + 0.5)), row = v / 0.062, line = floor(row), at = u * n + hash(vec2(line, 4.0)) * n, own = hash(vec2(mod(floor(at), n), line));
+    float across = abs(fract(at) - 0.5) / (0.12 + 0.38 * fract(own * 13.0)), bar = step(0.52, own) * (1.0 - smoothstep(0.65, 1.0, length(vec2(across, (fract(row) - 0.5) / (0.07 + 0.13 * fract(own * 29.0))))));
+    float torn = smoothstep(0.50, 0.62, ring(vec2(u * n * 2.0, v * 7.0 + shift), n * 2.0) + 0.60 * (1.0 - smoothstep(0.0, 0.9, v)) - 0.24 + 0.2 * (ring(vec2(u * fine, v * 30.0), fine) - 0.5));
+    vec3 color = vec3(0.450, 0.425, 0.375) * (0.82 + 0.30 * patches);
+    color = mix(color, vec3(0.055, 0.046, 0.040), 0.85 * max(bar * mix(0.6, 1.0, keep), torn * (0.55 + 0.45 * ring(vec2(u * fine, v * 9.0), fine))));
+    return vec4(color, -0.002 * bar - 0.006 * torn * ring(vec2(u * n * 5.0, v * 14.0), n * 5.0));
+  }
+  // Oak and lime: long plates between deep furrows; spruce: small scales.
+  float n = max(4.0, floor(trunk / (conifer > 0.5 ? 0.036 : 0.050) + 0.5)), high = conifer > 0.5 ? 0.045 : 0.150;
+  float some = max(2.0, floor(n * 0.4)), bend = ring(vec2(u * some, v * 7.0 + shift), some) - 0.5, slip = ring(vec2(u * n, shift), n) * 1.6 + ring(vec2(u * some, v * 3.0), some) * 1.5, grain = ring(vec2(u * fine, v * 24.0), fine);
+  vec2 plate = plates(vec2(u * n + 1.1 * bend, v / high + shift + slip), n);
+  // Finer cracks run up the plates.
+  float ridge = smoothstep(-0.04, 0.55, plate.x + 0.34 * (grain - 0.5)) * (1.0 - 0.45 * smoothstep(0.60, 0.80, ring(vec2(u * n * 3.0, v * 11.0 + plate.y * 30.0), n * 3.0))), level = mix(0.66, ridge, keep);
+  vec3 color = mix(conifer > 0.5 ? vec3(0.135, 0.092, 0.066) : mix(vec3(0.150, 0.128, 0.100), vec3(0.140, 0.108, 0.076), tone), vec3(0.165, 0.160, 0.140), 0.55 * patches);
+  color *= (0.24 + 0.92 * level) * (0.84 + 0.32 * mix(0.5, plate.y, keep)) * (0.82 + 0.36 * mix(0.5, grain, keep));
+  return vec4(color, (conifer > 0.5 ? 0.005 : 0.013) * ridge + 0.0025 * grain);
 }
 void main() {
   int part = int(v_part + 0.5);
@@ -176,7 +232,47 @@ void main() {
     glow = vec3(1.0, 0.030, 0.018) * 1.4 * lamps * step(0.001, v_moving) * (0.35 + 0.9 * smoothstep(0.55, 0.7, v_mark.y));
   }
   else if (part == ${M.GRILLE}) { base = vec3(0.010) + vec3(0.05) * step(0.72, fract(v_mark.y * 6.0)) * (1.0 - smoothstep(8.0, 25.0, far)); gloss = 0.4; }
-  else if (part == ${M.BARK}) base = vec3(0.125, 0.098, 0.074) * (0.55 + 0.9 * noise(vec2(atan(n.y, n.x) * 9.0, v_place.z * 3.0)) * (0.6 + 0.8 * noise(vec2(atan(n.y, n.x) * 23.0, v_place.z * 9.0))));
+  else if (part == ${M.BARK}) {
+    // Twigs are too thin for a pattern; farther off it is left to its mean.
+    float kind = fract(v_paint * 71.7), thick = smoothstep(0.12, 0.35, v_stem.x);
+    vec2 metres = vec2(v_mark.x * v_stem.x, v_mark.y), dx = dFdx(metres), dy = dFdy(metres);
+    float dot_m = max(length(vec2(dx.x, dy.x)), 0.4 * length(vec2(dx.y, dy.y))), keep = thick * (1.0 - smoothstep(0.008, 0.026, dot_m));
+    vec4 skin = bark(v_mark.x, v_mark.y, max(v_stem.x, 0.1), v_stem.y, kind, v_paint, keep);
+    base = mix(vec3(0.105, 0.085, 0.066), skin.rgb, thick);
+    // Moss on the north side and dirt splashed up from the ground.
+    float foot = 1.0 - smoothstep(0.0, 0.9, v_mark.y), spots = max(3.0, floor(v_stem.x * 9.0)), speck = ring(vec2(v_mark.x * spots, v_mark.y * 14.0), spots);
+    base = mix(base, vec3(0.050, 0.068, 0.022), thick * 0.75 * smoothstep(0.45, 0.85, 0.55 * (1.0 - smoothstep(0.0, 1.8, v_mark.y)) + 0.35 * n.y + 0.45 * speck - 0.12));
+    base *= mix(1.0, 0.55, foot * foot * thick);
+    // Rain darkens it, but not evenly.
+    base *= 1.0 - u_wet * (0.30 + 0.25 * speck);
+    gloss = 0.10 * u_wet;
+    // The Sun rakes across the furrows: the slope of the pattern, from its change between neighbouring dots.
+    float turned = dx.x * dy.y - dy.x * dx.y;
+    vec2 rise = vec2(dFdx(skin.a), dFdy(skin.a));
+    if (keep > 0.01 && abs(turned) > 1e-12) {
+      vec2 slope = vec2(rise.x * dy.y - rise.y * dx.y, rise.y * dx.x - rise.x * dy.x) / turned;
+      slope *= keep * min(1.0, 1.1 / max(length(slope), 1e-4));
+      vec3 round_way = normalize(vec3(-n.y, n.x, 0.0) + vec3(1e-5, 0.0, 0.0)), up_way = cross(n, round_way);
+      n = normalize(n - round_way * slope.x - up_way * slope.y * 0.6);
+    }
+  }
+  else if (part == ${M.PIT}) {
+    vec2 at = abs(v_mark); float thin = fwidth(v_mark.x) + fwidth(v_mark.y);
+    if (v_mark.y > 2.0) base = vec3(0.30, 0.29, 0.27) * (0.72 + 0.4 * noise(v_mark * 26.0) + 0.16 * noise(v_mark * 5.0));
+    else {
+      float out_at = max(at.x, at.y), side_at = min(at.x, at.y), clod = noise(v_mark * 34.0 + seed * 50.0);
+      base = vec3(0.070, 0.050, 0.034) * (0.5 + 0.7 * clod + 0.5 * noise(v_mark * 9.0 + seed * 90.0));
+      // Slots in rings round the trunk, with bridges between them.
+      if (fract(seed * 9.1) < 0.6 && out_at > 0.24) {
+        float slot = 1.0 - smoothstep(0.24, 0.24 + max(0.08, thin / 0.036), abs(fract((out_at - 0.24) / 0.036) - 0.5));
+        slot *= step(0.10, abs(fract(side_at / 0.13 + 0.5) - 0.5) * 2.0) * step(0.015, out_at - side_at) * step(0.275, out_at) * step(out_at, 0.51);
+        slot = mix(slot, 0.42, smoothstep(0.012, 0.030, thin));
+        base = mix(vec3(0.050, 0.043, 0.038) * (0.75 + 0.5 * clod), vec3(0.006), slot); gloss = 0.22 * (1.0 - slot);
+      }
+      // In the shade of its frame and of the trunk.
+      base *= 0.55 + 0.45 * smoothstep(0.0, 0.05, 0.54 - out_at);
+    }
+  }
   else if (foliage) {
     vec2 uv = vec2(fract(v_mark.x * 0.5) * 2.0 * 2.0 / 1.998 - 1.0, v_mark.y * 2.0 - 1.0);
     float pick = floor(v_mark.x * 0.5), kind = fract(v_paint * 71.7), shine = u_strung.w != 0.0 && fract(v_paint * 37.3) < abs(u_strung.w) && distance(v_place.xy, u_strung.xy) < u_strung.z ? 1.0 : 0.0;
