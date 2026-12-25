@@ -7,7 +7,7 @@ import { roadCheck } from "../src/fireworks/cityFurniture.ts";
 import { checkPlan } from "../src/fireworks/cityPlan.ts";
 import { buildNet, Traffic } from "../src/fireworks/cityTraffic.ts";
 import { blockedLookup } from "../src/fireworks/cityWalk.ts";
-import { PassersBy } from "../src/fireworks/passersBy.ts";
+import { carriageways, PassersBy } from "../src/fireworks/passersBy.ts";
 import * as models from "../src/fireworks/streetModels.ts";
 import { facadeHash, hung, streetSet, THING, THINGS, unhung, windowsOf } from "../src/fireworks/streetPlaces.ts";
 import { walkGrid } from "../src/fireworks/walkGrid.ts";
@@ -36,25 +36,30 @@ for (const { model: { id } } of REGIONS) test(`pavements of ${id}: nothing stand
   assert.ok(inside <= set.bin.length / THING * 0.03, String(inside));
 });
 
-test("passers-by keep to the pavements, stay around the walker and stride as far as they go", () => {
-  const plan = load("paris"), net = buildNet(plan, 1_500), { bits, half, cell } = walkGrid(plan), blocked = blockedLookup(bits, half, cell), onRoad = roadCheck(plan, 1_500);
-  const people = new PassersBy(net, 80, blocked, 900, -300);
-  let roads = 0, houses = 0, seen = 0, fastest = 0;
-  for (let step = 0; step < 900; step++) {
-    const before = people.places.slice(), north = -300 + step * 0.05;
-    people.advance(1 / 15, 900, north);
+// Beijing's broad roads lie side by side; half of its people once walked on them.
+for (const [id, east, north, over] of [["paris", 900, -300, 0], ["beijing", 300, 300, 0.02], ["tokyo", 500, 300, 0.02]]) test(`passers-by of ${id} keep to the pavements, cross in one go and are not run over`, () => {
+  const plan = load(id), net = buildNet(plan, 1_500), { bits, half, cell } = walkGrid(plan), blocked = blockedLookup(bits, half, cell), onRoad = carriageways(net);
+  const people = new PassersBy(net, 80, blocked, east, north), traffic = new Traffic(net, 2_400);
+  traffic.crowd = people; people.cars = traffic;
+  let stray = 0, crossing = 0, houses = 0, seen = 0, hit = 0, fastest = 0;
+  for (let step = 0; step < 700; step++) {
+    const before = people.places.slice(), y0 = north + step * 0.05;
+    traffic.walker = { east, north: y0 };
+    people.advance(1 / 15, east, y0); traffic.advance(1 / 15);
     for (let i = 0; i < people.count; i++) {
       const [x, y, sin, cos] = people.places.subarray(i * 4, i * 4 + 4);
       assert.ok([x, y, sin, cos].every(Number.isFinite) && Math.abs(Math.hypot(sin, cos) - 1) < 1e-3);
       const moved = Math.hypot(x - before[i * 4], y - before[i * 4 + 1]);
       if (moved < 5) fastest = Math.max(fastest, moved * 15);
-      if (step % 30 || Math.hypot(x - 900, y - north) > 140) continue;
-      seen++; if (onRoad(x, y, -0.5)) roads++; if (blocked(x, y)) houses++;
+      if (step % 15 || Math.hypot(x - east, y - y0) > 140) continue;
+      seen++; if (blocked(x, y)) houses++;
+      if (onRoad(x, y, -0.4)) { if (people.crossing[i]) crossing++; else stray++; }
+      for (const car of traffic.near) { const c = car * 4, dx = x - traffic.places[c], dy = y - traffic.places[c + 1], a = traffic.places[c + 2], b = traffic.places[c + 3]; if (Math.abs(dx * a + dy * b) < traffic.bodies[c + 1] / 2 && Math.abs(dx * b - dy * a) < traffic.bodies[c] / 2) hit++; }
     }
   }
-  // Some are crossing.
-  assert.ok(seen > 1_800 && roads < seen * 0.15 && houses < seen * 0.06, `${seen} ${roads} ${houses}`);
-  assert.ok(fastest < 3.5, String(fastest));
+  const told = JSON.stringify({ seen, stray, crossing, houses, hit, fastest });
+  assert.ok(seen > 2_500 && stray <= seen * 0.003 && crossing > seen * over && crossing < seen * 0.15 && houses < seen * 0.03 && hit <= seen * 0.002, told);
+  assert.ok(fastest < 3.5, told);
 });
 
 test("a car stops for somebody on foot, and goes on afterwards", () => {
