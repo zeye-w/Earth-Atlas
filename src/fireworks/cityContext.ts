@@ -15,6 +15,7 @@ import { CityLook } from "./cityLook.ts";
 import { StreetLook } from "./streetLook.ts";
 import { FramePacer } from "./framePacer.ts";
 import { CLEAR, conditionsFor, hourlyWeather, seasonAt, weatherAt, type CitySeason, type CityWeather, type Season, type WeatherNow } from "./cityWeather.ts";
+import { busyAt, CHOSEN_HOURS, localHour } from "./streetCrowd.ts";
 import { festivalAt, sleighAt, treeSize, wishedSpot, type CityFestival, type Festival } from "./cityFestival.ts";
 import { CLOUD_M, SkyVeil, veilAt } from "./skyVeil.ts";
 import { CityScenery } from "./cityScenery.ts";
@@ -273,6 +274,7 @@ export class CityContext {
         const now = hours && weatherAt(hours, at);
         time = season === "live" ? seasonAt(at, site.latitude) : season;
         conditions = conditionsFor(weather, season, now);
+        if (this.walk) scenery.busy = busyAt(light === "live" ? localHour(at, site.id!, site.longitude) : CHOSEN_HOURS[light], conditions);
         const calendar = festivalAt(at, site.id, site.longitude);
         // A summer chosen by hand has no Christmas; one chosen by hand comes in any season.
         feast = festival === "live" ? (season === "live" || season === "winter" ? calendar : null) : festival === "none" ? null : festival;

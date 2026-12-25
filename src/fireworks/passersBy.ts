@@ -11,6 +11,8 @@ const ASIDES = [3.3, 2.7, 2.1, 1.6] as const;
 const WITHIN_M = 16;
 /** Nobody steps out this close before a car, metres; nor waits longer than this, seconds. */
 const CLEAR_M = 15, PATIENCE_S = 25;
+/** They come in at least this far from one another, keep this far apart, and do not join as many as this at a kerb within so many metres. */
+const SPACED_M = 13, APART_M = 1.5, WAITING = 1, KERB_M = 4;
 
 /** Cars around the one who walks, as Traffic has them: places as here, and lengths in every fourth number from the second. */
 export interface Cars { near: readonly number[]; places: Float32Array; bodies: Float32Array; pace: Float32Array }
@@ -56,6 +58,8 @@ export class PassersBy {
   readonly who: Float32Array;
   /** Per person: 1 while on a carriageway, where cars wait for them. */
   readonly crossing: Uint8Array;
+  /** How many of them are wanted: the others go once they are far enough, and stay away. */
+  wanted: number;
   /** Who sits or stands about, to be walked round. */
   settled: readonly number[] = [];
   cars: Cars | null = null;
@@ -84,7 +88,7 @@ export class PassersBy {
   private readonly waited: Float32Array;
   private state = 41;
 
-  constructor(net: StreetNet, count: number, blocked: Blocked, east: number, north: number) {
+  constructor(net: StreetNet, count: number, blocked: Blocked, east: number, north: number, wanted = count) {
     this.net = net; this.blocked = blocked; this.onRoad = carriageways(net);
     const { points, starts, widths, kinds } = net;
     this.streetOf = new Uint32Array(points.length / 2); this.ways = new Int8Array(points.length);
@@ -104,11 +108,11 @@ export class PassersBy {
       if (list) list.push(k); else this.cells.set(key, [k]);
     }
     for (const arms of this.nodes.values()) if (arms.length > 1) arms.sort((a, b) => Math.atan2(a.y, a.x) - Math.atan2(b.y, b.x));
-    this.count = this.cells.size ? count : 0;
+    this.count = this.cells.size ? count : 0; this.wanted = wanted;
     this.places = new Float32Array(count * 4); this.gait = new Float32Array(count * 2); this.stride = new Float32Array(count).fill(STRIDE_M); this.who = Float32Array.from({ length: count }, () => this.random());
     this.crossing = new Uint8Array(count); this.piece = new Int32Array(count).fill(-1); this.way = new Int8Array(count); this.side = new Int8Array(count); this.goal = new Float32Array(count * 2); this.toCross = new Int8Array(count); this.arm = new Int8Array(count);
     this.aside = new Float32Array(count); this.speed = new Float32Array(count); this.rest = new Float32Array(count); this.waited = new Float32Array(count);
-    for (let i = 0; i < this.count; i++) this.enter(i, east, north, 5);
+    for (let i = 0; i < this.count; i++) if (i < wanted) this.enter(i, east, north, 5); else this.leave(i, east, north);
   }
 
   private random(): number { this.state = (Math.imul(this.state, 1664525) + 1013904223) >>> 0; return this.state / 4294967296; }
@@ -184,6 +188,8 @@ export class PassersBy {
         if (state > 0 && !(state === 9 && was)) { const worth = (1.3 - from.x * arm.x - from.y * arm.y) * (0.4 + this.random()) / (1 + 0.35 * m); if (worth > best) { best = worth; over = m; } }
       }
       // No way on: back on the same pavement.
+      // Where somebody waits at the kerb already, round the corner instead, or back.
+      if (over > 0 && this.crowded(i, this.places[i * 4], this.places[i * 4 + 1], KERB_M, WAITING - 1)) { const arm = arms[(mine + turn + n) % n], state = arm.kind < 1 ? -1 : this.look(arm.piece, turn * arm.way > 0); over = state > 0 && !(state === 9 && was) ? 0 : this.random() < 0.5 ? -1 : over; }
       if (over < 0) { this.follow(i, this.piece[i], -this.way[i], -turn); return; }
       this.toCross[i] = over; this.arm[i] = mine;
     }
@@ -226,16 +232,31 @@ export class PassersBy {
     return true;
   }
 
+  /** Whether anybody else is within so many metres, or more than `most` of them. */
+  private crowded(i: number, x: number, y: number, within: number, most = 0): boolean {
+    const { places, piece, settled } = this;
+    let near = 0;
+    for (let j = 0; j < this.count; j++) if (j !== i && piece[j] >= 0 && Math.abs(places[j * 4] - x) < within && Math.hypot(places[j * 4] - x, places[j * 4 + 1] - y) < within && ++near > most) return true;
+    for (let k = 0; k < settled.length; k += SETTLED) if (Math.abs(settled[k] - x) < within && Math.hypot(settled[k] - x, settled[k + 1] - y) < within && ++near > most) return true;
+    return false;
+  }
+
+  private leave(i: number, east: number, north: number): void {
+    this.piece[i] = -1; this.crossing[i] = 0;
+    this.places.set([east, north - 9_000, 0, 1], i * 4);
+  }
+
   private enter(i: number, east: number, north: number, nearest: number): void {
     const { places } = this, { points, widths } = this.net;
     for (let tries = 0; tries < 24; tries++) {
       const turn = this.random() * 2 * Math.PI, far = nearest + (FARTHEST_M - nearest) * Math.sqrt(this.random()), list = this.cells.get(Math.floor((east + Math.sin(turn) * far) / CELL) + "," + Math.floor((north + Math.cos(turn) * far) / CELL));
       if (!list) continue;
       const k = list[Math.floor(this.random() * list.length)], way = this.random() < 0.5 ? 1 : -1, side = this.random() < 0.5 ? 1 : -1, free = this.look(k, side * way > 0), long = this.length(k);
-      if (free < 1 || free === 9) continue;
+      // As many to the metre along a short piece as along a long one.
+      if (free < 1 || free === 9 || this.random() > long / 40) continue;
       const aside = ASIDES[Math.max(free - 1, Math.floor(this.random() * ASIDES.length))], from = way > 0 ? k : k + 1, dx = (points[k * 2 + 2] - points[k * 2]) / long * way, dy = (points[k * 2 + 3] - points[k * 2 + 1]) / long * way;
       const edge = Math.min(long / 2, 9), s = edge + this.random() * (long - 2 * edge), out = (widths[this.streetOf[k]] / 2 + aside) * side, x = points[from * 2] + dx * s + dy * out, y = points[from * 2 + 1] + dy * s - dx * out, away = Math.hypot(x - east, y - north);
-      if (away < nearest || away > FARTHEST_M || this.blocked(x, y)) continue;
+      if (away < nearest || away > FARTHEST_M || this.blocked(x, y) || this.crowded(i, x, y, SPACED_M)) continue;
       this.aside[i] = aside; this.speed[i] = 1.05 + 0.6 * this.random(); this.rest[i] = this.random() < 0.14 ? 6 + 20 * this.random() : 0; this.waited[i] = 0;
       this.follow(i, k, way, side);
       places.set([x, y, dx, dy], i * 4);
@@ -243,15 +264,18 @@ export class PassersBy {
       return;
     }
     // Nowhere for now.
-    this.piece[i] = -1; this.crossing[i] = 0;
-    places.set([east, north - 9_000, 0, 1], i * 4);
+    this.leave(i, east, north);
   }
 
   advance(seconds: number, east: number, north: number): void {
     const { places, gait, goal, settled } = this, share = 1 - Math.exp(-6 * seconds);
     for (let i = 0; i < this.count; i++) {
       const at = i * 4, away = Math.hypot(places[at] - east, places[at + 1] - north);
-      if (this.piece[i] < 0 || away > FARTHEST_M + 12) { this.enter(i, east, north, NEAREST_M); continue; }
+      if (i >= this.wanted ? this.piece[i] < 0 || away > NEAREST_M : this.piece[i] < 0 || away > FARTHEST_M + 12) {
+        // Who found no place looks again now and then.
+        if (i >= this.wanted) this.leave(i, east, north); else if (this.piece[i] >= 0 || this.random() < 2 * seconds) this.enter(i, east, north, NEAREST_M);
+        continue;
+      }
       let moved = 0;
       if (this.rest[i] > 0 && !this.crossing[i]) this.rest[i] -= seconds;
       else {
@@ -284,10 +308,21 @@ export class PassersBy {
       }
       // They step aside for the one who walks here.
       if (away < 1.1) { const push = (1.1 - away) * share, ux = away > 0.01 ? (places[at] - east) / away : 1, uy = away > 0.01 ? (places[at + 1] - north) / away : 0; places[at] += ux * push; places[at + 1] += uy * push; }
+      // Nor do they walk shoulder to shoulder with strangers.
+      if (!this.crossing[i]) for (let j = 0; j < this.count; j++) {
+        const dx = places[at] - places[j * 4], dy = places[at + 1] - places[j * 4 + 1];
+        if (j === i || dx > APART_M || dx < -APART_M || dy > APART_M || dy < -APART_M) continue;
+        const near = Math.hypot(dx, dy), push = (APART_M - near) * share * 0.25;
+        if (push <= 0 || near < 0.01) continue;
+        const x = places[at] + dx / near * push, y = places[at + 1] + dy / near * push;
+        if (!this.blocked(x, y) && !this.onRoad(x, y, 0.2)) { places[at] = x; places[at + 1] = y; }
+      }
       for (let k = 0; k < settled.length; k += SETTLED) {
         const dx = places[at] - settled[k], dy = places[at + 1] - settled[k + 1];
         if (dx > 0.7 || dx < -0.7 || dy > 0.7 || dy < -0.7) continue;
         const near = Math.hypot(dx, dy), push = (0.7 - near) * share;
+        // Somebody stands on the very corner they make for: close enough, or they would be pushed back for ever.
+        if (push > 0 && Math.hypot(goal[i * 2] - settled[k], goal[i * 2 + 1] - settled[k + 1]) < 0.75) goal.set([places[at], places[at + 1]], i * 2);
         if (push > 0 && near > 0.01) { places[at] += dx / near * push; places[at + 1] += dy / near * push; }
       }
       gait[i * 2] = (gait[i * 2] + moved / this.stride[i] * 2 * Math.PI) % (2 * Math.PI);
