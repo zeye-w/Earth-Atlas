@@ -49,11 +49,44 @@ test("standing still, the city is drawn finer than the screen, within a budget",
   setCityMotionScale(1);
 });
 
-test("a resting view goes on moving at up to 30 pictures a second, on half a card at most, or not at all", () => {
+test("a resting view goes on moving at up to 35 pictures a second, or not at all", () => {
   const quick = new LifePace(), middling = new LifePace(), slow = new LifePace();
-  for (let i = 0; i < 30; i++) { assert.equal(quick.next(8), 25); assert.ok(middling.next(40) > 40); }
-  const answers = Array.from({ length: 8 }, () => slow.next(90));
+  for (let i = 0; i < 30; i++) { assert.equal(quick.next(8), 20); const next = middling.next(40); assert.ok(next > 0 && next < 10, "hardly slower than in movement"); }
+  const answers = Array.from({ length: 8 }, () => slow.next(150));
   assert.ok(answers.slice(0, 6).every((next) => next > 0)); assert.equal(answers[6], null);
+});
+
+test("a card with time to spare gets a finer picture back, but not for ever", () => {
+  const motion = new MotionScale();
+  feed(motion, 60, true); feed(motion, 60, true);
+  const low = motion.scale;
+  assert.ok(low < 0.7);
+  const rest = (ms, times) => { let raised = 0; for (let i = 0; i < times; i++) if (motion.rest(ms)) raised++; return raised; };
+  assert.equal(rest(20, 500), 0, "busy enough");
+  assert.ok(rest(6, 5_000) <= 2); assert.ok(motion.scale > low && motion.scale <= 1);
+  feed(motion, 60, true);
+  const last = motion.scale;
+  assert.equal(rest(6, 5_000), 0); assert.equal(motion.scale, last, "no to and fro");
+});
+
+test("a city with traffic keeps its canvas when the view comes to rest; one where nothing moves is drawn finer", async () => {
+  for (const living of [true, false]) {
+    const listeners = [], view = Array.from({ length: 16 }, () => 0), scales = [];
+    const gl = { SYNC_STATUS: 1, SIGNALED: 2, SYNC_GPU_COMMANDS_COMPLETE: 3, fenceSync: () => ({}), getSyncParameter: () => 2, deleteSync() {}, flush() {} };
+    const cesiumWidget = { resize() {}, render() { listeners.forEach((listener) => listener()); } };
+    let scale = 1;
+    const viewer = { cesiumWidget, canvas: { style: {} }, camera: { viewMatrix: view }, get resolutionScale() { return scale; }, set resolutionScale(value) { if (value !== scale) scales.push(value); scale = value; }, isDestroyed: () => false,
+      scene: { context: { _gl: gl }, requestRender() {}, postRender: { addEventListener: (listener) => { listeners.push(listener); return () => {}; } } } };
+    globalThis.window ??= globalThis; globalThis.document ??= { hidden: false };
+    window.innerWidth = 1600; window.innerHeight = 900; window.devicePixelRatio = 1;
+    const pacer = new FramePacer(viewer);
+    pacer.measuring = true; pacer.living = living;
+    for (let i = 0; i < 6; i++) { view[0] = i; cesiumWidget.resize(); cesiumWidget.render(); }
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(scales.length, living ? 0 : 1, JSON.stringify(scales));
+    if (!living) assert.ok(scales[0] > 1);
+    pacer.dispose();
+  }
 });
 
 test("somebody in the streets who stops sees them go on as before: same resolution, picture after picture", () => {
