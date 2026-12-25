@@ -464,6 +464,8 @@ export class CityScenery {
     const { night, wet } = this.ground.uniforms;
     Object.assign(this.life, { night, wet, heights: this.heights, half: this.half, air: this.air, season: this.season, strung: this.strung, sunLocal: this.sunLocal });
   }
+  /** What makes a sound around the walker. */
+  get heard() { return { cars: this.streets?.traffic ?? null, ...(this.life?.company ?? { trees: 0, people: 0 }) }; }
   /** Trunks, posts and parked cars beside the walker. */
   readonly posts = (east: number, north: number): boolean => this.life?.solid(east, north) ?? false;
 

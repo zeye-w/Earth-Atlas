@@ -1,7 +1,8 @@
 import { t } from "../i18n";
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Check, Footprints, Gift, Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Flower2, Leaf, LoaderCircle, LogOut, Snowflake, Sun, TreeDeciduous, type LucideIcon } from "lucide-react";
-import { CITY_LIGHTS, getCityFestival, getCityLight, getCityNow, getCitySeason, getCityStatus, getCityWeather, isCityViewing, isCityWalking, steerWalk, walkCity, setCityFestival, visitFestival, setCityLight, setCitySeason, setCityWeather, subscribeCityStatus, viewedKind, type CityLight } from "../fireworks/cityContext";
+import { Check, Footprints, Gift, Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Flower2, Leaf, LoaderCircle, LogOut, Snowflake, Sun, TreeDeciduous, Volume2, VolumeX, type LucideIcon } from "lucide-react";
+import { CITY_LIGHTS, getCityFestival, getCityLight, getCityNow, getCitySeason, getCityStatus, getCityWeather, isCityViewing, isCityWalking, isStreetSoundOn, setStreetSound, steerWalk, walkCity, setCityFestival, visitFestival, setCityLight, setCitySeason, setCityWeather, subscribeCityStatus, viewedKind, type CityLight } from "../fireworks/cityContext";
+import { canSound } from "../fireworks/streetSound";
 import { CITY_SEASONS, CITY_WEATHERS, kindOf, type CitySeason, type CityWeather, type Season, type WeatherKind } from "../fireworks/cityWeather";
 import { CITY_FESTIVALS, type CityFestival, type Festival } from "../fireworks/cityFestival";
 import { Segmented } from "../ui/controls";
@@ -74,6 +75,13 @@ function WalkHint() {
   </>;
 }
 
+/** The street's sounds on or off. */
+function SoundButton() {
+  const on = useSyncExternalStore(subscribeCityStatus, isStreetSoundOn);
+  if (!canSound()) return null;
+  return <button type="button" className="city-menu-button city-sound" aria-pressed={on} aria-label={t("街头声音")} title={t(on ? "声音开" : "静音")} onClick={(event) => { event.currentTarget.blur(); setStreetSound(!on); }}>{on ? <Volume2 size={15} aria-hidden="true" /> : <VolumeX size={15} aria-hidden="true" />}</button>;
+}
+
 /** Over the globe while the 3D city view is open: its loading note, then light, weather and season; and the way out, since zooming out stops at the city's edge. */
 export function CityViewBar({ playing, onLeave }: { playing: boolean; onLeave: () => void }) {
   const viewing = useSyncExternalStore(subscribeCityStatus, isCityViewing);
@@ -94,7 +102,7 @@ export function CityViewBar({ playing, onLeave }: { playing: boolean; onLeave: (
         : <>
           <Segmented label="城市光照" options={launch ? CITY_LIGHTS.filter((value) => value !== "dusk") : CITY_LIGHTS} value={launch && light === "dusk" ? "day" : light} onChange={setCityLight} format={(value) => LIGHT_LABELS[value]} />
           {!launch && <>
-            <button type="button" className="city-menu-button city-walk" aria-pressed={walking} onClick={(event) => { event.currentTarget.blur(); walkCity(!walking); }}><Footprints size={15} aria-hidden="true" /><span>{t(walking ? "返回俯瞰" : "街头漫步")}</span></button>
+            <div className="city-foot"><button type="button" className="city-menu-button city-walk" aria-pressed={walking} onClick={(event) => { event.currentTarget.blur(); walkCity(!walking); }}><Footprints size={15} aria-hidden="true" /><span>{t(walking ? "返回俯瞰" : "街头漫步")}</span></button>{walking && <SoundButton />}</div>
             <Menu label={t("城市天气")} options={CITY_WEATHERS} value={weather} onChange={setCityWeather} icon={weather !== "live" ? WEATHER_ICONS[weather] : kind ? KIND_ICONS[kind] : Sun}
               caption={weather !== "live" ? t(WEATHER_LABELS[weather]) : current ?? t("实时天气")} format={(value) => t(WEATHER_LABELS[value])}
               note={current ? <>{t("当地：{0}", current)} · <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (CC BY 4.0)</> : weather === "live" ? t("暂时没有这一时刻的天气数据，按晴天显示") : null} />
