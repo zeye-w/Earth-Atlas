@@ -17,38 +17,64 @@ async function openCity(page: Page) {
   return bar;
 }
 
-test("one goes for a walk in a city with the keys, and Escape leads back above it", async ({ page }) => {
-  test.setTimeout(240_000);
+const PICTURE = process.env.WALK_PICTURE;
+
+test("one goes for a walk with the keys and the mouse, a map shows the way, and the menu leads back above", async ({ page }) => {
+  test.setTimeout(420_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const bar = await openCity(page);
   await bar.getByRole("button", { name: "街头漫步" }).click();
-  await expect(bar.getByRole("button", { name: "返回俯瞰" })).toBeVisible({ timeout: 30_000 });
+  const hud = page.locator(".walk-hud"), menu = page.getByRole("dialog", { name: "已暂停" });
+  await expect(hud.locator(".walk-radar")).toBeVisible({ timeout: 30_000 });
+  // The street alone: no panels, no bars.
+  for (const other of [".topbar", ".city-bar"]) await expect(page.locator(other)).toBeHidden();
   await expect(page.locator(".walk-hint")).toContainText("WASD");
   await expect(page.locator(".walk-stick")).toHaveCount(0);
-  // The street can be heard, and hushed with one click.
-  const sound = bar.getByRole("button", { name: "街头声音" });
-  await expect(sound).toHaveAttribute("aria-pressed", "true");
-  if (process.env.WALK_PICTURE) await page.screenshot({ path: process.env.WALK_PICTURE + ".desktop.png" });
-  await sound.click();
-  await expect(sound).toHaveAttribute("aria-pressed", "false");
-  await sound.click();
   await page.waitForTimeout(8_000);
+  const canvas = page.locator(".globe-mount canvas").first(), holds = () => page.evaluate(() => document.pointerLockElement instanceof HTMLCanvasElement);
+  if (!await holds()) await canvas.click({ position: { x: 640, y: 420 }, force: true });
+  await expect.poll(holds, { timeout: 15_000 }).toBe(true);
+  expect(await page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
+  if (PICTURE) await page.screenshot({ path: PICTURE + ".play.png" });
   await page.keyboard.down("KeyW");
   await page.waitForTimeout(2_500);
   await page.keyboard.up("KeyW");
-  // Down in the street the picture is not the one from above any more; light and weather stay at hand.
+  // The map: a landmark as the destination, then on with the way on the small map.
+  await page.keyboard.press("KeyM");
+  const map = page.getByRole("dialog", { name: "城市地图" });
+  await map.getByRole("button", { name: /伍尔沃斯大楼/ }).click();
+  await expect(map.getByRole("button", { name: "取消目的地" })).toBeVisible();
+  if (PICTURE) { await page.waitForTimeout(4_000); await page.screenshot({ path: PICTURE + ".map.png" }); }
+  await map.getByRole("button", { name: "出发" }).click();
+  await expect(hud.locator(".walk-goal")).toContainText("伍尔沃斯大楼");
+  await expect(hud.locator(".walk-goal b")).toHaveText(/\d (m|km)/);
+  if (PICTURE) { await page.waitForTimeout(3_000); await page.screenshot({ path: PICTURE + ".guide.png" }); }
+  // The menu: light and weather, the street's sounds, and the way back.
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeVisible();
+  expect(await holds()).toBe(false);
   await bar.getByRole("radio", { name: "夜晚" }).click();
   await expect(bar.getByRole("radio", { name: "夜晚" })).toBeChecked();
-  // The button just pressed does not keep the keys to itself.
+  const sound = bar.getByRole("button", { name: "街头声音" });
+  await expect(sound).toHaveAttribute("aria-pressed", "true");
+  await sound.click();
+  await expect(sound).toHaveAttribute("aria-pressed", "false");
+  if (PICTURE) { await page.waitForTimeout(3_000); await page.screenshot({ path: PICTURE + ".menu.png" }); }
+  await menu.getByRole("button", { name: "继续漫步" }).click();
+  await expect(menu).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await menu.getByRole("button", { name: "回到空中俯瞰" }).click();
   await expect(bar.getByRole("button", { name: "街头漫步" })).toBeVisible();
+  await expect(page.locator(".topbar")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
   // Again, and straight out of the city from the street.
   await bar.getByRole("button", { name: "街头漫步" }).click();
-  await expect(bar.getByRole("button", { name: "返回俯瞰" })).toBeVisible({ timeout: 30_000 });
+  await expect(hud).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("Escape");
   await bar.getByRole("button", { name: /离开城市/ }).click();
   await expect(bar).toHaveCount(0);
-  await expect(page.locator(".walk-hint")).toHaveCount(0);
+  await expect(hud).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -62,11 +88,15 @@ test.describe("on a phone", () => {
     await expect(stick).toBeVisible({ timeout: 30_000 });
     await expect(page.locator(".walk-hint")).toContainText("摇杆");
     const box = (await stick.boundingBox())!, knob = stick.locator("span");
-    for (const part of [box, ...await Promise.all((await bar.getByRole("button").all()).map(async (button) => (await button.boundingBox())!))]) expect(part.x >= 0 && part.x + part.width <= 390 && part.y + part.height <= 844).toBe(true);
+    for (const part of [box, ...await Promise.all((await page.locator(".walk-hud button").all()).map(async (button) => (await button.boundingBox())!))]) expect(part.x >= 0 && part.x + part.width <= 390 && part.y + part.height <= 844).toBe(true);
     await stick.dispatchEvent("pointerdown", { pointerId: 7, pointerType: "touch", clientX: box.x + box.width / 2, clientY: box.y + 12 });
     await expect(knob).toHaveAttribute("style", /translate\(/);
     await stick.dispatchEvent("pointerup", { pointerId: 7, pointerType: "touch" });
     await expect(knob).not.toHaveAttribute("style", /translate\(/);
-    if (process.env.WALK_PICTURE) { await page.waitForTimeout(9_000); await page.screenshot({ path: process.env.WALK_PICTURE }); }
+    if (PICTURE) { await page.waitForTimeout(9_000); await page.screenshot({ path: PICTURE + ".phone.png" }); }
+    await page.getByRole("button", { name: "打开地图" }).tap();
+    const map = page.getByRole("dialog", { name: "城市地图" }), low = (await map.boundingBox())!;
+    expect(low.x >= 0 && low.x + low.width <= 390 && low.y + low.height <= 844).toBe(true);
+    if (PICTURE) { await page.waitForTimeout(3_000); await page.screenshot({ path: PICTURE + ".phonemap.png" }); }
   });
 });

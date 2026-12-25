@@ -6,6 +6,7 @@ import { canSound } from "../fireworks/streetSound";
 import { CITY_SEASONS, CITY_WEATHERS, kindOf, type CitySeason, type CityWeather, type Season, type WeatherKind } from "../fireworks/cityWeather";
 import { CITY_FESTIVALS, type CityFestival, type Festival } from "../fireworks/cityFestival";
 import { Segmented } from "../ui/controls";
+import { startWalking, WalkHud } from "./WalkHud";
 
 const LIGHT_LABELS: Record<CityLight, string> = { day: "白天", dusk: "黄昏", night: "夜晚", live: "实时" };
 const WEATHER_LABELS: Record<CityWeather, string> = { live: "实时天气", clear: "晴天", rain: "雨天", snow: "雪天", fog: "雾天" };
@@ -65,16 +66,6 @@ function WalkStick() {
   );
 }
 
-/** How to get about on foot; goes away by itself. */
-function WalkHint() {
-  const [shown, setShown] = useState(true), touch = window.matchMedia("(pointer: coarse)").matches;
-  useEffect(() => { const timer = window.setTimeout(() => setShown(false), 11_000); return () => window.clearTimeout(timer); }, []);
-  return <>
-    {shown && <p className="walk-hint" role="status">{t(touch ? "左下角摇杆行走 · 拖动画面看四周 · 点地面走过去" : "WASD 或方向键行走 · Shift 快跑 · 拖动画面看四周 · 点地面走过去 · Esc 返回")}</p>}
-    {touch && <WalkStick />}
-  </>;
-}
-
 /** The street's sounds on or off. */
 function SoundButton() {
   const on = useSyncExternalStore(subscribeCityStatus, isStreetSoundOn);
@@ -95,14 +86,14 @@ export function CityViewBar({ playing, onLeave }: { playing: boolean; onLeave: (
   const feast = festival === "live" ? (season === "live" || season === "winter" ? now.festival : null) : festival === "none" ? null : festival;
   const current = kind ? t(KIND_LABELS[kind]) + (now.weather!.temperature === null ? "" : " " + Math.round(now.weather!.temperature) + "°C") : null;
   return <>
-    {walking && <WalkHint />}
+    {walking && <><WalkHud weather={weather === "live" ? current : t(WEATHER_LABELS[weather])} />{window.matchMedia("(pointer: coarse)").matches && <WalkStick />}</>}
     <div className={walking ? "city-bar is-walking" : "city-bar"} title={status === "ready" ? t("除“实时”外，光照、天气、季节和节日装扮均为示意") : undefined}>
       {status === "loading" ? <p role="status"><LoaderCircle size={14} aria-hidden="true" />{t("正在加载三维建筑…")}</p>
         : status === "failed" ? <p role="alert">{t("三维建筑加载失败，请稍后再试")}</p>
         : <>
           <Segmented label="城市光照" options={launch ? CITY_LIGHTS.filter((value) => value !== "dusk") : CITY_LIGHTS} value={launch && light === "dusk" ? "day" : light} onChange={setCityLight} format={(value) => LIGHT_LABELS[value]} />
           {!launch && <>
-            <div className="city-foot"><button type="button" className="city-menu-button city-walk" aria-pressed={walking} onClick={(event) => { event.currentTarget.blur(); walkCity(!walking); }}><Footprints size={15} aria-hidden="true" /><span>{t(walking ? "返回俯瞰" : "街头漫步")}</span></button>{walking && <SoundButton />}</div>
+            <div className="city-foot"><button type="button" className="city-menu-button city-walk" aria-pressed={walking} onClick={(event) => { event.currentTarget.blur(); if (walking) walkCity(false); else startWalking(); }}><Footprints size={15} aria-hidden="true" /><span>{t(walking ? "返回俯瞰" : "街头漫步")}</span></button>{walking && <SoundButton />}</div>
             <Menu label={t("城市天气")} options={CITY_WEATHERS} value={weather} onChange={setCityWeather} icon={weather !== "live" ? WEATHER_ICONS[weather] : kind ? KIND_ICONS[kind] : Sun}
               caption={weather !== "live" ? t(WEATHER_LABELS[weather]) : current ?? t("实时天气")} format={(value) => t(WEATHER_LABELS[value])}
               note={current ? <>{t("当地：{0}", current)} · <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (CC BY 4.0)</> : weather === "live" ? t("暂时没有这一时刻的天气数据，按晴天显示") : null} />

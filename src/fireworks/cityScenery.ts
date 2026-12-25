@@ -16,6 +16,8 @@ import type { StreetSet } from "./streetPlaces.ts";
 import type { WalkGrid } from "./walkGrid.ts";
 
 let people: Promise<AvatarSet> | null = null, peopleEast = false, shops: Promise<ImageBitmap> | null = null;
+/** A drawn map, its first row the southernmost, and the landmark in the middle of a show if the plan names one. */
+export type CityMap = Extract<PlanReply, { type: "map" }>;
 export interface Walkable { grid: WalkGrid; set: StreetSet }
 import type { Festival, FestivePlaces } from "./cityFestival.ts";
 import { CityTerrain, LEVEL } from "./cityTerrain.ts";
@@ -90,10 +92,12 @@ export class CityScenery {
   private lamps: Float32Array | null = null;
   private festivePlaces: FestivePlaces | null = null;
   private walkable: Promise<Walkable> | null = null;
+  private readonly mapWaits: Array<(map: CityMap) => void> = [];
   private readonly walkWaits: Array<(found: Walkable) => void> = [];
   private life: StreetLife | null = null;
   private treePlaces = new Float32Array(0);
-  private net: StreetNet | null = null;
+  /** The streets, once they are known. */
+  net: StreetNet | null = null;
   private festiveAsked = false;
   /** Middle, reach and strength of the great tree's light on the ground. */
   private readonly glow = new Cartesian4();
@@ -390,6 +394,9 @@ export class CityScenery {
         this.festivePlaces = reply.places;
       } else if (reply.type === "walk") {
         this.walkWaits.splice(0).forEach((resolve) => resolve({ grid: reply.grid, set: reply.set }));
+      } else if (reply.type === "map") {
+        // Answered in the order asked.
+        this.mapWaits.shift()?.(reply);
       } else if (reply.type === "shade") {
         this.mountains?.setShades(reply.shades);
       } else if (reply.type === "light") {
@@ -443,6 +450,8 @@ export class CityScenery {
     return this.walkable ??= new Promise((resolve) => { this.walkWaits.push(resolve); this.send({ type: "walk" }); });
   }
 
+  /** A part of the city as a map, `size` pixels a side. */
+  drawMap(window: PlanWindow, size: number): Promise<CityMap> { return new Promise((resolve) => { this.mapWaits.push(resolve); this.send({ type: "map", window, size }); }); }
   /** How many of the most people are about: see streetCrowd.ts. */
   busy = 1;
   /** Somebody is in the streets there, or nobody: people, cars, trees and pavements close by come with them. */

@@ -400,6 +400,20 @@ export function drawPlan(plan: CityPlan, size: number, window = wholePlan(plan))
   return canvas;
 }
 
+/** A map to find one's way by, not a likeness: dark ground, lighter blocks, light streets. The first row is the southernmost, as in all plans here. */
+export function drawMap(plan: CityPlan, size: number, window = wholePlan(plan)): OffscreenCanvas {
+  const [canvas, context] = planCanvas(window, size, "#20262d"), least = 1.6 * 2 * window.half / size;
+  const wide = (more: number) => (kind: number, lanes: number) => Math.max(roadWidth(kind, lanes) * 1.15 + more, least + more);
+  fillAreas(context, plan.grass, plan.unit, "#2c3f33", window);
+  fillAreas(context, plan.wooded, plan.unit, "#2c3f33", window);
+  fillAreas(context, plan.water, plan.unit, "#28506b", window);
+  fillAreas(context, plan.buildings.map(([, , , , , rings]) => rings), plan.unit, "#39424c", window);
+  strokeRoads(context, plan, [5], "#4c5661", window, wide(0));
+  strokeRoads(context, plan, [4, 3], "#78838f", window, wide(0));
+  strokeRoads(context, plan, [2, 1, 0], "#a9b3bd", window, wide(0));
+  return canvas;
+}
+
 /**
  * Light on the ground, one kind per colour channel: red, the buildings'
  * shadows (`shadow`: metres east and north per metre of height; null for

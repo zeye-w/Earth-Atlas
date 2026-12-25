@@ -23,6 +23,8 @@ export const stepLength = (speed: number): number => 1.65 + 1.15 * Math.min(1, M
 /** Kept from walls, so that they are never cut open by the near plane. */
 const BODY_M = 1.25, STEP_M = 0.35;
 const LOOK_UP = 1.35, LOOK_DOWN = -1.1;
+/** Radians for each pixel the mouse is moved while the picture holds it; more at once than this is a slip of the browser. */
+const MOUSE_LOOK = 0.0021, MOUSE_SLIP = 400;
 /** As far as a click may send one. */
 const CLICK_REACH_M = 140;
 
@@ -112,7 +114,7 @@ const smooth = (t: number) => { const s = Math.min(1, Math.max(0, t)); return s 
 interface Pose { x: number; y: number; z: number; heading: number; pitch: number }
 interface Trip { from: Pose; to: Pose; since: number; long: number; down: boolean; done: () => void }
 
-export interface WalkOptions { blocked: Blocked; /** Slim things, which one can pass closely. */ posts: Blocked; ground: (east: number, north: number) => number; reach: number; /** The camera's place before; its pitch looks down. */ from: View; start: Walker; /** Esc was pressed. */ onQuit: () => void; still: boolean }
+export interface WalkOptions { blocked: Blocked; /** Slim things, which one can pass closely. */ posts: Blocked; ground: (east: number, north: number) => number; reach: number; /** The camera's place before; its pitch looks down. */ from: View; start: Walker; still: boolean }
 
 export class CityWalk {
   readonly walker: Walker;
@@ -120,6 +122,8 @@ export class CityWalk {
   stick: Stride = { ahead: 0, right: 0 };
   /** Metres above the ground there: many while it still comes down. */
   height = 1_000;
+  /** Stands still while a menu or the map is open. */
+  private paused = false;
   /** Steps taken; a foot comes down halfway through each. */
   steps = 0;
   private readonly viewer: Viewer;
@@ -155,11 +159,20 @@ export class CityWalk {
       this.removers.push(() => canvas.removeEventListener(name, only, { capture: true }));
     };
     on("pointerdown", (event) => {
-      if (this.hand) return;
+      if (this.hand || this.paused || document.pointerLockElement === canvas) return;
       this.hand = { id: event.pointerId, x: event.clientX, y: event.clientY, since: performance.now(), far: 0 };
       try { canvas.setPointerCapture(event.pointerId); } catch { /* a synthetic pointer cannot be captured */ }
     });
     on("pointermove", (event) => {
+      if (document.pointerLockElement === canvas) {
+        // The mouse is the head now, not a hand on the picture: to the right is to the right.
+        const { movementX: x, movementY: y } = event;
+        if (this.paused || this.trip || Math.abs(x) + Math.abs(y) > MOUSE_SLIP) return;
+        this.goal.heading += x * MOUSE_LOOK;
+        this.goal.pitch = Math.min(LOOK_UP, Math.max(LOOK_DOWN, this.goal.pitch - y * MOUSE_LOOK));
+        this.wake();
+        return;
+      }
       const { hand } = this;
       if (!hand || hand.id !== event.pointerId) return;
       const dx = event.clientX - hand.x, dy = event.clientY - hand.y;
@@ -174,7 +187,8 @@ export class CityWalk {
       const { hand } = this;
       if (!hand || hand.id !== event.pointerId) return;
       this.hand = null;
-      if (event.type === "pointerup" && hand.far < 8 && performance.now() - hand.since < 450) this.goTo(event.clientX, event.clientY);
+      // With a mouse a click takes hold of the picture instead (WalkHud.tsx).
+      if (event.type === "pointerup" && event.pointerType !== "mouse" && hand.far < 8 && performance.now() - hand.since < 450) this.goTo(event.clientX, event.clientY);
     };
     for (const name of ["pointerup", "pointercancel", "lostpointercapture"] as const) on(name, release);
     on("wheel", (event) => event.preventDefault());
@@ -186,7 +200,7 @@ export class CityWalk {
       if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
       // An open menu or a text field keeps its keys.
       if (at?.closest?.("input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable], .city-menu-list, [role=dialog]")) return;
-      if (event.code === "Escape") { if (!document.querySelector('[aria-expanded="true"].city-menu-button')) options.onQuit(); return; }
+      if (this.paused) return;
       if (!(event.code in KEYS) && !(event.code in TURNS) && !event.code.startsWith("Shift")) return;
       if (!event.code.startsWith("Shift")) event.preventDefault();
       this.held.add(event.code);
@@ -203,6 +217,9 @@ export class CityWalk {
 
   /** Whether it goes back up, or is done. */
   get leaving(): boolean { return this.ended || Boolean(this.trip && !this.trip.down); }
+
+  /** Menus and the map take the keys and the mouse, or give them back. */
+  setPaused(on: boolean): void { this.paused = on; this.hand = null; if (on) { this.held.clear(); this.stick = { ahead: 0, right: 0 }; this.target = null; } this.wake(); }
 
   setStick(ahead: number, right: number): void { this.stick = { ahead, right }; if (ahead || right) this.target = null; this.wake(); }
 
