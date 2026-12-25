@@ -6,6 +6,16 @@ import {
 import { Sampler as CesiumSampler, Texture as CesiumTexture } from "cesium";
 import { CityBuildings } from "./cityBuildings.ts";
 import { CityFestive } from "./cityFestive.ts";
+import { treeSize } from "./cityFestival.ts";
+import type { StreetNet } from "./cityTraffic.ts";
+import type { Blocked } from "./cityWalk.ts";
+import { loadAvatars, type AvatarSet } from "./avatars.ts";
+import { StreetLife } from "./streetLife.ts";
+import type { StreetSet } from "./streetPlaces.ts";
+import type { WalkGrid } from "./walkGrid.ts";
+
+let people: Promise<AvatarSet> | null = null;
+export interface Walkable { grid: WalkGrid; set: StreetSet }
 import type { Festival, FestivePlaces } from "./cityFestival.ts";
 import { CityTerrain, LEVEL } from "./cityTerrain.ts";
 import { gentleGround, groundAt, type Terrain } from "./terrain.ts";
@@ -56,7 +66,7 @@ const REFINE_AFTER_MS = 250;
 
 /** The piece of ground to draw finer: about what fills the lower half of the picture, in three steps of size. */
 export function detailWindow(east: number, north: number, distance: number): PlanWindow {
-  return { x: Math.round(east), y: Math.round(north), half: distance < 700 ? 350 : distance < 1_500 ? 700 : 1_400 };
+  return { x: Math.round(east), y: Math.round(north), half: distance < 100 ? 200 : distance < 700 ? 350 : distance < 1_500 ? 700 : 1_400 };
 }
 
 export interface SceneryOptions {
@@ -78,6 +88,11 @@ export class CityScenery {
   private festive: CityFestive | null = null;
   private lamps: Float32Array | null = null;
   private festivePlaces: FestivePlaces | null = null;
+  private walkable: Promise<Walkable> | null = null;
+  private readonly walkWaits: Array<(found: Walkable) => void> = [];
+  private life: StreetLife | null = null;
+  private treePlaces = new Float32Array(0);
+  private net: StreetNet | null = null;
   private festiveAsked = false;
   /** Middle, reach and strength of the great tree's light on the ground. */
   private readonly glow = new Cartesian4();
@@ -138,6 +153,13 @@ export class CityScenery {
         vec3 color = mix(base.rgb, mix(texture(plan, uv).rgb, texture(fine, fineUv).rgb, close), inside);
         float bare_ground = leafy * inside * (1.0 - smoothstep(0.012, 0.045, distance(color, base.rgb)));
         vec3 lit = mix(texture(light, uv).rgb, texture(fineLight, fineUv).rgb, close) * inside;
+        // Under a tree the Sun comes through the leaves in spots; only seen from the pavement.
+        float strolling = 1.0 - smoothstep(4.0, 30.0, cityAir.w);
+        if (strolling > 0.0 && lit.r > 0.03 && lit.r < 0.86) {
+          float leaves = 0.50 * groundNoise(metres * 1.3) + 0.32 * groundNoise(metres * 3.1 + 5.0) + 0.18 * groundNoise(metres * 7.7);
+          float crown = smoothstep(0.03, 0.42, lit.r) * (1.0 - smoothstep(0.62, 0.86, lit.r));
+          lit.r = mix(lit.r, clamp(lit.r * 0.30 + smoothstep(0.62, 0.34, leaves) * 1.25 * smoothstep(0.0, 0.5, lit.r + 0.25 * leaves), 0.0, 1.0), crown * strolling * (1.0 - 0.75 * season.z));
+        }
         // Beyond the plan the city goes on, too far off to make out: roofs, streets and gardens as one mottled tone.
         float outside = 1.0 - max(inside, wild);
         if (outside > 0.0) {
@@ -169,6 +191,9 @@ export class CityScenery {
         float road = 1.0 - smoothstep(0.42, 0.50, max(color.r, color.b));
         float paved = 1.0 - smoothstep(0.03, 0.09, max(color.g, color.r) - color.b);
         color *= 0.80 + 0.40 * wear;
+        // Grain of asphalt and stone, blades of grass: only underfoot.
+        float underfoot = 1.0 - smoothstep(7.0, 34.0, far);
+        if (underfoot > 0.0) color *= 1.0 + underfoot * mix(0.55, 0.26, paved) * (0.5 * groundNoise(metres * mix(vec2(9.0, 23.0), vec2(16.0), paved)) + 0.5 * groundNoise(metres * mix(vec2(31.0, 12.0), vec2(47.0), paved)) - 0.5);
         // Slabs on pavements and squares.
         vec2 slab = abs(fract(metres / 3.0) - 0.5);
         color *= 1.0 - 0.13 * paved * (1.0 - smoothstep(90.0, 320.0, far)) * step(0.55, color.r + 0.1) * smoothstep(0.485, 0.495, max(slab.x, slab.y));
@@ -205,8 +230,14 @@ export class CityScenery {
           vec3 mirrored = normalize(vec3(ray.xy + ripple, abs(ray.z) + 0.01));
           vec3 zenith = mix(mix(vec3(0.40, 0.51, 0.64), vec3(0.02, 0.025, 0.05), night), vec3(0.27, 0.27, 0.42), cityAir.x);
           vec3 seen = mix(cityHaze(night), mix(zenith, cityHaze(night) * 0.9, max(cityAir.y, cityAir.z)), smoothstep(0.0, 0.7, mirrored.z));
-          float t = 12.0;
-          for (int i = 0; i < 18; i++) {
+          // For somebody standing in the street the roof map is too coarse: house fronts as a soft band, their lights drawn out towards the eye.
+          float afoot = 1.0 - smoothstep(4.0, 22.0, cityAir.w), t = 12.0;
+          if (afoot > 0.0) {
+            float bearing = atan(mirrored.y, mirrored.x), front = 1.0 - smoothstep(0.22, 0.62, mirrored.z + 0.10 * groundNoise(vec2(bearing * 6.0, 2.0)));
+            float lights = smoothstep(0.52, 0.80, groundNoise(vec2(bearing * 26.0, 7.0))) * (1.0 - smoothstep(0.05, 0.35, mirrored.z));
+            seen = mix(seen, mix(vec3(0.33, 0.35, 0.36), vec3(0.055, 0.050, 0.055) + vec3(0.62, 0.42, 0.22) * lights, night), front * 0.9 * afoot);
+          }
+          if (afoot < 1.0) for (int i = 0; i < 18; i++) {
             vec3 at_mirror = vec3(metres, 0.0) + mirrored * t;
             float roof = textureLod(heights, at_mirror.xy / (2.0 * half) + 0.5, 0.0).r * 637.5;
             if (roof > at_mirror.z + 1.0) {
@@ -256,8 +287,14 @@ export class CityScenery {
         vec3 high = mix(mix(vec3(0.20, 0.44, 0.79), vec3(0.012, 0.018, 0.045), night), vec3(0.15, 0.19, 0.38), cityAir.x);
         vec3 color = mix(cityHaze(night), high, pow(smoothstep(0.0, 0.62, up), 0.55));
         vec2 p = vec2(cos(turn), sin(turn)) * cos(angle) / (up + 0.12);
-        float cloud = 0.5 * skyNoise(p * 1.7 + 3.0) + 0.27 * skyNoise(p * 3.9) + 0.15 * skyNoise(p * 8.3) + 0.08 * skyNoise(p * 17.0);
-        color = mix(color, mix(vec3(0.96, 0.97, 0.98), vec3(0.05, 0.055, 0.08), night), smoothstep(0.52, 0.74, cloud) * smoothstep(0.015, 0.14, up) * 0.86 * (1.0 - cityAir.x));
+        // Heaps with ragged edges: bent by a slower noise, down to small wisps.
+        vec2 bent = p + 0.35 * vec2(skyNoise(p * 1.1 + 9.0), skyNoise(p * 1.1 + 21.0));
+        float cloud = 0.46 * skyNoise(bent * 1.7 + 3.0) + 0.26 * skyNoise(bent * 3.9) + 0.14 * skyNoise(bent * 8.3) + 0.07 * skyNoise(bent * 17.0) + 0.045 * skyNoise(bent * 36.0) + 0.025 * skyNoise(bent * 75.0);
+        // Thicker towards the Sun means shade on this side.
+        vec2 sunward = bent + normalize(sun.xy + 1e-4) * 0.16;
+        float beyond = 0.46 * skyNoise(sunward * 1.7 + 3.0) + 0.26 * skyNoise(sunward * 3.9) + 0.14 * skyNoise(sunward * 8.3) + 0.07;
+        float shaded = smoothstep(-0.08, 0.16, beyond - cloud) * 0.6 + 0.4 * smoothstep(0.58, 0.82, cloud);
+        color = mix(color, mix(mix(vec3(1.0, 0.99, 0.97), vec3(0.66, 0.71, 0.79), shaded), vec3(0.05, 0.055, 0.08), night), smoothstep(0.52, 0.68, cloud) * smoothstep(0.015, 0.14, up) * 0.86 * (1.0 - cityAir.x));
         // Clouds catch the low Sun from below.
         color = mix(color, mix(vec3(0.44, 0.33, 0.46), vec3(1.0, 0.52, 0.34), smoothstep(-0.5, 0.9, cityToward) * (1.0 - 0.6 * up)), cityAir.x * smoothstep(0.46, 0.74, cloud) * smoothstep(0.01, 0.14, up) * 0.8);
         // The air is bright around the Sun.
@@ -316,6 +353,7 @@ export class CityScenery {
         this.streets = this.viewer.scene.primitives.add(new CityStreets(reply.things, this.options.cars, this.frame, this.standing)) as CityStreets;
         this.streets.show = this.visible;
         this.lamps = reply.things.lamps ?? null;
+        this.net = reply.things.net ?? null;
         this.behind();
       } else if (reply.type === "terrain") {
         const { terrain } = reply;
@@ -328,6 +366,8 @@ export class CityScenery {
         this.behind();
       } else if (reply.type === "festival") {
         this.festivePlaces = reply.places;
+      } else if (reply.type === "walk") {
+        this.walkWaits.splice(0).forEach((resolve) => resolve({ grid: reply.grid, set: reply.set }));
       } else if (reply.type === "shade") {
         this.mountains?.setShades(reply.shades);
       } else if (reply.type === "light") {
@@ -351,7 +391,8 @@ export class CityScenery {
         this.ground.uniforms.heights = this.heights;
         if (reply.outpost) this.ground.uniforms.outpost = new Cartesian3(...reply.outpost);
         if (reply.trees.length) {
-          this.trees = this.viewer.scene.primitives.add(new CityStreets({ trees: Float32Array.from(reply.trees.flatMap(({ x, y, height, tone }) => [x, y, height, tone])) }, 0, this.frame, this.standing)) as CityStreets;
+          this.treePlaces = Float32Array.from(reply.trees.flatMap(({ x, y, height, tone }) => [x, y, height, tone]));
+          this.trees = this.viewer.scene.primitives.add(new CityStreets({ trees: this.treePlaces }, 0, this.frame, this.standing)) as CityStreets;
           this.trees.show = this.visible;
         }
         this.behind();
@@ -368,10 +409,50 @@ export class CityScenery {
   private behind(): void {
     if (this.mountains) this.viewer.scene.primitives.raiseToTop(this.mountains);
     for (const primitive of this.primitives.slice(0, 2)) this.viewer.scene.primitives.raiseToTop(primitive);
+    // Shades lie on the ground.
+    if (this.life) this.viewer.scene.primitives.raiseToTop(this.life.shades);
   }
 
   /** Ground heights for what stands in the streets, or null where it is level. */
   private get standing(): ((x: number, y: number) => number) | null { const { terrain } = this; return terrain && ((x, y) => groundAt(terrain, x, y)); }
+
+  /** Where one can go on foot; worked out when first asked for. */
+  walkGrid(): Promise<Walkable> {
+    return this.walkable ??= new Promise((resolve) => { this.walkWaits.push(resolve); this.send({ type: "walk" }); });
+  }
+
+  /** Somebody is in the streets there, or nobody: people, cars, trees and pavements close by come with them. */
+  setWalker(walker: { east: number; north: number } | null, set?: StreetSet, blocked?: Blocked): void {
+    if (walker && !this.life && set && blocked) {
+      const { primitives } = this.viewer.scene, small = window.innerWidth < 760;
+      this.life = primitives.add(new StreetLife({ set, trees: this.treePlaces, net: this.net, streets: this.streets, frame: this.frame, blocked, ground: this.standing, east: walker.east, north: walker.north, people: this.options.terrain ? 34 : small ? 60 : 110, small })) as StreetLife;
+      primitives.add(this.life.shades);
+      this.behind();
+      const { life } = this;
+      // Kept for the next walk.
+      people ??= loadAvatars(small ? 6 : 14);
+      people.then((cast) => { if (this.life === life) { life.setCast(cast); this.viewer.scene.requestRender(); } }, (error) => { people = null; console.warn("Nobody about in the streets.", error); });
+    } else if (!walker && this.life) {
+      const { primitives } = this.viewer.scene;
+      primitives.remove(this.life.shades); primitives.remove(this.life);
+      this.life = null;
+    }
+    for (const things of [this.trees, this.streets]) if (things) things.onFoot = this.life !== null;
+    if (!this.life || !walker) return;
+    this.life.walker = { east: walker.east, north: walker.north };
+    const { night, wet } = this.ground.uniforms;
+    Object.assign(this.life, { night, wet, heights: this.heights, half: this.half, air: this.air, season: this.season, strung: this.strung, sunLocal: this.sunLocal });
+  }
+  /** Trunks, posts and parked cars beside the walker. */
+  readonly posts = (east: number, north: number): boolean => this.life?.solid(east, north) ?? false;
+
+  /** Stalls, and the great tree or lanterns: places not to walk into, x, y and radius. */
+  get festiveBodies(): Array<[number, number, number]> {
+    const { festive, festivePlaces: places } = this;
+    if (!festive || !places) return [];
+    const { spot, stalls } = places;
+    return [[spot.x, spot.y, treeSize(spot.clear).wide * 0.86], ...Array.from({ length: stalls.length / 3 }, (_, i): [number, number, number] => [stalls[i * 3], stalls[i * 3 + 1], 1.4])];
+  }
 
   private send(request: PlanRequest): void { this.worker?.postMessage(request); }
 
@@ -485,6 +566,7 @@ export class CityScenery {
     this.worker?.terminate();
     this.worker = null;
     if (this.viewer.isDestroyed()) return;
+    this.setWalker(null);
     if (this.buildings) this.viewer.scene.primitives.remove(this.buildings);
     this.buildings = null;
     for (const things of [this.streets, this.trees]) if (things) this.viewer.scene.primitives.remove(things);

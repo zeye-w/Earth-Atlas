@@ -1,7 +1,7 @@
 import { t } from "../i18n";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Check, Gift, Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Flower2, Leaf, LoaderCircle, LogOut, Snowflake, Sun, TreeDeciduous, type LucideIcon } from "lucide-react";
-import { CITY_LIGHTS, getCityFestival, getCityLight, getCityNow, getCitySeason, getCityStatus, getCityWeather, isCityViewing, setCityFestival, visitFestival, setCityLight, setCitySeason, setCityWeather, subscribeCityStatus, viewedKind, type CityLight } from "../fireworks/cityContext";
+import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { Check, Footprints, Gift, Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Flower2, Leaf, LoaderCircle, LogOut, Snowflake, Sun, TreeDeciduous, type LucideIcon } from "lucide-react";
+import { CITY_LIGHTS, getCityFestival, getCityLight, getCityNow, getCitySeason, getCityStatus, getCityWeather, isCityViewing, isCityWalking, steerWalk, walkCity, setCityFestival, visitFestival, setCityLight, setCitySeason, setCityWeather, subscribeCityStatus, viewedKind, type CityLight } from "../fireworks/cityContext";
 import { CITY_SEASONS, CITY_WEATHERS, kindOf, type CitySeason, type CityWeather, type Season, type WeatherKind } from "../fireworks/cityWeather";
 import { CITY_FESTIVALS, type CityFestival, type Festival } from "../fireworks/cityFestival";
 import { Segmented } from "../ui/controls";
@@ -42,25 +42,59 @@ function Menu<T extends string>({ label, options, value, onChange, icon: Icon, c
   );
 }
 
+/** A stick under the thumb: pushed ahead one walks, to the rim one runs. */
+function WalkStick() {
+  const [knob, setKnob] = useState<[number, number] | null>(null), id = useRef(-1);
+  useEffect(() => () => steerWalk(0, 0), []);
+  const move = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect(), reach = box.width * 0.36;
+    const x = (event.clientX - box.left - box.width / 2) / reach, y = (event.clientY - box.top - box.height / 2) / reach, long = Math.max(1, Math.hypot(x, y));
+    setKnob([x / long * reach, y / long * reach]);
+    // Nothing for a thumb that only rests there.
+    const push = Math.hypot(x / long, y / long), share = push < 0.15 ? 0 : 0.85;
+    steerWalk(-y / long * share, x / long * share);
+  };
+  const stop = (event: ReactPointerEvent<HTMLDivElement>) => { if (event.pointerId !== id.current) return; id.current = -1; setKnob(null); steerWalk(0, 0); };
+  return (
+    <div className="walk-stick" role="application" aria-label={t("行走摇杆")}
+      onPointerDown={(event) => { if (id.current !== -1) return; id.current = event.pointerId; move(event); try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* a synthetic pointer cannot be captured */ } }}
+      onPointerMove={(event) => { if (event.pointerId === id.current) move(event); }} onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop}>
+      <span style={knob ? { transform: `translate(${knob[0]}px, ${knob[1]}px)` } : undefined} />
+    </div>
+  );
+}
+
+/** How to get about on foot; goes away by itself. */
+function WalkHint() {
+  const [shown, setShown] = useState(true), touch = window.matchMedia("(pointer: coarse)").matches;
+  useEffect(() => { const timer = window.setTimeout(() => setShown(false), 11_000); return () => window.clearTimeout(timer); }, []);
+  return <>
+    {shown && <p className="walk-hint" role="status">{t(touch ? "左下角摇杆行走 · 拖动画面看四周 · 点地面走过去" : "WASD 或方向键行走 · Shift 快跑 · 拖动画面看四周 · 点地面走过去 · Esc 返回")}</p>}
+    {touch && <WalkStick />}
+  </>;
+}
+
 /** Over the globe while the 3D city view is open: its loading note, then light, weather and season; and the way out, since zooming out stops at the city's edge. */
 export function CityViewBar({ playing, onLeave }: { playing: boolean; onLeave: () => void }) {
   const viewing = useSyncExternalStore(subscribeCityStatus, isCityViewing);
   const status = useSyncExternalStore(subscribeCityStatus, getCityStatus);
   const light = useSyncExternalStore(subscribeCityStatus, getCityLight);
   const weather = useSyncExternalStore(subscribeCityStatus, getCityWeather), season = useSyncExternalStore(subscribeCityStatus, getCitySeason), festival = useSyncExternalStore(subscribeCityStatus, getCityFestival);
-  const now = useSyncExternalStore(subscribeCityStatus, getCityNow), launch = viewedKind() === "launch";
+  const now = useSyncExternalStore(subscribeCityStatus, getCityNow), launch = viewedKind() === "launch", walking = useSyncExternalStore(subscribeCityStatus, isCityWalking);
   // Out of the way of a show, except to say what it is waiting for.
   if (!viewing || (playing && status !== "loading")) return null;
   const kind = now.weather ? kindOf(now.weather.code) : null, shown = season === "live" ? now.season : season;
   const feast = festival === "live" ? (season === "live" || season === "winter" ? now.festival : null) : festival === "none" ? null : festival;
   const current = kind ? t(KIND_LABELS[kind]) + (now.weather!.temperature === null ? "" : " " + Math.round(now.weather!.temperature) + "°C") : null;
-  return (
-    <div className="city-bar" title={status === "ready" ? t("除“实时”外，光照、天气、季节和节日装扮均为示意") : undefined}>
+  return <>
+    {walking && <WalkHint />}
+    <div className={walking ? "city-bar is-walking" : "city-bar"} title={status === "ready" ? t("除“实时”外，光照、天气、季节和节日装扮均为示意") : undefined}>
       {status === "loading" ? <p role="status"><LoaderCircle size={14} aria-hidden="true" />{t("正在加载三维建筑…")}</p>
         : status === "failed" ? <p role="alert">{t("三维建筑加载失败，请稍后再试")}</p>
         : <>
           <Segmented label="城市光照" options={launch ? CITY_LIGHTS.filter((value) => value !== "dusk") : CITY_LIGHTS} value={launch && light === "dusk" ? "day" : light} onChange={setCityLight} format={(value) => LIGHT_LABELS[value]} />
           {!launch && <>
+            <button type="button" className="city-menu-button city-walk" aria-pressed={walking} onClick={(event) => { event.currentTarget.blur(); walkCity(!walking); }}><Footprints size={15} aria-hidden="true" /><span>{t(walking ? "返回俯瞰" : "街头漫步")}</span></button>
             <Menu label={t("城市天气")} options={CITY_WEATHERS} value={weather} onChange={setCityWeather} icon={weather !== "live" ? WEATHER_ICONS[weather] : kind ? KIND_ICONS[kind] : Sun}
               caption={weather !== "live" ? t(WEATHER_LABELS[weather]) : current ?? t("实时天气")} format={(value) => t(WEATHER_LABELS[value])}
               note={current ? <>{t("当地：{0}", current)} · <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (CC BY 4.0)</> : weather === "live" ? t("暂时没有这一时刻的天气数据，按晴天显示") : null} />
@@ -73,5 +107,5 @@ export function CityViewBar({ playing, onLeave }: { playing: boolean; onLeave: (
         </>}
       <button type="button" className="city-leave" onClick={onLeave} aria-label={t(launch ? "离开发射场" : "离开城市")}><LogOut size={13} aria-hidden="true" /><span>{t(launch ? "离开发射场" : "离开城市")}</span></button>
     </div>
-  );
+  </>;
 }

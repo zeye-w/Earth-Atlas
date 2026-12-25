@@ -13,7 +13,7 @@ export class AreaGrid {
   private readonly cell: number;
   constructor(half: number, cell: number) { this.half = half; this.cell = cell; this.side = Math.ceil(2 * half / cell); this.cells = new Uint8Array(this.side * this.side); }
 
-  fill(rings: readonly number[][]): void {
+  fill(rings: readonly number[][], value = 1): void {
     const { half, cell, side } = this;
     let south = Infinity, north = -Infinity;
     for (let i = 1; i < rings[0].length; i += 2) { south = Math.min(south, rings[0][i]); north = Math.max(north, rings[0][i]); }
@@ -30,9 +30,18 @@ export class AreaGrid {
       places.sort((a, b) => a - b);
       for (let i = 0; i + 1 < places.length; i += 2) {
         const first = Math.max(0, Math.ceil((places[i] + half) / cell - 0.5)), last = Math.min(side - 1, Math.floor((places[i + 1] + half) / cell - 0.5));
-        if (last >= first) this.cells.fill(1, (from + k) * side + first, (from + k) * side + last + 1);
+        if (last >= first) this.cells.fill(value, (from + k) * side + first, (from + k) * side + last + 1);
       }
     });
+  }
+
+  /** Every cell a line passes through. */
+  line(ax: number, ay: number, bx: number, by: number): void {
+    const { half, cell, side } = this, steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / cell * 2.5));
+    for (let i = 0; i <= steps; i++) {
+      const column = Math.floor((ax + (bx - ax) * i / steps + half) / cell), row = Math.floor((ay + (by - ay) * i / steps + half) / cell);
+      if (column >= 0 && row >= 0 && column < side && row < side) this.cells[row * side + column] = 1;
+    }
   }
 
   at(x: number, y: number): boolean {

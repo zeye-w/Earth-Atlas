@@ -2,6 +2,7 @@ import { BoundingSphere, Cartesian3, Cartesian4, ComponentDatatype, IndexDatatyp
 import { Buffer, BufferUsage, DrawCommand, Pass, RenderState, ShaderProgram, VertexArray, type CesiumCommand, type Destroyable } from "../stars/cesiumRenderer.ts";
 import { BURST_GLSL, HAZE_GLSL } from "./cityFacade.ts";
 import { LEVEL, SHADE_GLSL, type Footing } from "./cityTerrain.ts";
+import { NEAR_CARS_M, NEAR_TREES_M } from "./streetLife.ts";
 import { BODY, Traffic, type StreetNet } from "./cityTraffic.ts";
 
 /** What stands and moves in the streets, from the worker: lamps as x, y, heading; boats as x, y, heading, length. */
@@ -96,9 +97,11 @@ in vec4 a_place;
 in vec4 a_body;
 // Metres the ground lies above the city's middle, and how much it rises per metre ahead.
 in vec2 a_ground;
+uniform vec3 u_eye;
 out float v_sun;
 uniform float u_reach;
 uniform vec4 u_strung;
+uniform float u_gap;
 uniform float u_night;
 out vec3 v_place;
 out vec3 v_normal;
@@ -106,6 +109,7 @@ out vec3 v_positionEC;
 out vec2 v_spread;
 flat out float v_part;
 flat out float v_paint;
+flat out float v_kept;
 ${SHADE_GLSL}
 void main() {
   vec2 ahead = a_place.zw, right = vec2(ahead.y, -ahead.x);
@@ -135,7 +139,13 @@ void main() {
   }
   gl_Position = czm_projection * vec4(v_positionEC, 1.0);
   // No tree right in front of the camera on a wooded slope.
-  if (u_shadeHalf > 0.0 && a_normalPart.w > ${LEAVES - 0.5} && far < 130.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if (u_shadeHalf > 0.0 && a_normalPart.w > ${LEAVES - 0.5} && far < u_gap) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  // Close to somebody on foot streetLife.ts draws trees and cars, with every leaf and wheel; one gives way to the other bit by bit.
+  float apart = distance(a_place.xy, u_eye.xy), edge = a_normalPart.w > ${LEAVES - 0.5} ? ${NEAR_TREES_M}.0 : ${NEAR_CARS_M}.0;
+  v_kept = u_gap < 10.0 && a_normalPart.w != ${LAMP}.0 && a_normalPart.w != ${METAL}.0 ? smoothstep(edge * 0.86, edge, apart) : 1.0;
+  if (v_kept <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  // Cars do not drive through somebody on foot.
+  if (u_gap < 10.0 && far < 3.6 && (a_normalPart.w < ${METAL - 0.5} || a_normalPart.w == ${SHADE}.0)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   // The market around the great tree has no other trees in it.
   if (u_strung.w != 0.0 && a_normalPart.w > ${LEAVES - 0.5} && distance(a_place.xy, u_strung.xy) < 38.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   if (far > u_reach) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -148,6 +158,7 @@ in vec3 v_positionEC;
 in vec2 v_spread;
 flat in float v_part;
 flat in float v_paint;
+flat in float v_kept;
 in float v_sun;
 uniform float u_thin;
 uniform vec3 u_sun;
@@ -159,6 +170,7 @@ uniform vec4 u_air;
 uniform vec4 u_season;
 uniform vec3 u_sunLocal;
 uniform vec4 u_strung;
+uniform float u_gap;
 float leafHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
 float leafNoise(vec3 p) {
   vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -174,6 +186,7 @@ const vec3 PAINTS[8] = vec3[8](vec3(0.90, 0.91, 0.91), vec3(0.72, 0.74, 0.76), v
 void main() {
   int part = int(v_part + 0.5);
   if (dot(v_spread, v_spread) > 1.0) discard;
+  if (v_kept < 1.0 && leafHash(vec3(gl_FragCoord.xy, 11.0)) > v_kept) discard;
   float far = length(v_positionEC);
   vec3 n = normalize(v_normal), ray = v_place - u_eye;
   cityAt = v_place.z; cityThin = u_thin;
@@ -227,6 +240,8 @@ void main() {
     }
     float top = max(0.0, dot(n, u_sunLocal));
     vec3 shade = mix(vec3(0.52, 0.60, 0.70) * (0.75 + 0.45 * n.z) + mix(vec3(1.45, 1.30, 0.95), vec3(2.6, 1.25, 0.50), u_air.x) * top * v_sun * (1.0 - 0.9 * overcast), vec3(0.13, 0.12, 0.13), u_night);
+    // Seen from below, light comes through the crown.
+    if (u_gap < 10.0) shade += vec3(0.42, 0.46, 0.30) * (1.0 - u_night) * (1.0 - n.z) * (1.0 - 0.6 * overcast);
     vec3 crown = leaf * shade * dense + (u_strung.w < 0.0 ? vec3(0.36, 0.075, 0.03) : vec3(0.34, 0.235, 0.10)) * shimmer * (0.5 + 0.7 * dense);
     if (u_burstColor.r + u_burstColor.g + u_burstColor.b > 0.002) crown += leaf * cityBurst(v_place, n, u_burst, u_burstColor);
     out_FragColor = vec4(behindAir(crown, cityHazeAmount(far)), 1.0);
@@ -258,6 +273,8 @@ export class CityStreets {
   season = new Cartesian4();
   /** Lights in the trees (cityScenery.ts). */
   strung = new Cartesian4();
+  /** Somebody is walking there. */
+  onFoot = false;
   readonly sun = new Cartesian3(0, 0, 1);
   readonly burst = new Cartesian3(0, 0, 300);
   readonly burstColor = new Cartesian3();
@@ -327,7 +344,7 @@ export class CityStreets {
         vertexArray, shaderProgram: shader, owner: this, primitiveType: PrimitiveType.TRIANGLES, count: model.indices.length, instanceCount: places.length / 4,
         boundingVolume: new BoundingSphere(Matrix4.getTranslation(this.frame, new Cartesian3()), 4_500), modelMatrix: this.frame, pass: Pass.OPAQUE, castShadows,
         renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
-        uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_strung: () => this.strung, u_sunLocal: () => this.sunLocal, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1 },
+        uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_gap: () => this.onFoot ? 4 : 130, u_strung: () => this.strung, u_sunLocal: () => this.sunLocal, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1 },
       }), where];
     };
     const commands: CesiumCommand[] = [];

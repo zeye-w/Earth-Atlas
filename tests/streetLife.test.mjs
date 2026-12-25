@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { REGIONS } from "../src/cityViews.ts";
+import { checkAvatars } from "../src/fireworks/avatars.ts";
+import { roadCheck } from "../src/fireworks/cityFurniture.ts";
+import { checkPlan } from "../src/fireworks/cityPlan.ts";
+import { buildNet, Traffic } from "../src/fireworks/cityTraffic.ts";
+import { blockedLookup } from "../src/fireworks/cityWalk.ts";
+import { PassersBy } from "../src/fireworks/passersBy.ts";
+import * as models from "../src/fireworks/streetModels.ts";
+import { facadeHash, hung, streetSet, THING, THINGS, unhung, windowsOf } from "../src/fireworks/streetPlaces.ts";
+import { walkGrid } from "../src/fireworks/walkGrid.ts";
+
+const load = (id) => { const plan = checkPlan(JSON.parse(readFileSync(new URL(`../public/data/cities/${id}.json`, import.meta.url)))); if (id === "zermatt") plan.alpine = true; return plan; };
+
+test("street models are whole, of their size, and light enough", () => {
+  for (const [name, shape, wide, long, high] of [["umbrella", models.umbrella(), 1.2, 1.2, 1], ["saloon", models.saloon(), 2.25, 4.7, 1.5], ["suv", models.suv(), 2.3, 4.7, 1.72], ["van", models.van(), 2.4, 5.5, 2.4], ["bus", models.bus(), 2.9, 11.2, 3.3], ["saloon far off", models.saloon(false), 2.25, 4.7, 1.5], ["suv far off", models.suv(false), 2.3, 4.7, 1.72], ["van far off", models.van(false), 2.4, 5.5, 2.4], ["cornice", models.cornice(), 1.01, 0.8, 0.8], ["balcony", models.balcony(), 1.05, 0.8, 1.45], ["unit", models.unit(), 1, 0.6, 1.4], ["tree", models.leafyTree(1), 1.3, 1.3, 1.15], ["spruce", models.spruce(1), 1.4, 1.4, 1.05],
+    ...["bench", "bin", "bollard", "kerb", "awning", "cafe", "bicycles", "planter"].map((thing) => [thing, models[thing](), 2, 3, 3.4])]) {
+    const { vertices, indices } = shape, at = (axis) => Array.from({ length: vertices.length / 9 }, (_, i) => vertices[i * 9 + axis]), span = (axis) => { const all = at(axis); return all.reduce((a, b) => Math.max(a, b)) - all.reduce((a, b) => Math.min(a, b)); };
+    assert.ok(vertices.every(Number.isFinite) && indices.every((i) => i < vertices.length / 9) && indices.length % 3 === 0, name);
+    assert.ok(span(0) <= wide && span(1) <= long && span(2) <= high && indices.length / 3 < (["saloon", "suv", "van"].includes(name) ? 7_000 : 3_000), `${name} ${span(0)} ${span(1)} ${span(2)} ${indices.length / 3}`);
+  }
+});
+
+for (const { model: { id } } of REGIONS) test(`pavements of ${id}: nothing stands on the road or in a house`, () => {
+  const plan = load(id), set = streetSet(plan, 1_200), onRoad = roadCheck(plan, 1_300), { bits, half, cell } = walkGrid(plan), blocked = blockedLookup(bits, half, cell);
+  for (const thing of THINGS) {
+    const list = set[thing];
+    assert.ok(list.length % THING === 0 && list.every(Number.isFinite), thing);
+    if (plan.alpine && ["parked", "kerb", "awning"].includes(thing)) assert.equal(list.length, 0);
+    if (["bin", "bench", "bollard"].includes(thing)) for (let i = 0; i < list.length; i += THING * 7) assert.ok(!onRoad(list[i], list[i + 1], 0), `${thing} on the road`);
+  }
+  let inside = 0;
+  for (let i = 0; i < set.bin.length; i += THING) if (blocked(set.bin[i], set.bin[i + 1])) inside++;
+  assert.ok(inside <= set.bin.length / THING * 0.03, String(inside));
+});
+
+test("passers-by keep to the pavements, stay around the walker and stride as far as they go", () => {
+  const plan = load("paris"), net = buildNet(plan, 1_500), { bits, half, cell } = walkGrid(plan), blocked = blockedLookup(bits, half, cell), onRoad = roadCheck(plan, 1_500);
+  const people = new PassersBy(net, 80, blocked, 900, -300);
+  let roads = 0, houses = 0, seen = 0, fastest = 0;
+  for (let step = 0; step < 900; step++) {
+    const before = people.places.slice(), north = -300 + step * 0.05;
+    people.advance(1 / 15, 900, north);
+    for (let i = 0; i < people.count; i++) {
+      const [x, y, sin, cos] = people.places.subarray(i * 4, i * 4 + 4);
+      assert.ok([x, y, sin, cos].every(Number.isFinite) && Math.abs(Math.hypot(sin, cos) - 1) < 1e-3);
+      const moved = Math.hypot(x - before[i * 4], y - before[i * 4 + 1]);
+      if (moved < 5) fastest = Math.max(fastest, moved * 15);
+      if (step % 30 || Math.hypot(x - 900, y - north) > 140) continue;
+      seen++; if (onRoad(x, y, -0.5)) roads++; if (blocked(x, y)) houses++;
+    }
+  }
+  // Some are crossing.
+  assert.ok(seen > 1_800 && roads < seen * 0.15 && houses < seen * 0.06, `${seen} ${roads} ${houses}`);
+  assert.ok(fastest < 3.5, String(fastest));
+});
+
+test("a car stops for somebody on foot, and goes on afterwards", () => {
+  const plan = { unit: 1, roads: [[3, 2, [0, -500, 0, 1000]]], ground: undefined };
+  const traffic = new Traffic(buildNet(plan, 600), 1), at = () => traffic.places[1], [x, y, , cos] = traffic.places;
+  traffic.walker = { east: x, north: y + cos * 25 };
+  for (let i = 0; i < 200; i++) traffic.advance(0.05);
+  const gap = (traffic.walker.north - at()) * cos;
+  assert.ok(gap > 2.5 && gap < 9, String(gap));
+  traffic.walker = null;
+  for (let i = 0; i < 40; i++) traffic.advance(0.05);
+  assert.ok((at() - y) * cos > 25);
+});
+
+test("the people's data is whole, and small enough to fetch", () => {
+  const at = (name) => new URL("../public/data/people/" + name, import.meta.url), bin = readFileSync(at("people.bin")), list = checkAvatars(JSON.parse(readFileSync(at("people.json"))), bin.length);
+  assert.ok(list.people.length >= 12 && bin.length < 2e6);
+  let pictures = 0;
+  for (const { name, vertices: [from, count], near, far, stride, hand } of list.people) {
+    pictures += readFileSync(at(name + ".webp")).length;
+    for (const [start, size] of [near, far]) for (let i = 0; i < size; i++) assert.ok(bin.readUInt16LE(start + i * 2) < count);
+    for (let i = 0; i < count; i += 17) { const o = from + i * 24, weights = [0, 1, 2, 3].map((k) => bin[o + 20 + k]); assert.equal(weights.reduce((a, b) => a + b), 255); assert.ok([0, 1, 2, 3].every((k) => bin[o + 16 + k] < list.bones)); }
+    assert.ok(near[1] / 3 <= 3_500 && far[1] / 3 <= 800 && stride > 1 && stride < 1.7 && hand[2] > 1.2 && hand[2] < 1.6, name);
+  }
+  assert.ok(pictures < 2e6 && readFileSync(at("LICENSE.txt"), "utf8").includes("MIT License"));
+});
+
+test("what hangs on a wall fits its windows", () => {
+  for (const [z, tint] of [[4.2, 5], [57.35, 26]]) assert.deepEqual(unhung(Math.fround(hung(z, tint))), [z, tint]);
+  for (let i = 0; i < 500; i++) {
+    const value = facadeHash(i * 131, 7), windows = windowsOf(1 + i * 0.1, 5 + i % 40, i, i % 2 === 0);
+    assert.ok(value >= 0 && value < 1);
+    if (windows) { assert.ok(Math.abs(windows.bays * windows.wide - (1 + i * 0.1)) < 1e-6); assert.ok(windows.high > 2 && windows.high < 5.1, String(windows.high)); assert.ok(windows.foot + windows.storeys * windows.high < 5 + i % 40); }
+  }
+  const { cornice, balcony, unit } = streetSet(load("paris"), 900);
+  assert.ok(cornice.length > 1_000 && balcony.length > cornice.length && !unit.length);
+});

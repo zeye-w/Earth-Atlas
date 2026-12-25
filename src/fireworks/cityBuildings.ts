@@ -15,6 +15,9 @@ in vec2 a_across;
 in vec2 a_heightNumber;
 in vec4 a_normalTint;
 in float a_ground;
+in vec2 a_wall;
+out vec2 v_wall;
+flat out float v_top;
 out float v_ground;
 out float v_sun;
 out vec3 v_place;
@@ -27,6 +30,8 @@ ${SHADE_GLSL}
 void main() {
   v_place = vec3(a_across, a_heightNumber.x) * 0.1;
   v_ground = a_ground;
+  v_wall = a_wall * 0.01;
+  v_top = v_place.z;
   v_sun = mountainSun(v_place.xy);
   v_facing = a_normalTint.xyz;
   v_number = a_heightNumber.y;
@@ -39,6 +44,8 @@ void main() {
 const FS = `
 in vec3 v_place;
 in float v_ground;
+in vec2 v_wall;
+flat in float v_top;
 in float v_sun;
 in vec3 v_positionEC;
 in vec3 v_normalEC;
@@ -68,7 +75,7 @@ void main() {
   vec3 tint = CITY_TINTS[clamp(int(v_tint + 0.5), 0, ${tintList.length - 1})];
   vec3 n = normalize(v_facing), ray = vec3(v_place.xy, v_place.z + v_ground) - u_eye;
   float far = length(ray);
-  cityAt = v_place.z + v_ground; cityThin = u_thin; citySunShare = v_sun;
+  cityAt = v_place.z + v_ground; cityThin = u_thin; citySunShare = v_sun; cityWall = vec3(v_wall, v_top);
   cityToward = dot(normalize(ray.xy + 1e-5), normalize(u_sunLocal.xy + 1e-5));
   vec3 color = v_tint > ${(LANDMARK_TINTS - 0.5).toFixed(1)}
     ? cityLandmark(v_place, n, ray / far, far, tint, v_tint - ${LANDMARK_TINTS}.0, u_night, u_march)
@@ -166,8 +173,9 @@ export class CityBuildings {
       { ...shared, index: 2, componentsPerAttribute: 4, componentDatatype: ComponentDatatype.BYTE, normalize: true, offsetInBytes: 8 },
       chunk.ground ? { index: 3, vertexBuffer: Buffer.createVertexBuffer({ context, typedArray: chunk.ground, usage: BufferUsage.STATIC_DRAW }), componentsPerAttribute: 1, componentDatatype: ComponentDatatype.FLOAT, strideInBytes: 4, offsetInBytes: 0 }
         : { index: 3, value: [0], componentsPerAttribute: 1 },
+      { ...shared, index: 4, componentsPerAttribute: 2, componentDatatype: ComponentDatatype.UNSIGNED_SHORT, offsetInBytes: 12 },
     ] });
-    this.shader ??= ShaderProgram.fromCache({ context, vertexShaderSource: VS, fragmentShaderSource: FS, attributeLocations: { a_across: 0, a_heightNumber: 1, a_normalTint: 2, a_ground: 3 } });
+    this.shader ??= ShaderProgram.fromCache({ context, vertexShaderSource: VS, fragmentShaderSource: FS, attributeLocations: { a_across: 0, a_heightNumber: 1, a_normalTint: 2, a_ground: 3, a_wall: 4 } });
     this.resources.push(vertexArray);
     const center = Matrix4.multiplyByPoint(this.frame, new Cartesian3(...chunk.center), new Cartesian3());
     const command = new DrawCommand({
