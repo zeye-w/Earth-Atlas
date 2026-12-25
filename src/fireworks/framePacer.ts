@@ -10,10 +10,12 @@ const STILL_MIN_MS = 220, STILL_MS = 500;
 const TARGET_FRAME_MS = 20, SLOW_FRAME_MS = 25, VERY_SLOW_FRAME_MS = 40, SAMPLE = 12;
 const LOWEST_SCALE = 0.55;
 
-/** Pictures of a resting view for what moves by itself in it: this often at the most, and taking no more than about half of the graphics card's time. */
-const LIFE_MS = 33, LIFE_SHARE = 0.45;
-/** A resting picture is finer and takes longer; past this it would stutter along, and the street stands still instead. */
-const LIFE_SLOWEST_MS = 65, LIFE_TRIES = 4;
+/** Pictures of a resting view for what moves by itself in it: this often at the most, and leaving the graphics card some rest. */
+const LIFE_MS = 28, LIFE_SHARE = 0.85;
+/** Past this the street would only stutter along, and stands still instead. */
+const LIFE_SLOWEST_MS = 120, LIFE_TRIES = 4;
+/** A card that needs less than this for a picture could draw a finer one: found out at rest, over so many pictures, and tried so many times. */
+const SPARE_MS = 12, SPARE_SAMPLE = 30, SPARE_TRIES = 2;
 
 /** Decides when the next picture of a resting view is due, from how long the last ones took to draw; null once the card is too slow for it. */
 export class LifePace {
@@ -29,6 +31,8 @@ export class LifePace {
 /** Works out how far to lower the resolution while the city moves, from the time between frames. */
 export class MotionScale {
   scale = 1;
+  private raised = 0;
+  private easy = 0;
   private count = 0;
   private total = 0;
   private held = false;
@@ -47,6 +51,15 @@ export class MotionScale {
     return true;
   }
 
+  /** How long the card took for a picture at rest. True when the scale has been raised: a slow moment, while loading perhaps, need not blur the city for good. */
+  rest(cost: number): boolean {
+    this.easy = cost < SPARE_MS ? this.easy + 1 : 0;
+    if (this.easy < SPARE_SAMPLE || this.scale >= 1 || this.raised >= SPARE_TRIES) return false;
+    this.easy = 0; this.raised++;
+    this.scale = Math.min(1, Math.floor(this.scale * 1.3 * 20) / 20);
+    return true;
+  }
+
   reset(): void { this.count = this.total = 0; this.held = false; }
 }
 
@@ -55,8 +68,9 @@ export class MotionScale {
  * refresh; when the card needs longer than that, frames queue up for over a
  * second and the picture then freezes while they drain. Here a frame waits
  * until the card has nearly caught up, and while the city moves it is drawn at
- * the resolution the card can keep up with; standing still, finer than the
- * screen's own.
+ * the resolution the card can keep up with, and keeps it at rest: changing the
+ * canvas empties it, which a slow card shows as a black flash. Only a view in
+ * which nothing moves is drawn once more, finer than the screen's own.
  */
 export class FramePacer {
   /** Loading is over: frame times now say what the card can do. */
@@ -127,7 +141,8 @@ export class FramePacer {
     const wait = () => {
       if (document.hidden) { this.lifeTimer = window.setTimeout(wait, 500); return; }
       if (since && this.busy(1)) { this.lifeTimer = window.setTimeout(wait, 5); return; }
-      const next = since ? this.pace.next(performance.now() - since) : 0;
+      const cost = performance.now() - since, next = since ? this.pace.next(cost) : 0;
+      if (since && this.motion.rest(cost)) this.apply(this.motion.scale);
       if (next === null) this.tired = true; else this.lifeTimer = window.setTimeout(ask, next);
     };
     wait();
@@ -154,7 +169,7 @@ export class FramePacer {
     // The view rests: neither its resolution nor the measure of movement is touched.
     if (life) { this.held = false; this.live(now); return; }
     window.clearTimeout(this.stillTimer);
-    this.stillTimer = window.setTimeout(() => { this.quick = 0; this.motion.reset(); if (this.measuring) { this.apply(null); this.live(0); } }, Math.min(STILL_MS, Math.max(STILL_MIN_MS, gap * 4)));
+    this.stillTimer = window.setTimeout(() => { this.quick = 0; this.motion.reset(); if (this.measuring) { if (!this.living) this.apply(null); this.live(0); } }, Math.min(STILL_MS, Math.max(STILL_MIN_MS, gap * 4)));
     // One picture now and then (the Sun moving on) is not movement.
     this.quick = gap < STILL_MS ? this.quick + 1 : 0;
     const held = this.held;

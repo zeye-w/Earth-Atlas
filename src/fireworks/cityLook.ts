@@ -36,6 +36,7 @@ uniform float rain;
 uniform float snow;
 uniform float seconds;
 uniform float slant;
+uniform float crisp;
 float dropHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 // One sheet of falling rain: thin streaks, each in a cell of its own.
 float sheet(vec2 at, float cells, float speed) {
@@ -54,6 +55,14 @@ float flakes(vec2 at, float cells, float speed) {
 }
 void main() {
   vec3 c = texture(colorTexture, v_textureCoordinates).rgb;
+  if (crisp > 0.0) {
+    // Edges as clear as a finer picture's: less where the contrast is high already, so that nothing gets a halo.
+    vec2 px = 1.0 / vec2(textureSize(colorTexture, 0));
+    vec3 n = texture(colorTexture, v_textureCoordinates + vec2(0.0, px.y)).rgb, s = texture(colorTexture, v_textureCoordinates - vec2(0.0, px.y)).rgb, e = texture(colorTexture, v_textureCoordinates + vec2(px.x, 0.0)).rgb, w = texture(colorTexture, v_textureCoordinates - vec2(px.x, 0.0)).rgb;
+    vec3 low = min(c, min(min(n, s), min(e, w))), high = max(c, max(max(n, s), max(e, w)));
+    vec3 share = -sqrt(clamp(min(low, 1.0 - high) / max(high, 1e-3), 0.0, 1.0)) * 0.2 * crisp;
+    c = clamp((c + (n + s + e + w) * share) / (1.0 + 4.0 * share), 0.0, 1.0);
+  }
   vec3 glare = texture(closeGlare, v_textureCoordinates).rgb * mix(0.10, 0.34, night) + texture(wideGlare, v_textureCoordinates).rgb * mix(0.10, 0.42, night);
   if (snow > 0.0) {
     vec2 at = v_textureCoordinates * vec2(float(textureSize(colorTexture, 0).x) / float(textureSize(colorTexture, 0).y), 1.0);
@@ -73,6 +82,9 @@ void main() {
   c *= mix(vec3(1.0), mix(vec3(0.97, 0.99, 1.04), vec3(1.012, 1.0, 0.985), smoothstep(0.15, 0.8, grey)), 1.0 - night);
   out_FragColor = vec4(c, 1.0);
 }`;
+
+/** How much to sharpen a picture of so many pixels shown on so many: hardly at the screen's own resolution, more below it. */
+export const crispness = (drawn: number, shown: number): number => shown > 0 ? Math.min(0.9, Math.max(0, 0.25 + 1.3 * (1 - drawn / shown))) : 0;
 
 /** The city's picture as a camera would take it, in a few small passes; there while the city shows. */
 export class CityLook {
@@ -94,7 +106,7 @@ export class CityLook {
       small("city_wide_x", BLUR, { way: across }, 0.0625), small("city_wide_y", BLUR, { way: up }, 0.0625)] });
     this.stage = new PostProcessStageComposite({ name: "city_look", inputPreviousStageTexture: false, stages: [
       new PostProcessStageComposite({ name: "city_glare", stages: [close, wide] }),
-      new PostProcessStage({ name: "city_develop", fragmentShader: DEVELOP, uniforms: { closeGlare: "city_close_glare", wideGlare: "city_wide_glare", night, rain: () => this.rain, snow: () => this.snow, slant: () => this.slant, seconds: () => performance.now() / 1000 % 600 } }),
+      new PostProcessStage({ name: "city_develop", fragmentShader: DEVELOP, uniforms: { closeGlare: "city_close_glare", wideGlare: "city_wide_glare", night, crisp: () => crispness(viewer.canvas.width, viewer.canvas.clientWidth * window.devicePixelRatio), rain: () => this.rain, snow: () => this.snow, slant: () => this.slant, seconds: () => performance.now() / 1000 % 600 } }),
     ] });
     viewer.scene.postProcessStages.add(this.stage);
   }
