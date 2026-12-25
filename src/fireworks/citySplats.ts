@@ -26,16 +26,32 @@ export const CITY_SPLATS: Readonly<Record<string, readonly CitySplat[]>> = {
   }],
 };
 
-/** The splats of one city while it is open. */
+/** What Cesium's splat primitive (not in its types) still has to do: it sorts and packs in workers and asks for no frame when that is done. */
+interface SplatWork { _dirty?: boolean; _needsSnapshotRebuild?: boolean; _pendingSnapshot?: unknown; _pendingSortPromise?: unknown; _drawCommand?: unknown }
+const KEEP_DRAWING_MS = 120;
+function busy(set: Cesium3DTileset): boolean {
+  const work = (set as unknown as { gaussianSplatPrimitive?: SplatWork }).gaussianSplatPrimitive;
+  if (!work) return !set.tilesLoaded;
+  return Boolean(work._dirty || work._needsSnapshotRebuild || work._pendingSnapshot || work._pendingSortPromise || !work._drawCommand);
+}
+
+/**
+ * The splats of one city while it is open. The scene draws only when asked, and a resting city
+ * stops asking, so while a splat is still being sorted or packed this asks for more frames;
+ * otherwise it would appear only once the camera moved again.
+ */
 export class CitySplats {
   private readonly sets: Cesium3DTileset[] = [];
   private readonly credits: Credit[] = [];
   private visible = false;
   private gone = false;
   private readonly viewer: Viewer;
+  private readonly stopWatching: () => void;
+  private nudge: ReturnType<typeof setTimeout> | undefined;
 
   constructor(viewer: Viewer, frame: Matrix4, id: string | undefined) {
     this.viewer = viewer;
+    this.stopWatching = viewer.scene.postRender.addEventListener(() => this.keepDrawing());
     for (const splat of (id && CITY_SPLATS[id]) || []) void this.load(splat, frame);
   }
 
@@ -57,6 +73,14 @@ export class CitySplats {
     }
   }
 
+  private keepDrawing(): void {
+    if (!this.visible || this.nudge !== undefined || !this.sets.some(busy)) return;
+    this.nudge = setTimeout(() => {
+      this.nudge = undefined;
+      if (!this.gone && !this.viewer.isDestroyed()) this.viewer.scene.requestRender();
+    }, KEEP_DRAWING_MS);
+  }
+
   setVisible(on: boolean): void {
     if (on === this.visible) return;
     this.visible = on;
@@ -72,6 +96,8 @@ export class CitySplats {
   dispose(): void {
     this.setVisible(false);
     this.gone = true;
+    this.stopWatching();
+    clearTimeout(this.nudge);
     if (!this.viewer.isDestroyed()) for (const set of this.sets) this.viewer.scene.primitives.remove(set);
     this.sets.length = 0;
     this.credits.length = 0;
