@@ -9,17 +9,17 @@ import { buildNet, Traffic } from "../src/fireworks/cityTraffic.ts";
 import { blockedLookup } from "../src/fireworks/cityWalk.ts";
 import { PassersBy } from "../src/fireworks/passersBy.ts";
 import * as models from "../src/fireworks/streetModels.ts";
-import { streetSet, THING, THINGS } from "../src/fireworks/streetPlaces.ts";
+import { facadeHash, hung, streetSet, THING, THINGS, unhung, windowsOf } from "../src/fireworks/streetPlaces.ts";
 import { walkGrid } from "../src/fireworks/walkGrid.ts";
 
 const load = (id) => { const plan = checkPlan(JSON.parse(readFileSync(new URL(`../public/data/cities/${id}.json`, import.meta.url)))); if (id === "zermatt") plan.alpine = true; return plan; };
 
 test("street models are whole, of their size, and light enough", () => {
-  for (const [name, shape, wide, long, high] of [["umbrella", models.umbrella(), 1.2, 1.2, 1], ["saloon", models.saloon(), 2.15, 4.6, 1.5], ["van", models.van(), 2.3, 5.5, 2.4], ["bus", models.bus(), 2.6, 11.1, 3.2], ["tree", models.leafyTree(1), 1.3, 1.3, 1.15], ["spruce", models.spruce(1), 1.4, 1.4, 1.05],
+  for (const [name, shape, wide, long, high] of [["umbrella", models.umbrella(), 1.2, 1.2, 1], ["saloon", models.saloon(), 2.25, 4.7, 1.5], ["suv", models.suv(), 2.3, 4.7, 1.72], ["van", models.van(), 2.4, 5.5, 2.4], ["bus", models.bus(), 2.9, 11.2, 3.3], ["saloon far off", models.saloon(false), 2.25, 4.7, 1.5], ["suv far off", models.suv(false), 2.3, 4.7, 1.72], ["van far off", models.van(false), 2.4, 5.5, 2.4], ["cornice", models.cornice(), 1.01, 0.8, 0.8], ["balcony", models.balcony(), 1.05, 1.5, 1.1], ["unit", models.unit(), 1, 0.9, 0.6], ["tree", models.leafyTree(1), 1.3, 1.3, 1.15], ["spruce", models.spruce(1), 1.4, 1.4, 1.05],
     ...["bench", "bin", "bollard", "kerb", "awning", "cafe", "bicycles", "planter"].map((thing) => [thing, models[thing](), 2, 3, 3.4])]) {
     const { vertices, indices } = shape, at = (axis) => Array.from({ length: vertices.length / 9 }, (_, i) => vertices[i * 9 + axis]), span = (axis) => { const all = at(axis); return all.reduce((a, b) => Math.max(a, b)) - all.reduce((a, b) => Math.min(a, b)); };
     assert.ok(vertices.every(Number.isFinite) && indices.every((i) => i < vertices.length / 9) && indices.length % 3 === 0, name);
-    assert.ok(span(0) <= wide && span(1) <= long && span(2) <= high && indices.length / 3 < 3_000, `${name} ${span(0)} ${span(1)} ${span(2)} ${indices.length / 3}`);
+    assert.ok(span(0) <= wide && span(1) <= long && span(2) <= high && indices.length / 3 < (["saloon", "suv", "van"].includes(name) ? 7_000 : 3_000), `${name} ${span(0)} ${span(1)} ${span(2)} ${indices.length / 3}`);
   }
 });
 
@@ -80,4 +80,15 @@ test("the people's data is whole, and small enough to fetch", () => {
     assert.ok(near[1] / 3 <= 3_500 && far[1] / 3 <= 800 && stride > 1 && stride < 1.7 && hand[2] > 1.2 && hand[2] < 1.6, name);
   }
   assert.ok(pictures < 2e6 && readFileSync(at("LICENSE.txt"), "utf8").includes("MIT License"));
+});
+
+test("what hangs on a wall fits its windows", () => {
+  for (const [z, tint] of [[4.2, 5], [57.35, 26]]) assert.deepEqual(unhung(Math.fround(hung(z, tint))), [z, tint]);
+  for (let i = 0; i < 500; i++) {
+    const value = facadeHash(i * 131, 7), windows = windowsOf(1 + i * 0.1, 5 + i % 40, i, i % 2 === 0);
+    assert.ok(value >= 0 && value < 1);
+    if (windows) { assert.ok(Math.abs(windows.bays * windows.wide - (1 + i * 0.1)) < 1e-6); assert.ok(windows.high > 2 && windows.high < 5.1, String(windows.high)); assert.ok(windows.foot + windows.storeys * windows.high < 5 + i % 40); }
+  }
+  const { cornice, balcony, unit } = streetSet(load("paris"), 900);
+  assert.ok(cornice.length > 1_000 && balcony.length > cornice.length && !unit.length);
 });

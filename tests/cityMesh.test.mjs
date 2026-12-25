@@ -129,3 +129,12 @@ test("lawns lie outside the house they belong to, and none are made up among mou
   for (const { x, y, wide } of lawns) assert.ok(Math.max(Math.abs(x) - 20, Math.abs(y) - 10) >= wide, `${x}, ${y}`);
   assert.equal(yardsOf({ ...city, alpine: true }).length, 0);
 });
+
+test("every wall knows how long it is and how far along it a corner lies", () => {
+  const [chunk] = buildMesh(plan([[24, 0, 1, 0, 0, [BOX]]]), 3000), data = new DataView(chunk.vertices); let walls = 0;
+  for (let at = 0; at < data.byteLength; at += VERTEX_BYTES) {
+    const up = data.getInt8(at + 10), along = data.getUint16(at + 12, true), long = data.getUint16(at + 14, true);
+    if (up) assert.equal(long, 0); else { walls++; assert.ok(long > 0 && (along === 0 || along === long)); }
+  }
+  assert.ok(walls >= 16);
+});

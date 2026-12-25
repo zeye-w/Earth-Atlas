@@ -9,8 +9,8 @@ import { styleOf, type CityStyle } from "./cityStyle.ts";
 import { drawnIn, onRoof, roofFittings, type Point3 } from "./cityRoofs.ts";
 export type { Point3 };
 
-/** Bytes per vertex: x, y (0.1 m, signed), z (0.1 m), building number (16 bits each); normal and tint (8 bits each). */
-export const VERTEX_BYTES = 12;
+/** Bytes per vertex: x, y (0.1 m, signed), z (0.1 m), building number (16 bits each); normal and tint (8 bits each); how far along its wall and how long that is (0.01 m, 16 bits each; 0 for anything but an upright wall). */
+export const VERTEX_BYTES = 16;
 /** The city is cut into squares of this side, so that those out of view cost nothing. */
 const CHUNK_M = 1_320;
 /** What stands on the roofs comes in smaller squares, seen from this near only, and not at the city's edge. */
@@ -32,8 +32,12 @@ export const TINTS = {
   /** Surfaces of the landmark models (landmarks/shape.ts), in the order of MATERIALS. */
   landmarks: Object.values(MATERIALS),
 } as const;
+/** Of walls, in the order of their indices. */
+export const WALL_TINTS: readonly string[] = [...TINTS.glass, ...TINTS.masonry];
 const PLASTERED = 6;
-const GLASS = 0, MASONRY = TINTS.glass.length;
+const GLASS = 0;
+/** Tints from here to PLAIN are walls with windows in them. */
+export const MASONRY = TINTS.glass.length;
 export const PLAIN = MASONRY + TINTS.masonry.length;
 /** Tints from here on are not facades. */
 export const FITTINGS = PLAIN + 1 + TINTS.pearl.length;
@@ -77,6 +81,14 @@ class ChunkBuilder {
     if (!(length > 1e-6)) return;
     const first = this.vertices(points, nx / length, ny / length, nz / length, number, tint);
     for (let i = 1; i + 1 < points.length; i++) this.indices.push(first, first + i, first + i + 1);
+  }
+
+  /** An upright wall between two corners of an outline; its last two points are the upper ones, whose height the shader takes for the wall's (flat varyings come from a triangle's last corner). */
+  wall(ax: number, ay: number, bx: number, by: number, from: number, to: number, number: number, tint: number): void {
+    const first = this.count;
+    this.face([[ax, ay, from], [bx, by, from], [bx, by, to], [ax, ay, to]], number, tint);
+    const long = Math.min(65535, Math.round(Math.hypot(bx - ax, by - ay) * 100));
+    for (let i = first; i < this.count; i++) { const at = i * VERTEX_BYTES; this.data.setUint16(at + 12, i - first === 1 || i - first === 2 ? long : 0, true); this.data.setUint16(at + 14, long, true); }
   }
 
   vertices(points: readonly Point3[], nx: number, ny: number, nz: number, number: number, tint: number): number {
@@ -337,7 +349,7 @@ export function buildMesh(plan: CityPlan, reach: number, details = false, terrai
       for (const ring of rings) {
         for (let i = 0; i < ring.length; i += 2) {
           const j = (i + 2) % ring.length;
-          chunk.face([[ring[i], ring[i + 1], base], [ring[j], ring[j + 1], base], [ring[j], ring[j + 1], eaves], [ring[i], ring[i + 1], eaves]], number, tint);
+          chunk.wall(ring[i], ring[i + 1], ring[j], ring[j + 1], base, eaves, number, tint);
         }
       }
     }

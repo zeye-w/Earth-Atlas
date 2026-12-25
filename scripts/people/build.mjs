@@ -81,7 +81,10 @@ for (const path of PEOPLE) {
     let index = seen.get(key); if (index === undefined) { seen.set(key, index = corners.length); corners.push({ ...corner, n: corner.n.clone() }); } else corners[index].n.add(corner.n);
     indices.push(index);
   }
-  const places = Float32Array.from(corners.flatMap(({ p }) => [p.x, p.y, p.z])), whole = Uint32Array.from(indices);
+  const places = Float32Array.from(corners.flatMap(({ p }) => [p.x, p.y, p.z])), 
+    // The inside of the mouth is never seen, and would poke through the lips of a simpler mesh.
+    mouth = (i) => { const [left, top, wide, high] = PLACES.head, u = (corners[i].u - left) / wide, v = (corners[i].v - top) / high; return u > 0 && u < 0.15 && v > 0.57 && v < 0.97; },
+    whole = Uint32Array.from(indices.filter((_, k) => !mouth(indices[k - k % 3])));
   const fineness = (triangles) => MeshoptSimplifier.simplify(whole, places, 3, Math.min(whole.length, triangles * 3), 0.05)[0];
   const near = fineness(NEAR), far = fineness(FAR);
   // Only corners still in use, in the order they come.

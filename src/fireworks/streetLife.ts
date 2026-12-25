@@ -8,13 +8,18 @@ import { Avatars, type AvatarSet } from "./avatars.ts";
 import { PassersBy } from "./passersBy.ts";
 import * as models from "./streetModels.ts";
 import { M } from "./streetModels.ts";
-import { THING, THINGS, type StreetSet, type Thing } from "./streetPlaces.ts";
+import { WALL_TINTS } from "./cityMesh.ts";
+import { HUNG, THING, THINGS, unhung, type StreetSet, type Thing } from "./streetPlaces.ts";
 
 /** Within these distances (metres) trees and cars are drawn in detail here, and left out of cityStreets.ts. */
 export const NEAR_TREES_M = 230, LEAFY_TREES_M = 72, NEAR_CARS_M = 110;
 /** How far each thing on the pavement is drawn. */
-const REACH: Record<Thing, number> = { kerb: 85, parked: 80, bench: 70, bin: 70, bollard: 60, bicycles: 60, planter: 60, awning: 130, cafe: 60 };
-const MOST: Record<Thing, number> = { kerb: 700, parked: 130, bench: 60, bin: 60, bollard: 180, bicycles: 50, planter: 90, awning: 220, cafe: 80 };
+const REACH: Record<Thing, number> = { kerb: 85, parked: 80, bench: 70, bin: 70, bollard: 60, bicycles: 60, planter: 60, awning: 130, cafe: 60, cornice: 170, balcony: 130, unit: 95 };
+const MOST: Record<Thing, number> = { kerb: 700, parked: 130, bench: 60, bin: 60, bollard: 180, bicycles: 50, planter: 90, awning: 220, cafe: 80, cornice: 260, balcony: 620, unit: 320 };
+/** The walls' tints, a colour in one number. */
+const WALL_PAINTS = WALL_TINTS.map((hex) => parseInt(hex.slice(1), 16));
+/** Closer than this cars have all their corners. */
+const FINE_CARS_M = 26;
 /** Closer than this people have all their corners. */
 const PEOPLE_CLOSE_M = 20;
 const PEOPLE_REACH_M = 135, FLOATS = 12;
@@ -66,7 +71,7 @@ void main() {
   v_place = at;
   v_normal = vec3(right * (n.x / a_body.x) + ahead * (n.y / a_body.y), n.z / a_body.z);
   v_part = a_normalPart.w; v_mark = a_mark; v_paint = a_body.w; v_moving = a_extra.w < 0.0 ? a_extra.z : 0.0;
-  vec3 middle = vec3(a_place.xy + ahead * (part == ${M.CLOTH} ? 1.5 : 0.0), a_extra.x + 0.5);
+  vec3 middle = vec3(a_place.xy + ahead * (part == ${M.CLOTH} || a_extra.w > 0.5 ? 1.5 : 0.0), a_extra.x + 0.5);
   v_lit = vec2(citySunlit(middle, vec3(0.0, 0.0, 0.3)), citySky(middle, vec3(0.0, 0.0, 1.0)));
   v_positionEC = (czm_modelView * vec4(at, 1.0)).xyz;
   gl_Position = gone ? vec4(2.0, 2.0, 2.0, 1.0) : czm_projection * vec4(v_positionEC, 1.0);
@@ -127,24 +132,50 @@ void main() {
   if (part == ${M.RUBBER}) base = vec3(0.012);
   else if (part == ${M.PAINT}) {
     base = PAINTS[clamp(int(v_paint + 0.5), 0, 7)] * 0.9; gloss = 1.0; rough = 0.0;
-    // Joints of doors, bonnet and boot; handles.
-    if (v_mark.y < 1.5 && far < 45.0) {
-      float w = fwidth(v_mark.y) + 1e-5, seam = 0.0; bool flank = v_mark.x < 0.31 || v_mark.x > 0.69;
-      for (int i = 0; i < 3; i++) seam = max(seam, 1.0 - smoothstep(0.5, 1.5, abs(v_mark.y - (0.44 + 0.115 * float(i))) / w));
-      if (flank) base *= 1.0 - 0.75 * seam;
+    // Lacquer over metallic paint: deeper where one looks at it aslant.
+    base *= 0.62 + 0.42 * max(0.0, -dot(ray, n));
+    // Joints of doors, bonnet and boot.
+    if (far < 45.0) {
+      vec2 w = fwidth(v_mark) + 1e-5; float joint = 0.0, slim = max(0.004, 0.55 * w.y);
+      if (v_mark.y < 2.0 && v_mark.x > -0.3 && v_mark.x < 2.3 && v_mark.y > 0.0) {
+        joint = (1.0 - smoothstep(0.5, 1.5, abs(fract(v_mark.x + 0.5) - 0.5) / max(w.x, 0.004))) * step(v_mark.y, 0.62);
+        if (v_mark.x > 0.0 && v_mark.x < 2.0) joint = max(joint, 1.0 - smoothstep(0.5, 1.5, abs(v_mark.y - 0.62) / slim));
+      } else if (v_mark.y > 9.05 && (v_mark.x < 0.985 && v_mark.x > 0.0 || v_mark.x > 2.12)) joint = 1.0 - smoothstep(0.5, 1.5, abs(v_mark.y - 9.88) / max(w.y, 0.006));
+      joint *= min(1.0, 0.010 / max(w.y, 1e-4));
+      base *= 1.0 - 0.75 * joint; gloss *= 1.0 - 0.7 * joint;
     }
     base = mix(base, vec3(0.09, 0.085, 0.075), 0.35 * (1.0 - smoothstep(0.25, 0.75, v_place.z)) * noise(v_place.xy * 3.0 + v_place.z * 5.0));
   } else if (part == ${M.GLASS}) {
     base = vec3(0.012, 0.015, 0.017); gloss = 1.6; rough = 0.0;
-    float band = floor(v_mark.x + 1e-4), u = v_mark.x - band, side = band > 1.5 && band < 3.5 ? 1.0 : 0.0;
-    bool pillar = v_mark.y < 0.06 || v_mark.y > 0.94 || (side > 0.5 && abs(u - 0.50) < 0.022) || (side < 0.5 && band < 1.5 && (u < 0.035 || u > 0.965));
-    if (band >= 4.0) { u = fract(v_mark.x * 1.0) ; pillar = v_mark.y < 0.03 || v_mark.y > 0.97; glow = vec3(1.0, 0.85, 0.62) * 0.55 * lamps * (0.6 + 0.4 * noise(v_place.xy * 1.3)); }
-    if (pillar) { base = vec3(0.012); gloss = 0.3; glow = vec3(0.0); }
+    float band = floor(v_mark.x + 1e-4), u = v_mark.x - band;
+    vec2 edge = min(vec2(u, v_mark.y), 1.0 - vec2(u, v_mark.y));
+    bool frame = min(edge.x * (band < 1.5 ? 1.6 : 1.0), edge.y) < 0.035;
+    if (band >= 4.0) { frame = v_mark.y < 0.03 || v_mark.y > 0.97 || abs(fract(v_mark.x * 0.5) - 0.5) < 0.012; glow = vec3(1.0, 0.85, 0.62) * 0.55 * lamps * (0.6 + 0.4 * noise(v_place.xy * 1.3)); }
+    else {
+      // The seats inside, against the light from the other side.
+      float seat = band < 1.5 ? min(abs(u - 0.29), abs(u - 0.71)) / 0.11 : abs(u - 0.56) / 0.17;
+      base = mix(vec3(0.030, 0.034, 0.038), vec3(0.008), step(length(vec2(seat, (v_mark.y - 0.28) / 0.34)), 1.0)) * (0.7 + 0.5 * v_mark.y);
+      // The wipers' sweep, a darker strip along the top.
+      if (band < 0.5) base *= 1.0 - 0.6 * smoothstep(0.80, 0.97, v_mark.y);
+    }
+    if (frame) { base = vec3(0.008); gloss = 0.35; glow = vec3(0.0); }
   } else if (part == ${M.METAL} || part == ${M.HUB}) {
     base = vec3(0.42, 0.43, 0.45); gloss = 0.5;
-    if (part == ${M.HUB}) { float r = length(v_mark), spoke = abs(fract(atan(v_mark.y, v_mark.x) / 6.28318 * 5.0) - 0.5); base *= r > 0.88 ? 1.0 : r < 0.26 ? 0.8 : spoke > 0.27 ? 0.95 : 0.06; }
-  } else if (part == ${M.HEAD}) { base = vec3(0.75); gloss = 1.0; glow = vec3(1.0, 0.95, 0.82) * 2.6 * lamps * step(0.001, v_moving); }
-  else if (part == ${M.TAIL}) { base = vec3(0.32, 0.012, 0.012); gloss = 1.0; glow = vec3(1.0, 0.035, 0.02) * 1.2 * lamps * step(0.001, v_moving); }
+    if (part == ${M.HUB}) { float r = length(v_mark), spoke = abs(fract(atan(v_mark.y, v_mark.x) / 6.28318 * 5.0) - 0.5); float wide = mix(0.30, 0.17, r); base *= r > 0.93 ? 0.9 : r < 0.20 ? 0.55 : r < 0.24 ? 0.25 : 0.5 - spoke < wide ? 0.62 + 0.5 * smoothstep(wide, 0.0, 0.5 - spoke) : r < 0.70 ? 0.16 : 0.05; }
+  } else if (part == ${M.HEAD}) {
+    // A dark housing with lenses in it and a bright line below.
+    float x = v_mark.x, lens = min(length(vec2((x - 0.67) * 0.95, (v_mark.y - 0.56) * 0.22)), length(vec2((x - 0.83) * 1.05, (v_mark.y - 0.56) * 0.22))), line = 1.0 - smoothstep(0.10, 0.16, abs(v_mark.y - 0.16));
+    float bowl = 1.0 - smoothstep(0.050, 0.066, lens);
+    bool board = x < 0.4;
+    base = board ? vec3(0.01) : mix(mix(vec3(0.035), vec3(0.62), line), vec3(0.75, 0.78, 0.82) * (0.45 + 0.55 * smoothstep(0.0, 0.055, lens)), bowl); gloss = 1.4; rough = 0.0;
+    glow = board ? vec3(1.0, 0.55, 0.12) * 1.3 * step(0.42, noise(vec2(v_place.x + v_place.y, v_place.z) * vec2(13.0, 9.0))) * step(0.001, v_moving) : vec3(1.0, 0.95, 0.84) * step(0.001, v_moving) * (lamps * (3.0 * bowl + 0.7 * line) + (1.0 - lamps) * 0.55 * line);
+  }
+  else if (part == ${M.TAIL}) {
+    float rib = 0.75 + 0.25 * step(0.5, fract(v_mark.y * 5.0));
+    base = vec3(0.30, 0.010, 0.010) * rib; gloss = 1.4; rough = 0.0;
+    glow = vec3(1.0, 0.030, 0.018) * 1.4 * lamps * step(0.001, v_moving) * (0.35 + 0.9 * smoothstep(0.55, 0.7, v_mark.y));
+  }
+  else if (part == ${M.GRILLE}) { base = vec3(0.010) + vec3(0.05) * step(0.72, fract(v_mark.y * 6.0)) * (1.0 - smoothstep(8.0, 25.0, far)); gloss = 0.4; }
   else if (part == ${M.BARK}) base = vec3(0.125, 0.098, 0.074) * (0.55 + 0.9 * noise(vec2(atan(n.y, n.x) * 9.0, v_place.z * 3.0)) * (0.6 + 0.8 * noise(vec2(atan(n.y, n.x) * 23.0, v_place.z * 9.0))));
   else if (foliage) {
     vec2 uv = vec2(fract(v_mark.x * 0.5) * 2.0 * 2.0 / 1.998 - 1.0, v_mark.y * 2.0 - 1.0);
@@ -190,8 +221,25 @@ void main() {
     if (v_mark.y > 1.1 && v_mark.y < 2.5 && v_mark.y > 1.72 + 0.24 * abs(sin(v_mark.x * 21.99))) discard;
     if (v_mark.y > 2.5) base *= 0.45;
     through = 0.2;
-  } else if (part == ${M.STONE}) { base = vec3(0.33, 0.325, 0.31) * (0.72 + 0.4 * noise(v_place.xy * 24.0) + 0.16 * noise(v_place.xy * 2.0)); if (v_mark.x > 0.5) base *= 1.0 - 0.5 * step(v_mark.y, 0.004 + 0.0004 * far); }
+  } else if (part == ${M.STONE}) { base = vec3(0.33, 0.325, 0.31) * (0.72 + 0.4 * noise(v_place.xy * 24.0) + 0.16 * noise(v_place.xy * 2.0)); if (v_mark.x > 1.5) {
+      // Seven signs of strokes on a plate.
+      vec2 at = vec2((v_mark.x - 2.0) * 7.8 - 0.4, (v_mark.y - 0.2) / 0.6), sign_at = vec2(floor(at.x), floor(v_paint * 8.0 + fract(v_place.z) * 0.0)), dot_at = floor(vec2(fract(at.x) * 4.0, at.y * 5.0));
+      bool ink = at.x > 0.0 && at.x < 7.0 && at.y > 0.0 && at.y < 1.0 && dot_at.x < 3.0 && (dot_at.x == 0.0 || hash(dot_at + sign_at * 7.0) > 0.48);
+      base = mix(vec3(0.55), vec3(0.03, 0.04, 0.08), ink ? 1.0 - smoothstep(12.0, 30.0, far) * 0.6 : 0.0);
+    } else if (v_mark.x > 0.5) base *= 1.0 - 0.5 * step(v_mark.y, 0.004 + 0.0004 * far); }
   else if (part == ${M.BROLLY}) { base = mix(vec3(0.015), CLOTHS[int(fract(seed * 5.7) * ${CLOTHS.length}.0)], step(0.55, fract(seed * 3.3))); gloss = 0.15; }
+  else if (part == ${M.WALL} || part == ${M.RAIL}) {
+    if (part == ${M.RAIL}) {
+      // Uprights, a few of them bellied, between two rails; from farther off an even veil.
+      float x = v_mark.x * 22.0, thin = fwidth(x), up = v_mark.y, upright = abs(fract(x) - 0.5) + 0.10 * sin(up * 6.28) * step(0.5, fract(x * 0.25));
+      bool iron = upright < max(0.12, 0.5 * thin) || up < 0.07 || abs(up - 0.86) < 0.018 || (abs(up - 0.93) < 0.05 && abs(fract(x * 0.5) - 0.5) < 0.2);
+      if (thin > 0.5 ? lot > 0.45 : !iron) discard;
+      base = vec3(0.014, 0.016, 0.017); gloss = 0.2;
+    } else {
+      vec3 tint = vec3(floor(v_paint / 65536.0), mod(floor(v_paint / 256.0), 256.0), mod(v_paint, 256.0)) / 255.0;
+      base = pow(tint, vec3(2.2)) * 0.62 * (0.84 + 0.2 * noise(vec2(v_place.x + v_place.y, v_place.z) * 2.0) + 0.08 * noise(vec2(v_place.x + v_place.y, v_place.z) * 21.0));
+    }
+  }
   else if (part == ${M.BLIND}) base = mix(vec3(0.10, 0.045, 0.02), vec3(0.03, 0.035, 0.04), step(0.5, fract(seed * 3.0)));
   // Snow lies on what faces up and does not move.
   if (!foliage && part != ${M.BROLLY} && v_moving < 0.001) base = mix(base, vec3(0.70, 0.74, 0.80), u_season.w * smoothstep(0.55, 0.85, n.z) * 0.92 * step(0.10, v_place.z));
@@ -314,7 +362,7 @@ export class StreetLife {
     this.people = options.net ? new PassersBy(options.net, options.people, options.blocked, options.east, options.north) : null;
     const crowd = (name: string, shape: models.Shape, most: number, reach: number, from = 0) => { this.crowds[name] = { shape, most: options.small ? Math.ceil(most * 0.6) : most, reach, from, rows: new Float32Array(most * FLOATS), count: 0, fresh: true }; };
     crowd("brolly", models.umbrella(), options.people, PEOPLE_REACH_M);
-    crowd("saloon", models.saloon(), 260, NEAR_CARS_M); crowd("van", models.van(), 60, NEAR_CARS_M); crowd("bus", models.bus(), 24, NEAR_CARS_M);
+    for (const [kind, most] of [["saloon", 260], ["suv", 160], ["van", 60]] as const) { crowd(kind, models[kind](), 60, NEAR_CARS_M); crowd(kind + "Far", models[kind](false), most, NEAR_CARS_M); } crowd("bus", models.bus(), 24, NEAR_CARS_M);
     if (options.ground) { crowd("tree0", models.spruce(3), 130, LEAFY_TREES_M); crowd("far0", models.spruce(3, 9), 330, NEAR_TREES_M, LEAFY_TREES_M); } else for (let i = 0; i < 3; i++) { crowd("tree" + i, models.leafyTree(11 + i * 7, options.small ? 300 : 560), 60, LEAFY_TREES_M); crowd("far" + i, models.leafyTree(11 + i * 7, 84, true), options.small ? 90 : 190, NEAR_TREES_M, LEAFY_TREES_M); }
     for (const thing of THINGS) if (thing !== "parked") crowd(thing, models[thing](), MOST[thing], REACH[thing]);
     this.shade = { shape: models.patch(), most: 600, reach: 75, from: 0, rows: new Float32Array(600 * FLOATS), count: 0, fresh: true };
@@ -364,6 +412,7 @@ export class StreetLife {
           for (const v of [-1.35, 0, 1.35]) this.bodies.push([x + sin * v, y + cos * v, 0.85]);
           continue;
         }
+        if (HUNG.has(thing)) { const [high, tint] = unhung(own); this.add(crowd, x, y, sin, cos, thing === "unit" ? 1 : size, 1, 1, WALL_PAINTS[tint] ?? 0, z + high, 0, 0, 1); continue; }
         this.add(crowd, x, y, sin, cos, thing === "awning" ? size : 1, thing === "kerb" ? size : 1, 1, thing === "bicycles" ? Math.floor(own * 8) : own, z, 0, 0, thing === "bicycles" ? -2 : 0);
         if (thing === "bench" || thing === "bicycles") for (const v of [-0.5, 0.5]) this.bodies.push([x + cos * v, y - sin * v, thing === "bench" ? 0.30 : 0.45]);
         else if (thing === "bin" || thing === "bollard") this.bodies.push([x, y, thing === "bin" ? 0.24 : 0.07]);
@@ -385,14 +434,15 @@ export class StreetLife {
   private move(seconds: number): void {
     const { people, shade, crowds, options } = this, { east, north } = this.walker, { ground, streets } = options, floor = (x: number, y: number) => ground?.(x, y) ?? 0;
     shade.count = 0;
-    crowds.saloon.count = crowds.van.count = crowds.bus.count = crowds.brolly.count = 0;
+    for (const name of ["saloon", "suv", "van", "saloonFar", "suvFar", "vanFar", "bus", "brolly"]) crowds[name].count = 0;
     this.avatars?.clear();
     const car = (x: number, y: number, sin: number, cos: number, wide: number, long: number, high: number, paint: number, moving: number) => {
-      const kind = high > 2.6 ? "bus" : high > 1.9 ? "van" : "saloon", [w, l, h] = kind === "bus" ? [2.5, 11, 3.1] : kind === "van" ? [2.0, 5.4, 2.3] : [1.85, 4.5, 1.45];
+      const kind = high > 2.6 ? "bus" : high > 1.9 ? "van" : long * 97 % 1 > 0.58 ? "suv" : "saloon", [w, l, h] = kind === "bus" ? [2.5, 11, 3.1] : kind === "van" ? [2.0, 5.4, 2.3] : kind === "suv" ? [1.9, 4.6, 1.48] : [1.85, 4.6, 1.45];
       let z = 0, slope = 0;
       if (ground) { const a = ground(x + sin * 3, y + cos * 3), b = ground(x - sin * 3, y - cos * 3); z = (a + b) / 2 + 0.05; slope = Math.max(-0.9, Math.min(0.9, (a - b) / 6)); }
-      this.add(crowds[kind], x, y, sin, cos, wide / w, long / l, high / h, paint, z, 0, moving, slope - 2);
-      if (Math.hypot(x - east, y - north) < 75) this.add(shade, x, y, sin, cos, wide * 0.47, long * 0.47, high * 0.85, 0.80, z);
+      const away = Math.hypot(x - east, y - north);
+      this.add(crowds[kind !== "bus" && away > FINE_CARS_M ? kind + "Far" : kind], x, y, sin, cos, wide / w, long / l, high / h, paint, z, 0, moving, slope - 2);
+      if (away < 75) this.add(shade, x, y, sin, cos, wide * 0.47, long * 0.47, high * 0.85, 0.80, z);
     };
     const { still } = this;
     for (let i = 0; i < still.length; i += 7) { const paint = Math.floor(still[i + 5] * 64) % 8, tall = still[i + 5] * 13 % 1 > 0.9; car(still[i], still[i + 1], still[i + 2], still[i + 3], tall ? 2 : 1.82, tall ? 5.2 : still[i + 4], tall ? 2.3 : 1.42 + 0.16 * (still[i + 5] * 29 % 1), paint === 7 ? 1 : paint, 0); }

@@ -102,6 +102,8 @@ export const HEIGHTS_GLSL = `
  * display; what must not be tinted is divided by it here.
  */
 export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
+    // Set before use: metres along the wall, how long it is (0: unknown) and how high.
+    vec3 cityWall = vec3(0.0);
     float cityHash(vec2 p) {
       vec3 q = fract(vec3(p.xyx) * 0.1031);
       q += dot(q, q.yzx + 33.33);
@@ -248,7 +250,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
       if (q.y > 0.35 && q.y < 2.5) {
         if (up < 0.07) return vec3(0.34, 0.25, 0.17) * deep;
         vec2 good = vec2(floor(s / 0.17), floor(shelf)); float g = cityHash(good + id * 3.0), tall = 0.35 + 0.55 * cityHash(good + id + 9.0);
-        if (g > 0.18 && up < tall && abs(fract(s / 0.17) - 0.5) < 0.42) return mix(vec3(g, fract(g * 7.3), fract(g * 13.7)), mix(vec3(0.50, 0.36, 0.22), vec3(0.30, 0.33, 0.36), kind), 0.68) * (0.35 + 0.55 * fract(g * 31.0)) * deep;
+        if (g > 0.18 && up < tall && abs(fract(s / 0.17) - 0.5) < 0.42) return mix(vec3(g, fract(g * 7.3), fract(g * 13.7)), mix(vec3(0.42, 0.32, 0.22), vec3(0.30, 0.33, 0.36), kind), 0.82) * (0.35 + 0.55 * fract(g * 31.0)) * deep;
         return wall * 0.42 * deep;
       }
       return wall * deep * 0.9;
@@ -307,8 +309,17 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         vec2 module = curtain ? vec2(1.5 + 0.6 * cityHash(vec2(number, 23.0)), 3.9) : vec2(2.6 + 1.2 * seed, 3.2);
         bool french = u_style > 0.5 && u_style < 1.5 && !curtain;
         if (french) module = vec2(2.35 + 0.5 * seed, 3.2);
-        vec2 q = vec2(along, p.z) / module;
+        // Whole bays from corner to corner and whole storeys from the shops to the cornice, so that no window is cut.
+        bool fitted = cityWall.y > 0.0 && cityThin > 0.99, stone = !curtain;
+        float run = fitted ? cityWall.x : along, bays = max(1.0, floor(cityWall.y / module.x + 0.5)), foot = 4.2, crown = curtain ? 0.9 : 0.75, storeys = 1.0;
+        if (fitted) {
+          module.x = cityWall.y / bays;
+          storeys = floor((cityWall.z - crown - foot) / module.y + 0.5);
+          module.y = storeys > 0.5 ? (cityWall.z - crown - foot) / storeys : 3.2;
+        }
+        vec2 q = vec2(run, p.z) / module;
         vec2 w = max(fwidth(q), vec2(1e-4));
+        if (fitted) q.y = p.z > foot ? (p.z - foot) / module.y + 1.0 : p.z / foot * 0.999;
         vec4 opening = curtain
           ? (seed < 0.35 ? vec4(0.0, 1.0, 0.24, 0.97) : seed < 0.55 ? vec4(0.16, 0.97, 0.0, 1.0) : vec4(0.05, 0.95, 0.10, 0.97))
           : (seed < 0.25 ? vec4(0.03, 0.97, 0.34, 0.82) : vec4(0.27, 0.73, 0.26, 0.80));
@@ -317,7 +328,9 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         if (pearl) glow += vec3(sphere ? 0.75 : 0.18) * mix(0.18, 1.0, pow(max(0.0, -dot(n, ray)), 1.5)) * night;
         // Monuments and the Eiffel Tower stand in warm floodlight.
         else if (plain) glow += vec3(0.85, 0.47, 0.17) * mix(0.45, 1.0, max(0.0, -dot(n, ray))) * untint * 0.55 * night;
-        float window = plain ? 0.0 : cityBand(q.x, opening.x, opening.y, w.x) * cityBand(q.y, opening.z, opening.w, w.y);
+        // The narrowest walls, and what lies above the last storey, have no windows.
+        float blank = fitted ? max(stone ? step(cityWall.y, 1.5) : 0.0, max(step(storeys, 0.5), clamp((p.z - (cityWall.z - crown)) / max(fwidth(p.z), 1e-3) + 0.5, 0.0, 1.0)) * step(foot, p.z)) : 0.0;
+        float window = plain ? 0.0 : (1.0 - blank) * cityBand(q.x, opening.x, opening.y, w.x) * cityBand(q.y, opening.z, opening.w, w.y);
         vec2 pane = floor(q);
         float near = 1.0 - smoothstep(0.35, 1.0, max(w.x, w.y));
         float random = cityHash(pane + 17.0 * number);
@@ -334,13 +347,34 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         // Grain that only shows from the pavement.
         if (far < 40.0) wall *= 1.0 + (curtain ? 0.05 : 0.20) * (1.0 - smoothstep(12.0, 40.0, far)) * (0.6 * cityNoise(vec2(along, p.z) * 7.0) + 0.4 * cityNoise(vec2(along, p.z) * 26.0) - 0.5);
 
+        // Close by, windows lie deep in the wall: where the line of sight meets the pane, or the side of the opening first.
+        vec3 d = vec3(dot(ray, across), ray.z, max(0.02, -dot(ray, n))), sunward = vec3(dot(u_sunLocal, across), u_sunLocal.z, dot(u_sunLocal, n));
+        vec2 behind = q; float jamb = 0.0, shaded = 0.0, deep = !plain && far < 70.0 && height > 4.3 ? (curtain ? 0.07 : french ? 0.26 : 0.20) * (1.0 - smoothstep(45.0, 70.0, far)) : 0.0;
+        vec3 turned = n;
+        if (deep > 0.0 && window > 0.5) {
+          vec2 went = d.xy / d.z * deep / module, at = fract(q) + went;
+          vec2 over = max(opening.xz - at, at - opening.yw);
+          // Bands of glass have no sides.
+          if (opening.x < 0.01) over.x = -1.0;
+          if (opening.z < 0.01) over.y = -1.0;
+          if (max(over.x, over.y) > 0.0) {
+            jamb = 1.0; window = 0.0;
+            // Which side it is: the one met first.
+            vec2 t = vec2(over.x > 0.0 ? 0.0 : 9.0, over.y > 0.0 ? 0.0 : 9.0) + vec2((went.x > 0.0 ? opening.y : opening.x) - fract(q.x), (went.y > 0.0 ? opening.w : opening.z) - fract(q.y)) / (abs(went) + 1e-5) * sign(went + 1e-9);
+            turned = t.x < t.y ? -across * sign(went.x) : vec3(0.0, 0.0, -sign(went.y));
+          } else {
+            behind = floor(q) + at;
+            // The opening's own shadow on the pane.
+            if (sunward.z > 0.02) { vec2 s = at + sunward.xy / sunward.z * deep / module; vec2 out2 = max(opening.xz - s, s - opening.yw) * module; shaded = smoothstep(-0.015, 0.015, max(out2.x, out2.y)); }
+          }
+        }
         // Dressed stone round the windows, a sill under them, bars between the panes.
         float trim = 0.0, bars = 0.0, rail = 0.0;
         if (!curtain && !plain && near > 0.0 && seed >= (u_style > 0.5 ? 0.0 : 0.25)) {
           vec2 edge = vec2(0.13, 0.11) / module;
           trim = near * max(0.0, cityBand(q.x, opening.x - edge.x, opening.y + edge.x, w.x) * cityBand(q.y, opening.z - edge.y * 1.4, opening.w + edge.y, w.y) - window);
           wall = mix(wall, wall * 0.35 + vec3(0.50), 0.55 * trim);
-          vec2 f = fract(q), middle = 0.5 * (opening.xz + opening.yw), thin = 0.032 / module;
+          vec2 f = fract(behind), middle = 0.5 * (opening.xz + opening.yw), thin = 0.032 / module;
           float fine = 1.0 - smoothstep(0.02, 0.07, w.x);
           bars = fine * window * max(step(abs(f.x - middle.x), thin.x), max(step(abs(f.y - mix(opening.z, opening.w, french ? 0.74 : 0.5)), thin.y), max(step(f.x, opening.x + 2.2 * thin.x), max(step(opening.y - 2.2 * thin.x, f.x), step(opening.w - 2.0 * thin.y, f.y)))));
           if (french) {
@@ -348,16 +382,41 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
             float storey = floor(q.y), whole = (storey == 2.0 || storey == 5.0) ? 1.0 : 0.0;
             float low = cityBand(q.y, 0.03, 0.31, w.y) * max(whole, cityBand(q.x, opening.x - 0.03, opening.y + 0.03, w.x));
             bars *= 1.0 - low;
-            rail = low * mix(0.45, 0.30 + 0.70 * max(cityBand(along / 0.14, 0.0, 0.3, max(fwidth(along / 0.14), 1e-4)), max(step(0.29, f.y) , 1.0 - step(0.05, f.y))), fine) * step(4.3, height);
+            rail = low * mix(0.45, 0.30 + 0.70 * max(cityBand(along / 0.14, 0.0, 0.3, max(fwidth(along / 0.14), 1e-4)), max(step(0.29, fract(q.y)), 1.0 - step(0.05, fract(q.y)))), fine) * step(4.3, height);
             // The slab under a long one, and its shadow.
             wall *= 1.0 - 0.40 * ((storey == 1.0 || storey == 4.0) ? cityBand(q.y, 0.86, 1.0, w.y) : 0.0);
             // Courses of cut stone on the lower storeys.
             wall *= 1.0 - 0.22 * fine * step(height, 9.6) * cityBand(p.z / 0.53, 0.0, 0.09, max(fwidth(p.z / 0.53), 1e-4));
           } else if (tint.r > tint.g * 1.12) {
             // Brick, course over course.
+            wall *= mix(1.0, 0.90 + 0.2 * cityHash(floor(vec2(along, p.z) / vec2(0.7, 0.5))), 0.5 * (1.0 - trim));
             float brick = 1.0 - smoothstep(0.05, 0.30, fwidth(p.z / 0.075));
             vec2 b = vec2(along / 0.23, p.z / 0.075); b.x += 0.5 * mod(floor(b.y), 2.0);
             wall *= mix(1.0, (0.80 + 0.34 * cityHash(floor(b))) * (1.0 - 0.25 * max(step(fract(b.y), 0.14), step(fract(b.x), 0.05))), brick * (1.0 - trim));
+          }
+        }
+
+        // A cornice under the eaves and a string course over the shops stand out and throw a shadow; dressed corners; a rain pipe.
+        float eased = 1.0;
+        if (fitted && stone && !plain && near > 0.0) {
+          float wz = max(fwidth(p.z), 1e-3), down = cityWall.z - p.z, drop = sunward.z > 0.03 ? sunward.y / sunward.z : 0.0;
+          float shelf = clamp((0.62 - down) / wz + 0.5, 0.0, 1.0), course = clamp((0.30 - abs(p.z - foot - 0.02)) / wz + 0.5, 0.0, 1.0) * step(5.5, cityWall.z);
+          wall = mix(wall, wall * 0.4 + 0.46, 0.7 * max(shelf, course) * near);
+          wall *= 1.0 - near * 0.45 * shelf * (1.0 - smoothstep(0.02, 0.05, abs(down - 0.36))) * (1.0 - smoothstep(0.03, 0.12, wz));
+          wall *= 1.0 - near * 0.35 * shelf * step(down, 0.60) * step(0.45, down) * step(0.5, fract(run / 0.32)) * (1.0 - smoothstep(0.03, 0.10, wz));
+          float under = max((1.0 - shelf) * (1.0 - smoothstep(0.62 + 0.30 * drop - 0.05, 0.62 + 0.30 * drop + 0.05, down)), step(p.z, foot - 0.28) * (1.0 - smoothstep(0.10 * drop, 0.10 * drop + 0.06, foot - 0.28 - p.z)) * step(5.5, cityWall.z));
+          eased = 1.0 - near * under;
+          wall *= 1.0 - 0.22 * near * (1.0 - shelf) * (1.0 - smoothstep(0.62, 1.15, down));
+          float edge = min(run, cityWall.y - run), wx = max(fwidth(run), 1e-3);
+          if (cityWall.y > 5.0 && (french || tint.r > tint.g * 1.12) && down > 0.62 && p.z > foot + 0.3) {
+            float block = step(edge, 0.34 + 0.18 * step(0.5, fract(p.z / 0.9))) * (1.0 - smoothstep(0.05, 0.2, wx));
+            wall = mix(wall, (wall * 0.35 + 0.42) * (1.0 - 0.3 * step(fract(p.z / 0.45), 0.07)), 0.8 * block);
+          }
+          if (cityWall.y > 7.0 && cityHash(vec2(number, 61.0)) > 0.45 && p.z < cityWall.z - 0.62) {
+            float pipe = (edge - 0.62) * (run < 0.5 * cityWall.y ? 1.0 : 0.0) + (run < 0.5 * cityWall.y ? 0.0 : 9.0), thick = 0.055;
+            float body = 1.0 - smoothstep(thick, thick + wx, abs(pipe)), hoop = step(fract(p.z / 2.1), 0.03);
+            wall = mix(wall, vec3(0.17, 0.175, 0.18) * (0.6 + 0.8 * smoothstep(-thick, thick, pipe * sign(sunward.x))) * (1.0 + 0.6 * hoop), body * (1.0 - smoothstep(0.05, 0.2, wx)));
+            wall *= 1.0 - 0.3 * (1.0 - body) * (1.0 - smoothstep(0.0, 0.10, abs(pipe + 0.10 * sign(sunward.x))));
           }
         }
 
@@ -365,9 +424,10 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         float shop = smoothstep(0.0, 0.3, height + 0.5) * (1.0 - smoothstep(4.0, 4.3, height));
         // Few shops in a village street.
         if (cityThin < 1.0 && cityHash(vec2(number, 53.0)) > 0.12) shop = 0.0;
+        if (fitted && cityWall.y < 2.6) shop = 0.0;
         vec2 size = module, origin = q;
         if (shop > 0.0 && !plain) {
-          float bay = along / 4.4, wb = max(fwidth(bay), 1e-4), wr = max(fwidth(height), 1e-4);
+          float wide = fitted ? cityWall.y / max(1.0, floor(cityWall.y / 4.4 + 0.5)) : 4.4, bay = run / wide, wb = max(fwidth(bay), 1e-4), wr = max(fwidth(height), 1e-4);
           float front = cityBand(bay, 0.05, 0.95, wb) * clamp((height - 0.4) / wr, 0.0, 1.0) * clamp((3.3 - height) / wr, 0.0, 1.0);
           window = mix(window, front, shop);
           bars *= 1.0 - shop; rail *= 1.0 - shop;
@@ -383,7 +443,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
             // Beside a door the panes stand on a low wall; the door reaches the ground.
             float low = step(height, 0.62) * (1.0 - open * step(abs(x), 0.62));
             joinery = max(joinery, low);
-            if (open > 0.5 && abs(x) < 0.62) joinery = max(joinery, max(step(0.50, abs(x)), max(step(height, 0.28), step(abs(x - 0.40), 0.018) * step(abs(height - 1.12), 0.22))));
+            if (open > 0.5 && abs(x) < 0.62) joinery = max(joinery, step(height, 3.34) * max(step(0.50, abs(x)), max(step(height, 0.28), step(abs(x - 0.40), 0.018) * step(abs(height - 1.12), 0.22))));
             float board = clamp((height - 3.34) / wr, 0.0, 1.0) * clamp((3.98 - height) / wr, 0.0, 1.0) * step(abs(x), 2.1);
             float edge = board * max(step(height, 3.40), step(3.92, height));
             wall = mix(wall, dye * (0.9 + 0.2 * cityNoise(vec2(along, height) * 5.0)), fine * max(joinery, board) * step(abs(x), 2.06));
@@ -397,8 +457,8 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
 
         // Behind the glass: rooms, several panes wide in offices.
         vec3 R = shop > 0.5 ? vec3(4.4, 4.2, 6.0) : curtain ? vec3(size.x * (2.0 + floor(2.0 * seed + 0.5)), size.y, 6.5) : vec3(size, 4.5);
-        vec2 room = vec2(along / R.x, origin.y), id = floor(room) + 17.0 * number;
-        vec3 d = vec3(dot(ray, across), ray.z, max(0.02, -dot(ray, n)));
+        if (deep > 0.0 && shop < 0.5) origin = behind;
+        vec2 room = vec2(shop > 0.5 ? run / R.x : origin.x * module.x / R.x, origin.y), id = floor(room) + 17.0 * number;
         float inside = 1.0 - smoothstep(0.22, 0.75, max(w.x, w.y));
         float who = cityHash(id + 5.7), mood = cityHash(id + 2.9);
         vec3 seen = vec3(0.42);
@@ -439,15 +499,21 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         vec3 pane_color = seen * room_light * mix(metal, vec3(1.0), night) * (1.0 - fresnel) + mirrored * metal * fresnel;
 
         // The wall's thickness: the head and one side of an opening lie in shade.
+        if (deep > 0.0) pane_color *= 1.0 - 0.45 * shaded * (1.0 - night) * sunlit;
         vec2 within = (fract(q) - opening.xz) / max(opening.yw - opening.xz, vec2(0.01));
-        float reveal = curtain ? 0.12 : 0.42, side = dot(u_sunLocal, across) > 0.0 ? 1.0 - within.x : within.x;
+        float reveal = (curtain ? 0.12 : 0.42) * (1.0 - smoothstep(0.0, 0.05, deep)), side = dot(u_sunLocal, across) > 0.0 ? 1.0 - within.x : within.x;
         pane_color *= 1.0 - reveal * inside * (1.0 - step(0.5, shop)) * max(1.0 - smoothstep(0.0, 0.18, 1.0 - within.y), 0.7 * (1.0 - smoothstep(0.0, 0.14, side))) * (1.0 - 0.7 * night);
         surface = wall * (1.0 - window);
-        surface = mix(surface, vec3(0.62) * (tint.r + 0.2) * window, bars);
+        surface = mix(surface, vec3(0.62) * (tint.r + 0.2) * window * (1.0 - 0.5 * shaded), bars);
         window *= 1.0 - bars;
         surface *= 1.0 - rail; window *= 1.0 - rail;
         surface += vec3(0.022) * rail;
         glow += pane_color * untint * window;
+        // Light on the sides of the openings, and the shade under what stands out.
+        if (night < 1.0 && (jamb > 0.0 || eased < 1.0)) {
+          vec3 own = jamb > 0.0 ? citySunColor() * max(0.0, dot(turned, u_sunLocal)) * sunlit * smoothstep(0.0, 0.06, sunward.z) * 0.8 + citySkyColor(0.5 + 0.5 * turned.z) * sky * 0.55 : cityDaylight(n, sunlit * eased, sky * mix(0.85, 1.0, eased));
+          light = mix(own, light * mix(1.0, 0.55, jamb), night);
+        } else if (jamb > 0.0) light *= 0.55;
       }
 
       vec3 color = surface * light + glow;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { gunzipSync } from "node:zlib";
-import { buildMesh, chaletRoof } from "../src/fireworks/cityMesh.ts";
+import { buildMesh, chaletRoof, VERTEX_BYTES } from "../src/fireworks/cityMesh.ts";
 import { checkPlan } from "../src/fireworks/cityPlan.ts";
 import { limitOrbit, orbitPose } from "../src/fireworks/cityCamera.ts";
 import { MOUNTAINS, villageRoads } from "../src/fireworks/mountains.ts";
@@ -63,7 +63,7 @@ test("Zermatt's houses stand on the slope, under gabled roofs", () => {
   const plan = checkPlan(JSON.parse(file("zermatt.json").toString()));
   assert.ok(plan.buildings.length > 1500);
   const chunks = buildMesh(plan, 3000, true, terrain);
-  for (const { ground, vertices } of chunks) assert.equal(ground?.length ?? vertices.byteLength / 12, vertices.byteLength / 12);
+  for (const { ground, vertices } of chunks) assert.equal(ground?.length ?? vertices.byteLength / VERTEX_BYTES, vertices.byteLength / VERTEX_BYTES);
   const lifts = chunks.flatMap(({ ground }) => [...ground ?? []]);
   assert.ok(lifts.length > 40_000);
   const { low, mean } = footing(terrain, [900, 600, 920, 600, 920, 620, 900, 620]);
