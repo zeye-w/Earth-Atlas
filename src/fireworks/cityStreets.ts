@@ -60,7 +60,7 @@ const boat = () => {
 };
 
 /** A round, uneven crown on a stem: 1 wide and 1 high. The shader breaks its outline up into leaves. */
-const tree = () => {
+export const tree = () => {
   const COLUMNS = 7, ROWS = 5, model = new Model().block([-0.035, 0.035, -0.035, 0.035, 0], [-0.02, 0.02, -0.02, 0.02, 0.4], BARK), first = model.vertices.length / 9;
   for (let row = 0; row <= ROWS; row++) {
     const angle = -Math.PI / 2 + Math.PI * row / ROWS;
@@ -76,7 +76,7 @@ const tree = () => {
 };
 
 /** Spruce, stone pine or larch: three skirts of branches. */
-const fir = () => {
+export const fir = () => {
   const SIDES = 6, model = new Model().block([-0.05, 0.05, -0.05, 0.05, 0], [-0.03, 0.03, -0.03, 0.03, 0.2], BARK);
   for (const [low, high, wide] of [[0.10, 0.56, 0.5], [0.36, 0.80, 0.37], [0.62, 1, 0.23]]) {
     const first = model.vertices.length / 9, slope = wide / (high - low), long = Math.hypot(1, slope);
@@ -88,6 +88,53 @@ const fir = () => {
   }
   return model;
 };
+
+/** The same crown for far away, where it is some twenty pixels high: a quarter of the corners, and no stem. */
+export const plainTree = () => {
+  const COLUMNS = 5, model = new Model(), ring = (angle: number, turned: number) => {
+    const first = model.vertices.length / 9;
+    for (let column = 0; column < COLUMNS; column++) {
+      const turn = (column + turned) / COLUMNS * 2 * Math.PI, x = Math.cos(turn) * Math.cos(angle), y = Math.sin(turn) * Math.cos(angle), z = Math.sin(angle);
+      // A little wider, for the sides cut off between so few corners.
+      model.vertices.push(x * 0.56 * (1.04 - 0.16 * z), y * 0.56 * (1.04 - 0.16 * z), 0.60 + z * 0.40, x, y, z, LEAVES, 0, 0);
+    }
+    return first;
+  };
+  const low = ring(-0.45, 0), high = ring(0.55, 0.5), poles = model.vertices.length / 9;
+  model.vertices.push(0, 0, 0.20, 0, 0, -1, LEAVES, 0, 0, 0, 0, 1, 0, 0, 1, LEAVES, 0, 0);
+  for (let i = 0; i < COLUMNS; i++) { const j = (i + 1) % COLUMNS; model.indices.push(poles, low + j, low + i, low + i, low + j, high + i, low + j, high + j, high + i, high + i, high + j, poles + 1); }
+  return model;
+};
+/** Two bare cones for a far spruce, stone pine or larch. */
+export const plainFir = () => {
+  const SIDES = 5, model = new Model();
+  for (const [low, high, wide] of [[0.10, 0.70, 0.47], [0.44, 1, 0.33]]) {
+    const first = model.vertices.length / 9, slope = wide / (high - low), long = Math.hypot(1, slope);
+    for (let i = 0; i < SIDES; i++) { const turn = i / SIDES * 2 * Math.PI + low * 3, x = Math.cos(turn), y = Math.sin(turn); model.vertices.push(x * wide, y * wide, low, x / long, y / long, slope / long, NEEDLES, 0, 0); }
+    model.vertices.push(0, 0, high, 0, 0, 1, NEEDLES, 0, 0);
+    for (let i = 0; i < SIDES; i++) model.indices.push(first + i, first + (i + 1) % SIDES, first + SIDES);
+  }
+  return model;
+};
+
+/** Trees are drawn by the square they stand in, metres a side: whole squares out of the picture are left out, and far ones drawn plain. */
+const GROVE_M = 500;
+/** Closer than this, metres from above and on foot, trees have all their corners. */
+const FULL_TREES_M = 600, FULL_TREES_AFOOT_M = 380;
+/** Some trees that stand together: the first and how many in the new order, and a circle round them. */
+export interface Grove { from: number; count: number; x: number; y: number; radius: number; /** Height of the ground there. */ z: number }
+/** `trees`: x, y, height and tone of each. Returns them in the order of their squares. */
+export function plantGroves(trees: Float32Array): { order: number[]; groves: Grove[] } {
+  const squares = new Map<string, number[]>();
+  for (let i = 0; i < trees.length / 4; i++) { const key = Math.floor(trees[i * 4] / GROVE_M) + "," + Math.floor(trees[i * 4 + 1] / GROVE_M), list = squares.get(key); if (list) list.push(i); else squares.set(key, [i]); }
+  const order: number[] = [], groves: Grove[] = [];
+  for (const list of squares.values()) {
+    const xs = list.map((i) => trees[i * 4]), ys = list.map((i) => trees[i * 4 + 1]), x = (Math.min(...xs) + Math.max(...xs)) / 2, y = (Math.min(...ys) + Math.max(...ys)) / 2;
+    groves.push({ from: order.length, count: list.length, x, y, z: 0, radius: Math.max(...list.map((i) => Math.hypot(trees[i * 4] - x, trees[i * 4 + 1] - y) + trees[i * 4 + 2])) });
+    order.push(...list);
+  }
+  return { order, groves };
+}
 
 const VS = `
 in vec3 a_corner;
@@ -291,6 +338,7 @@ export class CityStreets {
   private readonly things: StreetThings;
   private readonly frame: Matrix4;
   private commands: CesiumCommand[] | null = null;
+  private groves: Array<Grove & { full: CesiumCommand; plain: CesiumCommand }> = [];
   private moving: Moving | null = null;
   private resources: Destroyable[] = [];
   private last = 0;
@@ -317,6 +365,8 @@ export class CityStreets {
     Matrix4.multiplyByPointAsVector(this.toCity, this.sun, this.sunLocal);
     Matrix4.multiplyByPoint(this.toCity, frameState.camera.positionWC, this.eye);
     frameState.commandList.push(...this.commands);
+    const near = this.onFoot ? FULL_TREES_AFOOT_M : FULL_TREES_M, { x, y, z } = this.eye;
+    for (const { full, plain, x: east, y: north, z: ground, radius } of this.groves) frameState.commandList.push(Math.hypot(east - x, north - y, z - ground) - radius < near ? full : plain);
   }
 
   /** How high each thing stands, and for those that drive how steep the way ahead is. */
@@ -334,35 +384,45 @@ export class CityStreets {
     const { lamps = new Float32Array(0), boats = new Float32Array(0), trees } = this.things, { traffic } = this;
     const shader = ShaderProgram.fromCache({ context, vertexShaderSource: VS, fragmentShaderSource: FS, attributeLocations: LOCATIONS });
     this.resources.push(shader);
-    const command = (model: Model, places: Float32Array, bodies: Float32Array, reach: number, usage: unknown, castShadows = false): [CesiumCommand, Destroyable] => {
+    const command = (model: Model, places: Float32Array, bodies: Float32Array, reach: number, usage: unknown, castShadows = false, groves?: readonly Grove[]): { drawn: CesiumCommand[]; places: Destroyable } => {
       const shape = Buffer.createVertexBuffer({ context, typedArray: Float32Array.from(model.vertices), usage: BufferUsage.STATIC_DRAW });
       const where = Buffer.createVertexBuffer({ context, typedArray: places, usage }), what = Buffer.createVertexBuffer({ context, typedArray: bodies, usage: BufferUsage.STATIC_DRAW });
       const indexBuffer = Buffer.createIndexBuffer({ context, typedArray: Uint32Array.from(model.indices), usage: BufferUsage.STATIC_DRAW, indexDatatype: IndexDatatype.UNSIGNED_INT });
       const float = { componentDatatype: ComponentDatatype.FLOAT }, vertex = { ...float, vertexBuffer: shape, strideInBytes: 36 }, instance = { ...float, componentsPerAttribute: 4, strideInBytes: 16, offsetInBytes: 0, instanceDivisor: 1 };
       const lifts = this.lift(places, new Float32Array(places.length / 2), usage === BufferUsage.STREAM_DRAW), raised = Buffer.createVertexBuffer({ context, typedArray: lifts, usage });
       if (this.ground && usage === BufferUsage.STREAM_DRAW) this.lifts = { data: lifts, buffer: raised as Moving };
-      const vertexArray = new VertexArray({ context, indexBuffer, attributes: [
-        { ...vertex, index: 0, componentsPerAttribute: 3, offsetInBytes: 0 }, { ...vertex, index: 1, componentsPerAttribute: 4, offsetInBytes: 12 }, { ...vertex, index: 2, componentsPerAttribute: 2, offsetInBytes: 28 },
-        { ...instance, index: 3, vertexBuffer: where }, { ...instance, index: 4, vertexBuffer: what }, { ...instance, index: 5, vertexBuffer: raised, componentsPerAttribute: 2, strideInBytes: 8 },
-      ] });
-      this.resources.push(vertexArray);
-      return [new DrawCommand({
-        vertexArray, shaderProgram: shader, owner: this, primitiveType: PrimitiveType.TRIANGLES, count: model.indices.length, instanceCount: places.length / 4,
-        boundingVolume: new BoundingSphere(Matrix4.getTranslation(this.frame, new Cartesian3()), 4_500), modelMatrix: this.frame, pass: Pass.OPAQUE, castShadows,
-        renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
-        uniformMap: { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_gap: () => this.onFoot ? 4 : 130, u_strung: () => this.strung, u_sunLocal: () => this.sunLocal, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1 },
-      }), where];
+      const renderState = RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }), uniformMap = { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_gap: () => this.onFoot ? 4 : 130, u_strung: () => this.strung, u_sunLocal: () => this.sunLocal, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1 };
+      const middle = Matrix4.getTranslation(this.frame, new Cartesian3());
+      const all = (groves ?? [null]).map((grove) => {
+        const from = grove?.from ?? 0, vertexArray = new VertexArray({ context, indexBuffer, attributes: [
+          { ...vertex, index: 0, componentsPerAttribute: 3, offsetInBytes: 0 }, { ...vertex, index: 1, componentsPerAttribute: 4, offsetInBytes: 12 }, { ...vertex, index: 2, componentsPerAttribute: 2, offsetInBytes: 28 },
+          { ...instance, index: 3, vertexBuffer: where, offsetInBytes: from * 16 }, { ...instance, index: 4, vertexBuffer: what, offsetInBytes: from * 16 }, { ...instance, index: 5, vertexBuffer: raised, componentsPerAttribute: 2, strideInBytes: 8, offsetInBytes: from * 8 },
+        ] });
+        // They share their buffers, which are destroyed once.
+        this.resources.push(vertexArray);
+        let bounds = new BoundingSphere(middle, 4_500);
+        if (grove) {
+          const heights = this.ground ? Array.from({ length: grove.count }, (_, k) => lifts[(from + k) * 2]) : [0], low = Math.min(...heights), high = Math.max(...heights);
+          grove.z = (low + high) / 2;
+          bounds = new BoundingSphere(Matrix4.multiplyByPoint(this.frame, new Cartesian3(grove.x, grove.y, grove.z), new Cartesian3()), Math.hypot(grove.radius, (high - low) / 2 + 40));
+        }
+        return new DrawCommand({
+          vertexArray, shaderProgram: shader, owner: this, primitiveType: PrimitiveType.TRIANGLES, count: model.indices.length, instanceCount: grove?.count ?? places.length / 4,
+          boundingVolume: bounds, modelMatrix: this.frame, pass: Pass.OPAQUE, castShadows, renderState, uniformMap,
+        });
+      });
+      return { drawn: all, places: where };
     };
     const commands: CesiumCommand[] = [];
     if (traffic?.count) {
-      const [drawn, places] = command(car(), traffic.places, traffic.bodies, 3_200, BufferUsage.STREAM_DRAW);
-      commands.push(drawn);
+      const { drawn, places } = command(car(), traffic.places, traffic.bodies, 3_200, BufferUsage.STREAM_DRAW);
+      commands.push(...drawn);
       this.moving = places as Moving;
     }
     if (lamps.length) {
       const places = new Float32Array(lamps.length / 3 * 4), bodies = new Float32Array(places.length).fill(1);
       for (let i = 0; i < lamps.length / 3; i++) places.set([lamps[i * 3], lamps[i * 3 + 1], Math.sin(lamps[i * 3 + 2]), Math.cos(lamps[i * 3 + 2])], i * 4);
-      commands.push(command(lamp(), places, bodies, 1_700, BufferUsage.STATIC_DRAW)[0]);
+      commands.push(...command(lamp(), places, bodies, 1_700, BufferUsage.STATIC_DRAW).drawn);
     }
     if (boats.length) {
       const places = new Float32Array(boats.length), bodies = new Float32Array(boats.length / 4 * BODY);
@@ -371,16 +431,17 @@ export class CityStreets {
         places.set([boats[i * 4], boats[i * 4 + 1], Math.sin(boats[i * 4 + 2]), Math.cos(boats[i * 4 + 2])], i * 4);
         bodies.set([long * 0.24, long, 4 + long * 0.12, [0, 4, 5, 0, 6][i % 5]], i * BODY);
       }
-      commands.push(command(boat(), places, bodies, 5_000, BufferUsage.STATIC_DRAW)[0]);
+      commands.push(...command(boat(), places, bodies, 5_000, BufferUsage.STATIC_DRAW).drawn);
     }
     if (trees?.length) {
-      const places = new Float32Array(trees.length), bodies = new Float32Array(trees.length);
-      for (let i = 0; i < trees.length; i += 4) {
-        const [x, y, height, tone] = trees.subarray(i, i + 4), wide = height * (this.ground ? 0.34 + 0.12 * tone : 0.62 + 0.2 * tone);
-        places.set([x, y, Math.sin(i * 2.4), Math.cos(i * 2.4)], i);
-        bodies.set([wide, wide * 0.94, height, tone], i);
-      }
-      commands.push(command(this.ground ? fir() : tree(), places, bodies, 1e6, BufferUsage.STATIC_DRAW, true)[0]);
+      const { order, groves } = plantGroves(trees), places = new Float32Array(trees.length), bodies = new Float32Array(trees.length);
+      order.forEach((tree, k) => {
+        const i = tree * 4, [x, y, height, tone] = trees.subarray(i, i + 4), wide = height * (this.ground ? 0.34 + 0.12 * tone : 0.62 + 0.2 * tone);
+        places.set([x, y, Math.sin(i * 2.4), Math.cos(i * 2.4)], k * 4);
+        bodies.set([wide, wide * 0.94, height, tone], k * 4);
+      });
+      const kinds = this.ground ? [fir(), plainFir()] : [tree(), plainTree()], [full, plain] = kinds.map((kind) => command(kind, places, bodies, 1e6, BufferUsage.STATIC_DRAW, true, groves).drawn);
+      this.groves = groves.map((grove, i) => ({ ...grove, full: full[i], plain: plain[i] }));
     }
     return commands;
   }
@@ -391,6 +452,7 @@ export class CityStreets {
     for (const resource of this.resources) if (!resource.isDestroyed()) resource.destroy();
     this.resources = [];
     this.commands = null;
+    this.groves = [];
     this.moving = null;
     this.destroyed = true;
   }
