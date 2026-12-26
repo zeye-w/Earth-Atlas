@@ -5,12 +5,22 @@ import {
 /**
  * GET /api/hazards — open natural events (NASA EONET) and current tropical
  * cyclones (GDACS, with EONET's observed tracks), trimmed to what the globe
- * draws (see src/hazardData.ts). One upstream round per isolate every FRESH_MS.
+ * draws (see src/hazardData.ts).
+ *
+ * The free Workers plan allows 10 ms of CPU per request (and per cron tick),
+ * and parsing EONET, GDACS and each storm's geometry and merging them takes
+ * more than that. So .github/workflows/hazard-data.yml builds the snapshot
+ * (scripts/fetch-hazards.mjs, with buildHazards below) every 30 minutes and
+ * publishes it as a release asset; the Worker relays it after a check of its
+ * text, without parsing it. The browser checks it fully (parseHazardSnapshot).
+ * Only if the release cannot be read and no copy is left does the Worker build
+ * the snapshot itself.
  */
 const FRESH_MS = 30 * 60_000;
 /** A failed refresh keeps serving the last snapshot this long. */
 const STALE_MS = 6 * 3_600_000;
 const MAX_BYTES = 3_000_000;
+const RELEASE = "https://github.com/zeye-w/Earth-Atlas/releases/download/hazard-data/hazards.json";
 
 import type { LastGood } from "./lastGood.ts";
 
@@ -47,23 +57,49 @@ function reply(body: string, status = 200): Response {
   });
 }
 
+const HEAD = /^\{"v":1,"fetched":(\d+),"events":\[/;
+/** Throws unless the text looks like a complete snapshot fetched less than STALE_MS ago. */
+export function checkHazards(body: string, now = Date.now()): void {
+  const head = HEAD.exec(body.slice(0, 64));
+  if (!head || !/\]\s*\}\s*$/.test(body.slice(-8)) || !body.includes('"storms":[')) throw new Error("Unexpected hazard snapshot");
+  const age = now - Number(head[1]);
+  if (age > STALE_MS || age < -15 * 60_000) throw new Error("Hazard snapshot is " + Math.round(age / 60_000) + " min old");
+}
+
+async function published(): Promise<string> {
+  const response = await fetch(RELEASE, { headers: { "User-Agent": HAZARD_USER_AGENT }, signal: AbortSignal.timeout(10_000) });
+  if (!response.ok) throw new Error("hazard release HTTP " + response.status);
+  const body = await response.text();
+  if (body.length > MAX_BYTES) throw new Error("hazard release oversized");
+  checkHazards(body);
+  return body;
+}
+
 export async function hazardsResponse(request: Request, store?: LastGood): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
   const now = Date.now();
   if (cached && now - cached.at < FRESH_MS) return reply(cached.body);
   try {
-    pending ??= buildHazards().then((snapshot) => {
-      const body = JSON.stringify(snapshot);
+    pending ??= published().then((body) => {
       cached = { body, at: Date.now() };
       store?.save("hazards", body);
       return body;
     }).finally(() => { pending = null; });
     return reply(await pending);
   } catch (error) {
-    console.warn("Hazard feeds unavailable", String(error));
+    console.warn("Hazard snapshot unavailable", String(error));
     if (cached && now - cached.at < STALE_MS) return reply(cached.body);
     const saved = await store?.read("hazards", STALE_MS);
     if (saved) return reply(saved);
-    return reply(JSON.stringify({ error: "Hazard data unavailable" }), 502);
+    // Last resort (e.g. before the workflow has first run): build it here.
+    try {
+      const body = JSON.stringify(await buildHazards());
+      cached = { body, at: Date.now() };
+      store?.save("hazards", body);
+      return reply(body);
+    } catch (buildError) {
+      console.warn("Hazard feeds unavailable", String(buildError));
+      return reply(JSON.stringify({ error: "Hazard data unavailable" }), 502);
+    }
   }
 }
