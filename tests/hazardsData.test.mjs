@@ -194,3 +194,34 @@ test("the Worker builds a snapshot and keeps going when a feed fails", async () 
     await assert.rejects(buildHazards());
   } finally { globalThis.fetch = original; }
 });
+
+test("the Worker relays the published snapshot after a text check, and builds one only as a last resort", async () => {
+  const original = globalThis.fetch;
+  const fresh = JSON.stringify({ v: 1, fetched: Date.now() - 60_000, events: [], storms: [] });
+  try {
+    const { checkHazards } = await import("../worker/hazards.ts?check");
+    assert.doesNotThrow(() => checkHazards(fresh));
+    assert.throws(() => checkHazards(fresh.slice(0, -2)), /Unexpected hazard snapshot/);
+    assert.throws(() => checkHazards(JSON.stringify({ v: 1, fetched: Date.now() - 7 * 3_600_000, events: [], storms: [] })), /min old/);
+
+    const calls = [];
+    globalThis.fetch = async (url) => { calls.push(String(url)); return new Response(fresh); };
+    const relay = await import("../worker/hazards.ts?relay");
+    const response = await relay.hazardsResponse(new Request("https://x/api/hazards"));
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), fresh);
+    assert.deepEqual(calls, ["https://github.com/zeye-w/Earth-Atlas/releases/download/hazard-data/hazards.json"]);
+
+    // Release missing: build from the feeds instead.
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes("releases/download")) return new Response("Not Found", { status: 404 });
+      if (u.startsWith("https://eonet.gsfc.nasa.gov/")) return new Response(JSON.stringify(eonet));
+      return new Response("", { status: 503 });
+    };
+    const built = await import("../worker/hazards.ts?built");
+    const fallback = await built.hazardsResponse(new Request("https://x/api/hazards"));
+    assert.equal(fallback.status, 200);
+    assert.equal((await fallback.json()).v, 1);
+  } finally { globalThis.fetch = original; }
+});

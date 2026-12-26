@@ -1,0 +1,31 @@
+name: Update natural hazards data
+# Open natural events (NASA EONET) and tropical cyclones (GDACS), built by
+# scripts/fetch-hazards.mjs and published for /api/hazards, so the Worker only
+# relays them (the free plan allows 10 ms of CPU per request).
+# Started every 30 minutes by the Worker's cron (worker/dispatch.ts), as
+# GitHub's own schedule runs late; that schedule remains as a fallback.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "7 * * * *"
+permissions:
+  contents: write
+concurrency:
+  group: hazard-data
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - run: node --experimental-strip-types scripts/fetch-hazards.mjs hazards.json
+      - name: Publish data asset without changing application branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view hazard-data >/dev/null 2>&1 || gh release create hazard-data --title 'Natural hazards data' --notes 'Open natural events (NASA EONET) and tropical cyclones (GDACS), for /api/hazards.' --latest=false
+          gh release upload hazard-data hazards.json --clobber
