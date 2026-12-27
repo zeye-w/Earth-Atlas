@@ -279,6 +279,8 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
     float cityLine(float dist, float thick, float px) { return clamp((thick - abs(dist)) / px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * thick / px); }
     // Glass buildings with a lobby at their foot instead of shops (streetPlaces.ts: lobbyOf).
     bool cityHasLobby(float number, float top) { return top > 24.0 && cityHash(vec2(number, 71.0)) < 0.66; }
+    // Shops at the foot of some houses only, and two bays each (streetPlaces.ts: shopAt).
+    bool cityHasShop(float number, float pair) { return cityHash(vec2(number, 89.0)) < 0.5 && cityHash(vec2(number, 97.0 + pair)) < 0.70; }
     // The other side of the street, mirrored in glass seen from the pavement: house fronts with windows, and the sky above them (w: 1 for a house).
     vec4 cityOpposite(vec3 p, vec3 m, vec3 n, vec3 across, float night, float fine) {
       float t = 24.0 / max(0.05, dot(m, n)), up = p.z + m.z * t, u = dot(p + m * t, across) / 17.0;
@@ -669,6 +671,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         // Few shops in a village street.
         if (cityThin < 1.0 && cityHash(vec2(number, 53.0)) > 0.12) shop = 0.0;
         if (lobby || fitted && cityWall.y < 2.6) shop = 0.0;
+        if (fitted && !cityHasShop(number, floor(run / cityWall.y * max(1.0, floor(cityWall.y / 4.4 + 0.5)) / 2.0))) shop = 0.0;
         vec2 size = module, origin = q;
         if (shop > 0.0 && !plain) {
           float wide = fitted ? cityWall.y / max(1.0, floor(cityWall.y / 4.4 + 0.5)) : 4.4, bay = run / wide, wb = max(fwidth(bay), 1e-4), wr = max(fwidth(height), 1e-4);
@@ -708,6 +711,20 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
             float pane_here = step(abs(x), 1.98) * step(height, 3.24) * step(0.02, height) * (1.0 - joinery);
             window = mix(window, pane_here, fine);
           }
+        }
+        // A house without shops there has its front door among the windows.
+        if (fitted && stone && !plain && near > 0.0 && cityWall.y > 5.0 && p.z < foot && cityHash(vec2(number, 89.0)) >= 0.5) {
+          float x = run - (floor(cityHash(vec2(number, 101.0 + floor(cityWall.y))) * bays) + 0.5) * module.x, px = max(w.x * module.x, 1e-3), pz = max(fwidth(p.z), 1e-3), wide = min(0.72, module.x * 0.5 - 0.35);
+          float around = clamp((wide + 0.24 - abs(x)) / px + 0.5, 0.0, 1.0) * clamp((3.26 - p.z) / pz + 0.5, 0.0, 1.0), leaf = clamp((wide - abs(x)) / px + 0.5, 0.0, 1.0) * clamp((3.02 - p.z) / pz + 0.5, 0.0, 1.0);
+          float light = leaf * step(abs(x), wide - 0.10) * step(2.46, p.z) * step(p.z, 2.92), kind = cityHash(vec2(number, 103.0)), close = 1.0 - smoothstep(0.02, 0.08, px);
+          vec3 wood = (kind < 0.3 ? vec3(0.045, 0.085, 0.065) : kind < 0.55 ? vec3(0.05, 0.065, 0.10) : kind < 0.8 ? vec3(0.17, 0.085, 0.04) : vec3(0.16, 0.035, 0.03)) * untint;
+          vec2 panel = vec2(abs(abs(x) - wide * 0.5), abs(mod(p.z - 0.18, 1.10) - 0.55));
+          float inset = step(panel.x, wide * 0.33) * step(panel.y, 0.42), rim = inset - step(panel.x, wide * 0.33 - 0.035) * step(panel.y, 0.385);
+          wood *= 1.0 - close * (0.45 * rim + 0.55 * step(abs(x), 0.012));
+          wood = mix(wood, vec3(0.62, 0.48, 0.22), close * step(length(vec2(abs(x) - 0.09, p.z - 1.12)), 0.035));
+          wall = mix(wall, wall * 0.45 + 0.40, 0.8 * around * near);
+          wall = mix(wall, wood * (0.92 + 0.16 * cityNoise(vec2(run * 14.0, p.z * 1.5))), leaf * (1.0 - light) * near);
+          window = mix(window, light, around * near); coloured *= 1.0 - around * near; bars *= 1.0 - around * near; rail *= 1.0 - around * near;
         }
 
         // Behind the glass: rooms, several panes wide in offices.
