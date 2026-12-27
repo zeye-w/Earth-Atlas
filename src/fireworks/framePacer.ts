@@ -77,6 +77,8 @@ export class FramePacer {
   measuring = false;
   /** Something moves in the view by itself (traffic): it goes on, if it can, while the view rests. */
   living = false;
+  /** No finer picture at rest even where nothing moves, as in a village without cars: the change would show as a black flash. */
+  keepsCanvas = false;
   private readonly viewer: Viewer;
   private readonly gl: WebGL2RenderingContext | null;
   private readonly waiting: Array<{ sync: WebGLSync; since: number }> = [];
@@ -169,7 +171,7 @@ export class FramePacer {
     // The view rests: neither its resolution nor the measure of movement is touched.
     if (life) { this.held = false; this.live(now); return; }
     window.clearTimeout(this.stillTimer);
-    this.stillTimer = window.setTimeout(() => { this.quick = 0; this.motion.reset(); if (this.measuring) { if (!this.living) this.apply(null); this.live(0); } }, Math.min(STILL_MS, Math.max(STILL_MIN_MS, gap * 4)));
+    this.stillTimer = window.setTimeout(() => { this.quick = 0; this.motion.reset(); if (this.measuring) { if (!this.living && !this.keepsCanvas) this.apply(null); this.live(0); } }, Math.min(STILL_MS, Math.max(STILL_MIN_MS, gap * 4)));
     // One picture now and then (the Sun moving on) is not movement.
     this.quick = gap < STILL_MS ? this.quick + 1 : 0;
     const held = this.held;

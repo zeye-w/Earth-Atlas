@@ -69,8 +69,8 @@ test("a card with time to spare gets a finer picture back, but not for ever", ()
   assert.equal(rest(6, 5_000), 0); assert.equal(motion.scale, last, "no to and fro");
 });
 
-test("a city with traffic keeps its canvas when the view comes to rest; one where nothing moves is drawn finer", async () => {
-  for (const living of [true, false]) {
+test("a city keeps its canvas when the view comes to rest, with traffic or without; elsewhere a still view is drawn finer", async () => {
+  for (const [living, keeps] of [[true, false], [false, true], [false, false]]) {
     const listeners = [], view = Array.from({ length: 16 }, () => 0), scales = [];
     const gl = { SYNC_STATUS: 1, SIGNALED: 2, SYNC_GPU_COMMANDS_COMPLETE: 3, fenceSync: () => ({}), getSyncParameter: () => 2, deleteSync() {}, flush() {} };
     const cesiumWidget = { resize() {}, render() { listeners.forEach((listener) => listener()); } };
@@ -80,11 +80,11 @@ test("a city with traffic keeps its canvas when the view comes to rest; one wher
     globalThis.window ??= globalThis; globalThis.document ??= { hidden: false };
     window.innerWidth = 1600; window.innerHeight = 900; window.devicePixelRatio = 1;
     const pacer = new FramePacer(viewer);
-    pacer.measuring = true; pacer.living = living;
+    pacer.measuring = true; pacer.living = living; pacer.keepsCanvas = keeps;
     for (let i = 0; i < 6; i++) { view[0] = i; cesiumWidget.resize(); cesiumWidget.render(); }
     await new Promise((resolve) => setTimeout(resolve, 400));
-    assert.equal(scales.length, living ? 0 : 1, JSON.stringify(scales));
-    if (!living) assert.ok(scales[0] > 1);
+    assert.equal(scales.length, living || keeps ? 0 : 1, JSON.stringify(scales));
+    if (!living && !keeps) assert.ok(scales[0] > 1);
     pacer.dispose();
   }
 });

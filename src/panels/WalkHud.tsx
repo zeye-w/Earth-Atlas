@@ -5,7 +5,7 @@ import { REGIONS } from "../cityViews";
 import { enterFullscreen, getFullscreen, leaveFullscreen } from "../fullscreen";
 import { getWalkMode, isCityWalking, setWalkMode, subscribeCityStatus, walkCity, walkScene, type WalkScene } from "../fireworks/cityContext";
 import type { CityMap } from "../fireworks/cityScenery";
-import { ahead, Wayfinder } from "../fireworks/wayfinder";
+import { ahead, headingUp, Wayfinder } from "../fireworks/wayfinder";
 import { walkPlaces, type Place } from "../fireworks/walkPlaces";
 import "./walk.css";
 
@@ -83,7 +83,7 @@ function Radar({ scene, guide, places }: { scene: WalkScene; guide: Guide; place
       context.save(); context.beginPath(); context.arc(r, r, r - ratio * 2, 0, 2 * Math.PI); context.clip();
       context.fillStyle = "#20262d"; context.fillRect(0, 0, canvas.width, canvas.height);
       // Metres east and north from here on: ahead goes up.
-      context.setTransform(cos * scale, sin * scale, sin * scale, -cos * scale, r, r); context.translate(-east, -north);
+      context.setTransform(...headingUp(east, north, heading, scale, r));
       if (tile) { const { x, y, half } = tile.window; context.drawImage(tile.picture, x - half, y - half, 2 * half, 2 * half); }
       if (route) { const { rest } = ahead(route, east, north); trace(context, rest, 2); context.lineJoin = context.lineCap = "round"; context.lineWidth = 8; context.strokeStyle = "rgba(0,0,0,.45)"; context.stroke(); context.lineWidth = 5; context.strokeStyle = ROUTE; context.stroke(); }
       context.setTransform(1, 0, 0, 1, 0, 0);

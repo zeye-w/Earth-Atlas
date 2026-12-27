@@ -532,7 +532,7 @@ export class CityScenery {
   }
 
   /** Cars are on the streets. */
-  get lively(): boolean { return (this.streets?.traffic?.count ?? 0) > 0; }
+  get lively(): boolean { return (this.streets?.traffic?.count ?? 0) > 0 || this.life !== null; }
 
   /** All buildings are drawn. */
   get complete(): boolean { return (this.buildings?.complete ?? false) && (!this.options.terrain || Boolean(this.mountains?.townHalf)); }

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { checkPlan } from "../src/fireworks/cityPlan.ts";
 import { buildNet } from "../src/fireworks/cityTraffic.ts";
 import { blockedLookup, freePlace, roomFor } from "../src/fireworks/cityWalk.ts";
-import { ahead, Wayfinder } from "../src/fireworks/wayfinder.ts";
+import { ahead, headingUp, Wayfinder } from "../src/fireworks/wayfinder.ts";
 import { walkPlaces } from "../src/fireworks/walkPlaces.ts";
 import { walkGrid, WALK_REACH_M } from "../src/fireworks/walkGrid.ts";
 
@@ -43,4 +43,13 @@ for (const id of ["paris", "shanghai", "tokyo", "london", "new-york", "washingto
   }
   console.log("#", told.join("; "));
   assert.ok(there >= 1 && inside <= all * 0.01, `${there} ${inside} of ${all}`);
+});
+
+test("on the small map ahead is up and the right hand is to the right, whichever way one looks", () => {
+  for (const heading of [0, 0.7, Math.PI / 2, 2.4, -1.9]) {
+    const [a, b, c, d, e, f] = headingUp(300, -120, heading, 2, 100), on = (x, y) => [a * x + c * y + e, b * x + d * y + f].map((v) => Math.round(v * 1e6) / 1e6 + 0);
+    assert.deepEqual(on(300, -120), [100, 100]);
+    assert.deepEqual(on(300 + 10 * Math.sin(heading), -120 + 10 * Math.cos(heading)), [100, 80], "ahead");
+    assert.deepEqual(on(300 + 10 * Math.cos(heading), -120 - 10 * Math.sin(heading)), [120, 100], "to the right");
+  }
 });
