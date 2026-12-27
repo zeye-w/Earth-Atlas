@@ -31,6 +31,7 @@ test("world landmarks stay lazy, recover from a failed GLB and release credits",
   await list.selectOption("paris-arc-de-triomphe");
   await group.getByRole("button",{name:"近看"}).click();
   await expect.poll(()=>models.some(url=>url.includes("paris-arc-de-triomphe-near.glb")),{timeout:60000}).toBeTruthy();
+  await expect(group.locator('.world-landmarks [data-detail="near"]')).toBeVisible({timeout:60000});
   await group.getByRole("button",{name:"换个角度"}).click();
   const credit=page.locator('a[href="https://github.com/codriver-io/codriver-3d-assets"]').first();
   await expect(credit).toBeVisible();

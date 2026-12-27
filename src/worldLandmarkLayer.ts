@@ -5,15 +5,16 @@ import { detailAt, landmarks, type WorldLandmark } from "./worldLandmarks";
 type Detail="near"|"far";
 type Entry={ current?:Model; level?:Detail; pending?:Model; loading?:Detail; retry?:number; grade:number };
 const listeners=new Set<()=>void>();
-const unavailable=new Set<string>();
+type State=Detail|"loading"|"failed";
+const states=new Map<string,State>();
 export function subscribeLandmarks(fn:()=>void) {
   listeners.add(fn);
   return ()=>{ listeners.delete(fn); };
 }
-export const landmarkUnavailable=(id:string)=>unavailable.has(id);
-function mark(id:string,failed:boolean) {
-  if (failed===unavailable.has(id)) return;
-  if (failed) unavailable.add(id); else unavailable.delete(id);
+export const landmarkState=(id:string)=>states.get(id);
+function mark(id:string,state?:State) {
+  if (state===states.get(id)) return;
+  if (state) states.set(id,state); else states.delete(id);
   listeners.forEach(fn=>fn());
 }
 const rad=Math.PI/180;
@@ -31,6 +32,7 @@ export function landmarkLayer(viewer:Viewer, surface:(lon:number,lat:number)=>{g
   }
   async function load(site:WorldLandmark,entry:Entry,level:Detail) {
     const valid=()=>!disposed && !viewer.isDestroyed() && entries.get(site.id)===entry;
+    mark(site.id,"loading");
     entry.loading=level;
     pending++;
     try {
@@ -49,7 +51,7 @@ export function landmarkLayer(viewer:Viewer, surface:(lon:number,lat:number)=>{g
         entry.level=level;
         entry.loading=entry.pending=undefined;
         active.add(site.id);
-        mark(site.id,false);
+        mark(site.id,level);
         scene.requestRender();
       };
       model.errorEvent.addEventListener(()=>{
@@ -60,7 +62,7 @@ export function landmarkLayer(viewer:Viewer, surface:(lon:number,lat:number)=>{g
           active.delete(site.id);
         }
         entry.retry=Date.now()+30000;
-        mark(site.id,true);
+        mark(site.id,"failed");
         queueMicrotask(()=>{ remove(model); if (valid()) scene.requestRender(); });
       });
       scene.primitives.add(model);
@@ -68,7 +70,7 @@ export function landmarkLayer(viewer:Viewer, surface:(lon:number,lat:number)=>{g
       scene.requestRender();
     } catch {
       if (!valid()) return;
-      mark(site.id,true);
+      mark(site.id,"failed");
       entry.retry=Date.now()+30000;
       entry.loading=undefined;
     } finally { pending--; }
@@ -101,11 +103,11 @@ export function landmarkLayer(viewer:Viewer, surface:(lon:number,lat:number)=>{g
         void load(site,entry,level);
     }
     for (const [id,entry] of entries) if (!keep.has(id)) {
-      remove(entry.pending); remove(entry.current); entries.delete(id); mark(id,false);
+      remove(entry.pending); remove(entry.current); entries.delete(id); mark(id);
     }
     let changed=false;
-    for (const id of active) if (!keep.has(id)) { active.delete(id); changed=true; }
-    for (const id of keep) if (!entries.has(id) && !active.has(id)) { active.add(id); changed=true; }
+    for (const id of active) if (!keep.has(id)) { active.delete(id); mark(id); changed=true; }
+    for (const id of keep) if (!entries.has(id) && !active.has(id)) { active.add(id); mark(id,"near"); changed=true; }
     if (credited!==!!entries.size) {
       credited=!!entries.size;
       if (credited) viewer.creditDisplay.addStaticCredit(credit);
@@ -118,7 +120,7 @@ export function landmarkLayer(viewer:Viewer, surface:(lon:number,lat:number)=>{g
     disposed=true;
     for (const entry of entries.values()) { remove(entry.pending); remove(entry.current); }
     if (credited && !viewer.isDestroyed()) viewer.creditDisplay.removeStaticCredit(credit);
-    for (const id of entries.keys()) mark(id,false);
+    for (const id of [...states.keys()]) mark(id);
     entries.clear(); active.clear();
   }};
 }

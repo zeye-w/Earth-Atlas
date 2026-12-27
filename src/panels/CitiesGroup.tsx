@@ -1,5 +1,5 @@
 import { subscribeWorld, worldStatus, type WorldStatus } from "../worldCityLayer";
-import { landmarkUnavailable, subscribeLandmarks } from "../worldLandmarkLayer";
+import { landmarkState, subscribeLandmarks } from "../worldLandmarkLayer";
 import { landmarks, type WorldLandmark } from "../worldLandmarks";
 import { t, useLocale } from "../i18n";
 import { useState, useSyncExternalStore } from "react";
@@ -30,7 +30,7 @@ interface Props {
 export function CitiesGroup({ view, onView, onFlyTo, onLandmark }: Props) {
   const locale=useLocale();
   const [site,setSite]=useState(landmarks[0]);
-  const unavailable=useSyncExternalStore(subscribeLandmarks,()=>landmarkUnavailable(site.id));
+  const detail=useSyncExternalStore(subscribeLandmarks,()=>landmarkState(site.id));
   const [angle,setAngle]=useState(.55);
   const status = useSyncExternalStore(subscribeCityStatus, getCityStatus, getCityStatus);
   const world = useSyncExternalStore(subscribeWorld, worldStatus, worldStatus);
@@ -54,7 +54,10 @@ export function CitiesGroup({ view, onView, onFlyTo, onLandmark }: Props) {
           <button onClick={()=>onLandmark(site,true,angle)}>{t("近看")}</button>
           <button onClick={()=>{const next=angle+Math.PI/2; setAngle(next); onLandmark(site,true,next);}}>{t("换个角度")}</button>
         </div>
-        {unavailable && <small role="alert">{t("地标模型加载失败，已保留原有视图，稍后自动重试")}</small>}
+        {detail && detail!=="failed" && <small data-detail={detail} aria-live="polite">
+          {t(detail==="loading"?"正在加载地标模型…":detail==="near"?"精细模型已加载":"远景模型已加载")}
+        </small>}
+        {detail==="failed" && <small role="alert">{t("地标模型加载失败，已保留原有视图，稍后自动重试")}</small>}
         <small>{t("建筑外观重建模型")} · {site.native?"TerraScope":<a href={"/models/landmarks/"+site.id+".json"} target="_blank" rel="noreferrer">Codriver · CC BY 4.0</a>}</small>
       </div>}
       <div className="regions">
