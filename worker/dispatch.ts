@@ -16,6 +16,8 @@ export function dueWorkflows(scheduledTime: number): string[] {
   const at = new Date(scheduledTime);
   const hour = at.getUTCHours(), minute = Math.round(at.getUTCMinutes() / 15) * 15 % 60;
   const due = ["flight-data.yml"];
+  // Natural hazards every half hour (worker/hazards.ts relays the snapshot).
+  if (minute === 0 || minute === 30) due.push("hazard-data.yml");
   // Two-hourly jobs on different ticks, so they do not all start together.
   if (hour % 2 === 0 && minute === 45) due.push("launch-data.yml");
   if (hour % 2 === 1 && minute === 15) due.push("site-health.yml");
