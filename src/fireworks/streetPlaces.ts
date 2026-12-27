@@ -24,6 +24,27 @@ export function facadeHash(x: number, y: number): number {
 }
 /** Whether a glass building has a lobby at its foot instead of shops (cityHasLobby of cityFacade.ts); `top` in metres. */
 export const lobbyOf = (number: number, top: number): boolean => top > 24 && facadeHash(number & 0xffff, 71) < f(0.66);
+/** Whether a building has shops at its foot at all, and in the given two bays of a wall (cityHasShop of cityFacade.ts). */
+export const shopsIn = (number: number): boolean => facadeHash(number & 0xffff, 89) < f(0.5);
+export const shopAt = (number: number, pair: number): boolean => shopsIn(number) && facadeHash(number & 0xffff, 97 + pair) < f(0.70);
+/** Finds walls of houses without shops: mapped houses share walls, and of two in one place either may be the one that shows. */
+function bareWalls(plan: CityPlan, reach: number, gone: ReadonlySet<number>): (x: number, y: number) => boolean {
+  // One may stand a little out in front of the other.
+  const CELL = 24, NEAR = 1.3, cells = new Map<string, number[][]>();
+  plan.buildings.forEach(([, base, kind, , , rings], index) => {
+    if (base || kind === 5 || gone.has(index) || shopsIn(index)) return;
+    const outer = unpackLine(rings[0], plan.unit);
+    if (Math.hypot(outer[0], outer[1]) > reach + 200) return;
+    for (let i = 0; i < outer.length; i += 2) {
+      const j = (i + 2) % outer.length, wall = [outer[i], outer[i + 1], outer[j], outer[j + 1]], at = (k: number, edge: number) => Math.floor((edge < 0 ? Math.min(wall[k], wall[k + 2]) - NEAR : Math.max(wall[k], wall[k + 2]) + NEAR) / CELL);
+      for (let cx = at(0, -1); cx <= at(0, 1); cx++) for (let cy = at(1, -1); cy <= at(1, 1); cy++) { const key = cx + "," + cy, list = cells.get(key); if (list) list.push(wall); else cells.set(key, [wall]); }
+    }
+  });
+  return (x, y) => cells.get(Math.floor(x / CELL) + "," + Math.floor(y / CELL))?.some(([ax, ay, bx, by]) => {
+    const dx = bx - ax, dy = by - ay, square = dx * dx + dy * dy, t = square ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / square)) : 0;
+    return Math.hypot(ax + dx * t - x, ay + dy * t - y) < NEAR;
+  }) ?? false;
+}
 /** Where a masonry wall's windows are (cityFacade.ts): bays, their width, the first storey's floor and the storeys' height; none if there are none. */
 export function windowsOf(long: number, top: number, number: number, french: boolean): { bays: number; wide: number; foot: number; storeys: number; high: number } | null {
   const seed = facadeHash(number, 7), module = french ? 2.35 + 0.5 * seed : 2.6 + 1.2 * seed, bays = Math.max(1, Math.floor(long / module + 0.5)), foot = 4.2, room = top - 0.75 - foot, storeys = Math.floor(room / 3.2 + 0.5);
@@ -135,9 +156,10 @@ export function streetSet(plan: CityPlan, reach: number, trees: ReadonlyArray<{ 
         from += long;
       }
     });
+    const bare = plan.alpine ? () => false : bareWalls(plan, reach, gone);
     if (!plan.alpine) plan.buildings.forEach(([top, base, kind, roof, , rings], index) => {
       if (base || kind === 5 || gone.has(index) || top * unit < 7) return;
-      const trades = random() <= 0.62;
+      const trades = shopsIn(index);
       const outer = unpackLine(rings[0], unit);
       if (Math.hypot(outer[0], outer[1]) > reach) return;
       let area = 0;
@@ -168,9 +190,10 @@ export function streetSet(plan: CityPlan, reach: number, trees: ReadonlyArray<{ 
         // The bays of the shop fronts in cityFacade.ts.
         const ax = dx / long, ay = dy / long, bays = Math.max(1, Math.floor(long / 4.4 + 0.5)), wide = long / bays;
         for (let bay = 0; bay < bays; bay++) {
-          if (random() > 0.5) continue;
+          // Along the wall as the shader counts, which is round the house against the clock.
+          if (random() > 0.6 || !shopAt(index, Math.floor((way > 0 ? bay : bays - 1 - bay) / 2))) continue;
           const s = (bay + 0.5) * wide, x = outer[i] + ax * s, y = outer[i + 1] + ay * s, heading = Math.atan2(nx, ny);
-          if (taken.at(x + nx * 1.8, y + ny * 1.8) || onRoad(x + nx * 1.4, y + ny * 1.4, 0.2)) continue;
+          if (bare(x, y) || taken.at(x + nx * 1.8, y + ny * 1.8) || onRoad(x + nx * 1.4, y + ny * 1.4, 0.2)) continue;
           shops.awning.push(x + nx * 0.03, y + ny * 0.03, heading, 3.9 * wide / 4.4, dye);
           const extra = random(), clear = !onRoad(x + nx * 2.6, y + ny * 2.6, 0.3) && !taken.at(x + nx * 2.4, y + ny * 2.4);
           if (extra < 0.30 && clear) for (const v of [-1, 1]) shops.cafe.push(x + nx * 1.0 + ax * v * 1.05, y + ny * 1.0 + ay * v * 1.05, heading + 0.3 * (random() - 0.5), 1, random());
