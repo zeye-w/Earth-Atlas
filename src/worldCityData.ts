@@ -7,6 +7,8 @@ export function decodeCity(data: ArrayBuffer, half: number) {
   const { layers } = new VectorTile(new PbfReader(new Uint8Array(data)));
   const plan = emptyPlan();
   plan.half = half;
+  delete plan.ground;
+  plan.trafficRules=[];
   plan.unit = .1;
   for (const name of ["building", "transportation", "water", "park", "landcover"]) {
     const layer = layers[name];
@@ -15,7 +17,7 @@ export function decodeCity(data: ArrayBuffer, half: number) {
       const f = layer.feature(i), p = f.properties, scale = 2 * half / f.extent / plan.unit;
       const top = Number(p.render_height ?? 9), base = Math.max(0, Number(p.render_min_height ?? 0));
       if (name === "building" && (p.hide_3d || !(top > base && top <= 1500))) continue;
-      if (name === "transportation" && p.brunnel === "tunnel") continue;
+      if (name === "transportation" && (p.brunnel === "tunnel" || p.indoor===1 || p.indoor==="yes")) continue;
       const lines = f.loadGeometry();
       const pack = (line: typeof lines[number]) => {
         let x = f.extent/2, y = x;
@@ -28,7 +30,14 @@ export function decodeCity(data: ArrayBuffer, half: number) {
       };
       if (name === "transportation" && f.type === 2) {
         const kind = ["motorway","trunk","primary","secondary","tertiary","minor","service"].indexOf(String(p.class));
-        if (kind >= 0) for (const line of lines) plan.roads.push([Math.min(kind,5),0,pack(line)]);
+        if (kind >= 0) for (const line of lines) {
+          const reverse=Number(p.oneway)===-1;
+          const oneWay=reverse || p.oneway==="yes" || Number(p.oneway)===1;
+          const closed=["no","private"].includes(String(p.access)) || p.motor_vehicle==="no";
+          const lanes=Number(p.lanes);
+          plan.roads.push([kind===5 ? 4 : Math.min(kind,5),Number.isInteger(lanes) && lanes>0 && lanes<=10 ? lanes : 0,pack(reverse ? [...line].reverse() : line)]);
+          plan.trafficRules.push(closed ? -1 : oneWay ? 1 : p.oneway==="no" || Number(p.oneway)===0 ? 0 : undefined);
+        }
       }
       if (f.type !== 3) continue;
       for (const polygon of classifyRings(lines)) {
@@ -43,7 +52,8 @@ export function decodeCity(data: ArrayBuffer, half: number) {
           if (x<0 || y<0 || x>=edge || y>=edge) continue;
           plan.buildings.push([top/plan.unit,base/plan.unit,0,0,0,rings]);
         } else if (name === "water") plan.water.push(rings);
-        else if (name === "park" || (name === "landcover" && ["wood","grass","forest"].includes(String(p.class)))) plan.grass.push(rings);
+        else if (name==="landcover" && ["wood","forest"].includes(String(p.class))) plan.wooded.push(rings);
+        else if ((name==="park" && !["historic","historic_district"].includes(String(p.class))) || (name==="landcover" && p.class==="grass")) plan.grass.push(rings);
       }
     }
   }

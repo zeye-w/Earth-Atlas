@@ -1,4 +1,4 @@
-import { subscribeWorld, worldStatus, type WorldStatus } from "../worldCityLayer";
+import { streetState, subscribeStreets, toggleStreet, subscribeWorld, worldStatus, type WorldStatus } from "../worldCityLayer";
 import { landmarkState, subscribeLandmarks } from "../worldLandmarkLayer";
 import { landmarks, type WorldLandmark } from "../worldLandmarks";
 import { t, useLocale } from "../i18n";
@@ -33,6 +33,7 @@ export function CitiesGroup({ view, onView, onFlyTo, onLandmark }: Props) {
   const detail=useSyncExternalStore(subscribeLandmarks,()=>landmarkState(site.id));
   const [angle,setAngle]=useState(.55);
   const status = useSyncExternalStore(subscribeCityStatus, getCityStatus, getCityStatus);
+  const streets=useSyncExternalStore(subscribeStreets,streetState,streetState);
   const world = useSyncExternalStore(subscribeWorld, worldStatus, worldStatus);
   const model = view === "model";
   const Mark = view !== "overview" ? Building2 : LocateFixed;
@@ -40,6 +41,11 @@ export function CitiesGroup({ view, onView, onFlyTo, onLandmark }: Props) {
     <LayerGroup title="CITIES" subtitle={t("城市快速定位")}>
       <div className="city-view"><Segmented label={t("城市视图")} options={CITY_VIEWS} value={view} onChange={onView} format={(v) => VIEW_LABELS[v]} /></div>
       {view === "world" && <p className="city-view-note" role="status">{t(messages[world])}<br/>{t("建筑来自 OpenStreetMap，覆盖与高度精度因地区而异，材质和灯光为模拟效果")}</p>}
+      {view==="world" && <div className="world-streets">
+        <button type="button" aria-pressed={streets.trees} onClick={()=>toggleStreet("trees")}>{t("三维树木")} <span>{streets.canopies}</span></button>
+        <button type="button" aria-pressed={streets.cars} onClick={()=>toggleStreet("cars")}>{t("动态车流")} <span>{streets.vehicles}</span></button>
+        <p className="city-view-note">{t("低空加载。道路来自 OpenStreetMap，车流和夜间车灯为模拟效果。树木优先使用 Overture 点位，按林地和路侧补植。")}</p>
+      </div>}
       {view==="world" && <div className="world-landmarks">
         <label>{t("世界地标")}
           <select value={site.id} onChange={e=>{

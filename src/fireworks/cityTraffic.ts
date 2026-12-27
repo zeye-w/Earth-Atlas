@@ -18,12 +18,16 @@ export interface StreetNet {
 /** Streets of kinds 0 to 4 within `reach`, joined where they share a corner. */
 export function buildNet(plan: CityPlan, reach: number): StreetNet {
   const streets: { kind: number; width: number; points: number[]; keys: string[] }[] = [];
-  for (const [kind, lanes, line] of plan.ground ? [] : plan.roads) {
+  const rules: (number|undefined)[]=[];
+  for (const [index,[kind,lanes,line]] of (plan.ground ? [] : plan.roads).entries()) {
+    const rule=plan.trafficRules?.[index];
+    if (rule===-1) continue;
     if (kind > 4 || line.length < 4) continue;
     const points = unpackLine(line, plan.unit);
     if (Math.hypot(points[0], points[1]) > reach || Math.hypot(points.at(-2)!, points.at(-1)!) > reach) continue;
+    rules.push(rule);
     const keys: string[] = [];
-    for (let i = 0; i < points.length; i += 2) keys.push(points[i] + "," + points[i + 1]);
+    for (let i = 0; i < points.length; i += 2) keys.push(Math.round(points[i]*100) + "," + Math.round(points[i + 1]*100));
     streets.push({ kind, width: roadWidth(kind, lanes), points, keys });
   }
   const starts = new Uint32Array(streets.length + 1);
@@ -38,8 +42,10 @@ export function buildNet(plan: CityPlan, reach: number): StreetNet {
     for (const [street, corner] of meets.get(key)!) if (street !== i) { linkStreets.push(street); linkCorners.push(corner); }
     linkStarts[2 * i + end + 1] = linkStreets.length;
   }));
+  const oneWay=rules.every(r=>r!==undefined) ? new Uint8Array(rules.length) : carriageways(streets);
+  rules.forEach((rule,i)=>{ if (rule!==undefined) oneWay[i]=rule; });
   return {
-    points, starts, kinds: Uint8Array.from(streets, ({ kind }) => kind), widths: Float32Array.from(streets, ({ width }) => width), oneWay: carriageways(streets),
+    points, starts, kinds: Uint8Array.from(streets, ({ kind }) => kind), widths: Float32Array.from(streets, ({ width }) => width), oneWay,
     linkStarts, linkStreets: Uint32Array.from(linkStreets), linkCorners: Uint32Array.from(linkCorners),
     side: drivesOnLeft(plan) ? -1 : 1,
   };
