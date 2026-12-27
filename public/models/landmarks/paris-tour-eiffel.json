@@ -1,0 +1,79 @@
+{
+  "id": "paris-tour-eiffel",
+  "name": "Tour Eiffel",
+  "origin": [
+    2.294498492540051,
+    48.85826056721498
+  ],
+  "authoringFrame": {
+    "rotationAboutY": 0.79866267,
+    "center": [
+      0,
+      0
+    ],
+    "scaleXZ": [
+      1,
+      1
+    ]
+  },
+  "units": "metres",
+  "axes": {
+    "x": "east",
+    "y": "up",
+    "z": "south"
+  },
+  "rotationAboutYRadians": 0.79866267,
+  "foundation": {
+    "datum": "Local rigid y=0; no terrain, sea-level or Mercator height baked.",
+    "footprintMetres": [
+      125,
+      125
+    ]
+  },
+  "attribution": "Codriver; geographic placement © OpenStreetMap contributors",
+  "note": "Architectural exterior approximation; see per-asset documentation for published dimensions and estimated details.",
+  "assets": {
+    "near": {
+      "url": "/models/buildings/paris-tour-eiffel-near.glb",
+      "bytes": 619584,
+      "triangles": 54128,
+      "drawCalls": 5,
+      "bounds": {
+        "min": [
+          -88.38057192404301,
+          0,
+          -88.38057192404301
+        ],
+        "max": [
+          88.38057192404301,
+          330,
+          88.38057192404301
+        ]
+      }
+    },
+    "far": {
+      "url": "/models/buildings/paris-tour-eiffel-far.glb",
+      "bytes": 102612,
+      "triangles": 7608,
+      "drawCalls": 5,
+      "bounds": {
+        "min": [
+          -88.38057192404301,
+          0,
+          -88.38057192404301
+        ],
+        "max": [
+          88.38057192404301,
+          330,
+          88.38057192404301
+        ]
+      }
+    }
+  },
+  "license": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "copyright": "© 2026 Codriver (original commissioned model)",
+  "sourceUrl": "https://github.com/codriver-io/codriver-3d-assets/blob/main/src/peregrine/landmarks/paris-icons-geometry.js",
+  "geographicDataLicense": "ODbL-1.0",
+  "geographicDataUrl": "https://www.openstreetmap.org/copyright"
+}

@@ -1,0 +1,73 @@
+{
+  "id": "paris-louvre",
+  "name": "Palais du Louvre",
+  "origin": [
+    2.335852,
+    48.861014
+  ],
+  "authoringFrame": {
+    "rotationAboutY": -0.3577925,
+    "center": [
+      170,
+      0
+    ],
+    "scaleXZ": [
+      1,
+      1
+    ]
+  },
+  "units": "metres",
+  "axes": {
+    "x": "east",
+    "y": "up",
+    "z": "south"
+  },
+  "elevationDatum": "Local y=0 is the entrance plaza plane; terrain placement belongs to the host.",
+  "orientation": "Geometry is east/up/south. Explicit volumes and open courtyards are fixed in geographic orientation.",
+  "license": "CC-BY-4.0",
+  "codeLicense": "MIT",
+  "attribution": "Codriver / 9570-6198 Québec inc.; geographic placement © OpenStreetMap contributors",
+  "geographicDataLicense": "ODbL-1.0",
+  "geographicDataUrl": "https://www.openstreetmap.org/copyright",
+  "assets": {
+    "near": {
+      "url": "/models/buildings/paris-louvre-near.glb",
+      "bytes": 244232,
+      "triangles": 23108,
+      "drawCalls": 8,
+      "bounds": {
+        "min": [
+          -308.26768747109924,
+          0,
+          -216.77917809557522
+        ],
+        "max": [
+          327.9378034207435,
+          53.95000076293945,
+          224.13353316774507
+        ]
+      }
+    },
+    "far": {
+      "url": "/models/buildings/paris-louvre-far.glb",
+      "bytes": 112580,
+      "triangles": 9607,
+      "drawCalls": 8,
+      "bounds": {
+        "min": [
+          -308.26768747109924,
+          0,
+          -216.77917809557522
+        ],
+        "max": [
+          327.9378034207435,
+          53.95000076293945,
+          224.13353316774507
+        ]
+      }
+    }
+  },
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "copyright": "© 2026 9570-6198 Québec inc. (Codriver)",
+  "sourceUrl": "https://github.com/codriver-io/codriver-3d-assets/blob/main/src/peregrine/landmarks/paris-palaces-geometry.js"
+}

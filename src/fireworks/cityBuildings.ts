@@ -144,6 +144,8 @@ export class CityBuildings {
   private waiting: MeshChunk[];
   private readonly frame: Matrix4;
   private commands: Array<CesiumCommand & Record<string, any>> = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+  detailed = new Set<string>();
+  private readonly sites = new Map<unknown,{id:string;detail:boolean}>();
   private readonly reach = new Map<unknown, number>();
   private resources: Destroyable[] = [];
   private shader: Destroyable | null = null;
@@ -174,7 +176,11 @@ export class CityBuildings {
     // Nearest first, so what stands behind is mostly skipped before its facade is worked out.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const eye = frameState.camera.positionWC, away = ({ boundingVolume }: Record<string, any>) => Cartesian3.distance(eye, boundingVolume.center) - boundingVolume.radius;
-    for (const command of this.commands.sort((a, b) => away(a) - away(b))) if (away(command) < (this.reach.get(command) ?? Infinity)) frameState.commandList.push(command);
+    for (const command of this.commands.sort((a, b) => away(a) - away(b))) {
+      const site=this.sites.get(command);
+      if (site && this.detailed.has(site.id)!==site.detail) continue;
+      if (away(command) < (this.reach.get(command) ?? Infinity)) frameState.commandList.push(command);
+    }
   }
 
   private upload(chunk: MeshChunk, context: unknown): void {
@@ -200,6 +206,8 @@ export class CityBuildings {
       uniformMap: { u_occupancy: () => this.occupancy, u_sunLocal: () => this.sunLocal, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_wet: () => this.wet, u_sparkle: () => this.sparkle && this.night > 0.2 ? 1 + performance.now() / 1000 % 1000 : 0, u_style: () => this.style, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1, u_heights: () => this.heights ?? (context as { defaultTexture: unknown }).defaultTexture, u_half: () => this.heights ? this.half : 0, u_top: () => this.top, u_shops: () => this.shopping?.[0] ?? (context as { defaultTexture: unknown }).defaultTexture, u_signs: () => this.shopping?.[1] ?? (context as { defaultTexture: unknown }).defaultTexture, u_shopped: () => this.shopping ? 1 : 0, u_march: () => this.march ? 1 : 0, u_lean: cityLean, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor },
     });
     this.commands.push(command);
+    const id=chunk.detailFor ?? chunk.fallbackFor;
+    if (id) this.sites.set(command,{id,detail:!!chunk.detailFor});
     if (chunk.reach) this.reach.set(command, chunk.reach);
   }
 
@@ -210,6 +218,8 @@ export class CityBuildings {
     for (const resource of this.resources) if (!resource.isDestroyed()) resource.destroy();
     if (this.shader && !this.shader.isDestroyed()) this.shader.destroy();
     this.resources = [];
+    this.sites.clear();
+    this.reach.clear();
     this.commands = [];
     this.waiting = [];
     this.destroyed = true;

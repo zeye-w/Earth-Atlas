@@ -1,0 +1,79 @@
+{
+  "id": "paris-notre-dame",
+  "name": "Notre-Dame de Paris",
+  "origin": [
+    2.3498344847494415,
+    48.85289778949129
+  ],
+  "authoringFrame": {
+    "rotationAboutY": -2.03487937,
+    "center": [
+      0,
+      -5.59
+    ],
+    "scaleXZ": [
+      1,
+      1
+    ]
+  },
+  "units": "metres",
+  "axes": {
+    "x": "east",
+    "y": "up",
+    "z": "south"
+  },
+  "rotationAboutYRadians": -2.03487937,
+  "foundation": {
+    "datum": "Local rigid y=0; no terrain, sea-level or Mercator height baked.",
+    "footprintMetres": [
+      48,
+      127
+    ]
+  },
+  "attribution": "Codriver; geographic placement © OpenStreetMap contributors",
+  "note": "Architectural exterior approximation; see per-asset documentation for published dimensions and estimated details.",
+  "assets": {
+    "near": {
+      "url": "/models/buildings/paris-notre-dame-near.glb",
+      "bytes": 399188,
+      "triangles": 38243,
+      "drawCalls": 5,
+      "bounds": {
+        "min": [
+          -71.98893263800883,
+          0,
+          -52.788337541836064
+        ],
+        "max": [
+          71.64912679192696,
+          96,
+          52.61824962464679
+        ]
+      }
+    },
+    "far": {
+      "url": "/models/buildings/paris-notre-dame-far.glb",
+      "bytes": 118756,
+      "triangles": 8408,
+      "drawCalls": 6,
+      "bounds": {
+        "min": [
+          -71.87703188368799,
+          0,
+          -52.609295651934715
+        ],
+        "max": [
+          71.64912679192696,
+          96,
+          52.61824962464679
+        ]
+      }
+    }
+  },
+  "license": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "copyright": "© 2026 Codriver (original commissioned model)",
+  "sourceUrl": "https://github.com/codriver-io/codriver-3d-assets/blob/main/src/peregrine/landmarks/paris-icons-geometry.js",
+  "geographicDataLicense": "ODbL-1.0",
+  "geographicDataUrl": "https://www.openstreetmap.org/copyright"
+}

@@ -2,7 +2,7 @@ import { eiffelTower } from "./eiffelTower.ts";
 import { orientalPearl } from "./orientalPearl.ts";
 import earcut from "earcut";
 import { unpackLine, type CityPlan } from "./cityPlan.ts";
-import { landmarksOf, outpostOf, placed, replaces } from "./landmarks/index.ts";
+import { LANDMARKS, landmarksOf, outpostOf, placed, replaces } from "./landmarks/index.ts";
 import { MATERIALS, type ModelFace, type Surface } from "./landmarks/shape.ts";
 import { footing, groundAt, type Terrain } from "./terrain.ts";
 import { styleOf, type CityStyle } from "./cityStyle.ts";
@@ -16,7 +16,7 @@ const CHUNK_M = 1_320;
 /** What stands on the roofs comes in smaller squares, seen from this near only, and not at the city's edge. */
 const FITTINGS_CHUNK_M = 500, FITTINGS_SEEN_M = 1_600, FITTINGS_REACH_M = 2_200;
 
-export interface MeshChunk { vertices: ArrayBuffer; indices: Uint32Array; center: [number, number, number]; radius: number; /** Among mountains: metres to lift each vertex by. */ ground?: Float32Array; /** Drawn only within this distance of the camera, metres. */ reach?: number }
+export interface MeshChunk { fallbackFor?:string; detailFor?:string; vertices: ArrayBuffer; indices: Uint32Array; center: [number, number, number]; radius: number; /** Among mountains: metres to lift each vertex by. */ ground?: Float32Array; /** Drawn only within this distance of the camera, metres. */ reach?: number }
 
 /** Wall tints, by index: curtain walls, masonry, plain towers without windows, and the Oriental Pearl Tower's spheres and concrete. */
 export const TINTS = {
@@ -395,4 +395,18 @@ export function buildMesh(plan: CityPlan, reach: number, details = false, terrai
   });
   const finish = (builders: Map<string, ChunkBuilder>) => [...builders.values()].filter((chunk) => chunk.indices.length > 0).map((chunk) => chunk.finish());
   return [...finish(chunks), ...finish(fittings).map((chunk) => ({ ...chunk, reach: FITTINGS_SEEN_M }))];
+}
+
+/** A district landmark in the coordinate system of its owning global tile. */
+export function nativeMesh([city,index]:readonly [string,number],x:number,y:number,height:number):MeshChunk {
+  const builder=new ChunkBuilder(65536);
+  builder.ground=height;
+  const shift=(points:Point3[])=>points.map(([a,b,z]):Point3=>[x+a,y+b,z]);
+  if (index===-1) {
+    for (const {face,rose} of orientalPearl()) builder.face(shift(face),0,PLAIN+(rose?1:2));
+  } else {
+    const site=LANDMARKS[city][index];
+    for (const {points,look,surface} of placed({...site,at:[0,0]})) builder.face(shift(points),look,surfaceTint(surface));
+  }
+  return builder.finish();
 }
