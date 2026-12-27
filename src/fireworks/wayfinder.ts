@@ -134,3 +134,9 @@ export function ahead(route: readonly number[], x: number, y: number): { off: nu
   for (let i = 0; i + 3 < rest.length; i += 2) metres += Math.hypot(rest[i + 2] - rest[i], rest[i + 3] - rest[i + 1]);
   return { off, rest, metres };
 }
+
+/** For a canvas: takes metres east and north to a map with the walker in the middle (`r`, `r`) and what lies ahead of them above. */
+export function headingUp(east: number, north: number, heading: number, scale: number, r: number): [number, number, number, number, number, number] {
+  const cos = Math.cos(heading) * scale, sin = Math.sin(heading) * scale;
+  return [cos, -sin, -sin, -cos, r - cos * east + sin * north, r + sin * east + cos * north];
+}

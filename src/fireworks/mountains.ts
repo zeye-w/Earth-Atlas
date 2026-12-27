@@ -11,8 +11,8 @@ export interface MountainPlace {
   cars: number; trees: number;
 }
 export const MOUNTAINS: Readonly<Record<string, MountainPlace>> = {
-  // Private cars stay in the valley below: a few small electric ones carry people and goods.
-  zermatt: { start: { east: -170, north: -260, distance: 1_250, heading: degrees(235), pitch: degrees(-5) }, day: [0.62, 0.12, 0.62], dusk: [-0.74, 0.62, 0.115], cars: 36, trees: 30_000 },
+  // Free of cars: they stay in the valley below.
+  zermatt: { start: { east: -170, north: -260, distance: 1_250, heading: degrees(235), pitch: degrees(-5) }, day: [0.62, 0.12, 0.62], dusk: [-0.74, 0.62, 0.115], cars: 0, trees: 30_000 },
 };
 export const terrainUrl = (id: string) => `/data/cities/${id}-terrain.bin`;
 
