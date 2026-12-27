@@ -1,4 +1,4 @@
-import { BoundingSphere, Cartesian3, Cartesian4, Color, ComponentDatatype, IndexDatatype, Matrix4, PrimitiveType, TextureMagnificationFilter, TextureMinificationFilter } from "cesium";
+import { BoundingSphere, Cartesian2, Cartesian3, Cartesian4, Color, ComponentDatatype, IndexDatatype, Matrix4, PrimitiveType, TextureMagnificationFilter, TextureMinificationFilter } from "cesium";
 import { Buffer, BufferUsage, DrawCommand, Pass, RenderState, ShaderProgram, VertexArray, type CesiumCommand, type Destroyable } from "../stars/cesiumRenderer.ts";
 import { cityLean } from "../performance.ts";
 import { LEVEL, Sampler, SHADE_GLSL, Texture, type Footing } from "./cityTerrain.ts";
@@ -69,6 +69,7 @@ uniform float u_shopped;
 uniform float u_march;
 uniform bool u_lean;
 uniform float u_night;
+uniform vec2 u_occupancy;
 uniform vec3 u_burst;
 uniform vec3 u_burstColor;
 const vec3 CITY_TINTS[${tintList.length}] = vec3[${tintList.length}](${tintList.join(", ")});
@@ -115,6 +116,7 @@ const FITTING_UPLOADS_PER_FRAME = 8;
 export class CityBuildings {
   show = true;
   night = 0;
+  readonly occupancy = new Cartesian2(1, 1);
   /** Towards the Sun, Earth-fixed. */
   readonly sun = new Cartesian3(0, 0, 1);
   /** Dusk, grey sky, fog and the eye's height (cityFacade.ts: hazeGlsl). */
@@ -195,7 +197,7 @@ export class CityBuildings {
       boundingVolume: new BoundingSphere(center, chunk.radius), modelMatrix: this.frame, pass: Pass.OPAQUE,
       castShadows: true, receiveShadows: true,
       renderState: RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }),
-      uniformMap: { u_sunLocal: () => this.sunLocal, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_wet: () => this.wet, u_sparkle: () => this.sparkle && this.night > 0.2 ? 1 + performance.now() / 1000 % 1000 : 0, u_style: () => this.style, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1, u_heights: () => this.heights ?? (context as { defaultTexture: unknown }).defaultTexture, u_half: () => this.heights ? this.half : 0, u_top: () => this.top, u_shops: () => this.shopping?.[0] ?? (context as { defaultTexture: unknown }).defaultTexture, u_signs: () => this.shopping?.[1] ?? (context as { defaultTexture: unknown }).defaultTexture, u_shopped: () => this.shopping ? 1 : 0, u_march: () => this.march ? 1 : 0, u_lean: cityLean, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor },
+      uniformMap: { u_occupancy: () => this.occupancy, u_sunLocal: () => this.sunLocal, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_wet: () => this.wet, u_sparkle: () => this.sparkle && this.night > 0.2 ? 1 + performance.now() / 1000 % 1000 : 0, u_style: () => this.style, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1, u_heights: () => this.heights ?? (context as { defaultTexture: unknown }).defaultTexture, u_half: () => this.heights ? this.half : 0, u_top: () => this.top, u_shops: () => this.shopping?.[0] ?? (context as { defaultTexture: unknown }).defaultTexture, u_signs: () => this.shopping?.[1] ?? (context as { defaultTexture: unknown }).defaultTexture, u_shopped: () => this.shopping ? 1 : 0, u_march: () => this.march ? 1 : 0, u_lean: cityLean, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor },
     });
     this.commands.push(command);
     if (chunk.reach) this.reach.set(command, chunk.reach);

@@ -771,6 +771,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
         // At night every room has its own lamp: some bright, most subdued, colder in offices.
         float floors = cityHash(vec2(number, pane.y + 0.5)), share = (curtain ? 0.30 : 0.26) * (0.45 + 1.1 * cityHash(vec2(number, 11.0)));
         float chance = shop > 0.5 ? 0.62 : share * (curtain ? 0.25 + 1.6 * floors * floors : 1.0);
+        chance = min(1.0, chance * (curtain ? u_occupancy.y : u_occupancy.x));
         float apart = 1.0 - smoothstep(0.30, 1.1, max(w.x * module.x / R.x, w.y));
         float lit = mix(chance, 1.0 - smoothstep(chance - 0.02, chance + 0.02, mood), apart);
         float power = mix(0.42, 0.16 + 0.95 * who * who, apart);
