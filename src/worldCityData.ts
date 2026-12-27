@@ -15,6 +15,7 @@ export function decodeCity(data: ArrayBuffer, half: number) {
       const f = layer.feature(i), p = f.properties, scale = 2 * half / f.extent / plan.unit;
       const top = Number(p.render_height ?? 9), base = Math.max(0, Number(p.render_min_height ?? 0));
       if (name === "building" && (p.hide_3d || !(top > base && top <= 1500))) continue;
+      if (name === "transportation" && p.brunnel === "tunnel") continue;
       const lines = f.loadGeometry();
       const pack = (line: typeof lines[number]) => {
         let x = f.extent/2, y = x;
