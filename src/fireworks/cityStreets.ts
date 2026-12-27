@@ -319,6 +319,10 @@ interface FrameState { context: unknown; camera: { positionWC: Cartesian3 }; pas
 /** Cars, street lamps, boats and trees (a Cesium scene primitive). Cars drive on while pictures are drawn; it never asks for one itself. */
 export class CityStreets {
   show = true;
+  /** Streaming tiles share the terrain code but are not all alpine. */
+  streamed = false;
+  treeReach = Infinity;
+  fullTreeReach = FULL_TREES_M;
   night = 0;
   air = new Cartesian4();
   season = new Cartesian4();
@@ -365,8 +369,11 @@ export class CityStreets {
     Matrix4.multiplyByPointAsVector(this.toCity, this.sun, this.sunLocal);
     Matrix4.multiplyByPoint(this.toCity, frameState.camera.positionWC, this.eye);
     frameState.commandList.push(...this.commands);
-    const near = this.onFoot ? FULL_TREES_AFOOT_M : FULL_TREES_M, { x, y, z } = this.eye;
-    for (const { full, plain, x: east, y: north, z: ground, radius } of this.groves) frameState.commandList.push(Math.hypot(east - x, north - y, z - ground) - radius < near ? full : plain);
+    const near = this.onFoot ? FULL_TREES_AFOOT_M : this.fullTreeReach, { x, y, z } = this.eye;
+    for (const { full, plain, x: east, y: north, z: ground, radius } of this.groves) {
+      const distance=Math.hypot(east-x,north-y,z-ground)-radius;
+      if (distance<this.treeReach) frameState.commandList.push(distance<near ? full : plain);
+    }
   }
 
   /** How high each thing stands, and for those that drive how steep the way ahead is. */
@@ -436,11 +443,11 @@ export class CityStreets {
     if (trees?.length) {
       const { order, groves } = plantGroves(trees), places = new Float32Array(trees.length), bodies = new Float32Array(trees.length);
       order.forEach((tree, k) => {
-        const i = tree * 4, [x, y, height, tone] = trees.subarray(i, i + 4), wide = height * (this.ground ? 0.34 + 0.12 * tone : 0.62 + 0.2 * tone);
+        const i = tree * 4, [x, y, height, tone] = trees.subarray(i, i + 4), wide = height * (this.ground && !this.streamed ? 0.34 + 0.12 * tone : 0.62 + 0.2 * tone);
         places.set([x, y, Math.sin(i * 2.4), Math.cos(i * 2.4)], k * 4);
         bodies.set([wide, wide * 0.94, height, tone], k * 4);
       });
-      const kinds = this.ground ? [fir(), plainFir()] : [tree(), plainTree()], [full, plain] = kinds.map((kind) => command(kind, places, bodies, 1e6, BufferUsage.STATIC_DRAW, true, groves).drawn);
+      const kinds = this.ground && !this.streamed ? [fir(), plainFir()] : [tree(), plainTree()], [full, plain] = kinds.map((kind) => command(kind, places, bodies, 1e6, BufferUsage.STATIC_DRAW, true, groves).drawn);
       this.groves = groves.map((grove, i) => ({ ...grove, full: full[i], plain: plain[i] }));
     }
     return commands;

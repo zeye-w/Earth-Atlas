@@ -12,7 +12,22 @@ import { CityBuildings } from "./fireworks/cityBuildings";
 import { Texture } from "./fireworks/cityTerrain";
 import { currentRenderQuality } from "./performance";
 import { cityBudget, cityLight, cityTiles, tileCentre, type Tile } from "./worldBuildings";
-import type { CityPacket } from "./worldCityWorker";
+import { CityStreets } from "./fireworks/cityStreets";
+import { streetBudget } from "./worldBuildings";
+import type { StreetReply, CityPacket } from "./worldCityWorker";
+
+let options={cars:true,trees:true,vehicles:0,canopies:0};
+const streetListeners=new Set<()=>void>();
+export const streetState=()=>options;
+export function subscribeStreets(fn:()=>void) {
+  streetListeners.add(fn);
+  return ()=>{streetListeners.delete(fn);};
+}
+function updateStreetState(next:Partial<typeof options>) {
+  options={...options,...next};
+  for (const fn of streetListeners) fn();
+}
+export function toggleStreet(key:"cars"|"trees") { updateStreetState({[key]:!options[key]}); }
 
 const scheme = new WebMercatorTilingScheme();
 function mount(viewer: Viewer, packet: CityPacket, detailed:Set<string>) {
@@ -26,7 +41,14 @@ function mount(viewer: Viewer, packet: CityPacket, detailed:Set<string>) {
   });
   const up = Cartesian3.fromRadians(lon,lat,1);
   Cartesian3.subtract(up,origin,up);
-  const buildings = new CityBuildings(chunks,Transforms.eastNorthUpToFixedFrame(origin));
+  const frame=Transforms.eastNorthUpToFixedFrame(origin);
+  const buildings = new CityBuildings(chunks,frame);
+  let streets:CityStreets|undefined, signature="", canopies=0;
+  const street:{request?:number;things?:StreetReply["things"];bytes?:ArrayBuffer}={bytes:packet.bytes};
+  function clearStreet() {
+    if (streets) scene.primitives.remove(streets);
+    streets=undefined; signature=""; canopies=0;
+  }
   buildings.detailed=detailed;
   buildings.half = half;
   buildings.march = false;
@@ -36,7 +58,7 @@ function mount(viewer: Viewer, packet: CityPacket, detailed:Set<string>) {
     source.close();
     return texture;
   };
-  const bytes = map.width*map.height*4 + (heights ? heights.width*heights.height*4 : 0)
+  const bytes = (packet.bytes ? packet.bytes.byteLength+200000 : 0) + map.width*map.height*4 + (heights ? heights.width*heights.height*4 : 0)
     + chunks.reduce((sum,c) => sum+c.vertices.byteLength+c.indices.byteLength+(c.ground?.byteLength ?? 0),0)
     + (surface ? surface.xyz.byteLength+surface.uv.byteLength+surface.indices.byteLength : 0)
     + (terrain?.levels[0].heights.byteLength ?? 0) + (clearance?.byteLength ?? 0);
@@ -71,7 +93,28 @@ function mount(viewer: Viewer, packet: CityPacket, detailed:Set<string>) {
   });
   scene.primitives.add(ground);
   scene.primitives.add(buildings);
-  return {bytes, tile, relief:Boolean(terrain),
+  return {bytes, tile, street,
+    syncStreet(active:boolean,quality:ReturnType<typeof currentRenderQuality>) {
+      const {things}=street, {cars,trees}=options;
+      const next=active && things && ground.show ? quality+cars+trees : "";
+      if (next!==signature) {
+        clearStreet();
+        if (next && things) {
+          const b=streetBudget(quality);
+          const foliage=trees ? things.trees?.subarray(0,b.trees*4) : undefined;
+          canopies=(foliage?.length??0)/4;
+          streets=new CityStreets({net:cars ? things.net : undefined,trees:foliage},b.cars,frame,
+            terrain ? (x,y)=>groundAt(terrain,x,y) : null);
+          streets.streamed=true;
+          streets.treeReach=b.reach+200;
+          streets.fullTreeReach=quality==="eco" ? 150 : quality==="high" ? 600 : 380;
+          scene.primitives.add(streets);
+          signature=next;
+        }
+        scene.requestRender();
+      }
+      return {vehicles:streets?.traffic?.count??0,canopies};
+    }, relief:Boolean(terrain),
     sample(longitude:number,latitude:number) {
       if (!ground.show) return null;
       const local=tileLocal(tile,longitude,latitude);
@@ -88,7 +131,7 @@ function mount(viewer: Viewer, packet: CityPacket, detailed:Set<string>) {
       }
       return {ground:groundHeight,roof:groundHeight+roof};
     },
-    show(value: boolean) { ground.show = buildings.show = value; },
+    show(value: boolean) { ground.show = buildings.show = value; if (streets) streets.show=value; },
     light(sun: Cartesian3, utc: number, altitude: number) {
       const l = cityLight(Cartesian3.dot(up,sun),utc+lon*12/Math.PI);
       Cartesian3.clone(sun, buildings.sun);
@@ -97,8 +140,15 @@ function mount(viewer: Viewer, packet: CityPacket, detailed:Set<string>) {
       buildings.occupancy.x = l.homes;
       buildings.occupancy.y = l.offices;
       material.uniforms.dark = buildings.night = l.night;
+      if (streets) {
+        streets.night=l.night;
+        streets.air.x=l.dusk;
+        streets.air.w=altitude;
+        Cartesian3.clone(sun,streets.sun);
+      }
     },
     remove() {
+      clearStreet();
       scene.primitives.remove(ground);
       scene.primitives.remove(buildings);
       if (!material.isDestroyed()) material.destroy();
@@ -121,7 +171,7 @@ function publish(next: WorldStatus) {
 
 export function streamBuildings(viewer: Viewer) {
   const {scene,camera} = viewer;
-  const credit = new Credit('<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a>',true);
+  const credit = new Credit('<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a> · <a href="https://overturemaps.org/">Overture Maps</a>',true);
   const cache = new Map<string,ReturnType<typeof mount>>();
   worldSurface = (lon,lat) => {
     for (const entry of cache.values()) {
@@ -154,6 +204,39 @@ export function streamBuildings(viewer: Viewer) {
   const sent = new Set<string>();
   const metadata = new AbortController();
   let discovering = false;
+  const jobs=new Set<number>();
+  let serial=0, animation=0, rate=0;
+  function syncStreets() {
+    if (disposed || viewer.isDestroyed()) return;
+    const quality=currentRenderQuality(), b=streetBudget(quality);
+    const eye=camera.positionCartographic;
+    const height=eye.height-(worldSurface(eye.longitude,eye.latitude)?.ground??0);
+    const near=!document.hidden && height<b.reach && (options.trees||options.cars)
+      ? wanted.slice(0,b.tiles).filter(t=>t.z===14) : [];
+    for (const tile of near) {
+      const street=cache.get(tile.key)?.street;
+      if (!worker || jobs.size>=2 || !street?.bytes) continue;
+      const request=++serial, bytes=street.bytes;
+      jobs.add(request);
+      street.request=request;
+      street.bytes=undefined;
+      worker.postMessage({request,tile,bytes,quality},[bytes]);
+    }
+    let vehicles=0,canopies=0;
+    for (const [key,entry] of cache) {
+      const counts=entry.syncStreet(near.some(t=>t.key===key),quality);
+      vehicles+=counts.vehicles;
+      canopies+=counts.canopies;
+    }
+    if (rate!==(vehicles ? b.hz : 0)) {
+      clearInterval(animation);
+      rate=vehicles ? b.hz : 0;
+      if (rate) animation=window.setInterval(()=>scene.requestRender(),1000/rate);
+    }
+    if (vehicles!==options.vehicles || canopies!==options.canopies) updateStreetState({vehicles,canopies});
+  }
+  const unsubscribe=subscribeStreets(syncStreets);
+  document.addEventListener("visibilitychange",syncStreets);
   function fail(key: string) {
     pending.delete(key);
     failed.set(key,Date.now()+20000);
@@ -186,8 +269,15 @@ export function streamBuildings(viewer: Viewer) {
       if (disposed) return;
       if (typeof url !== "string" || !url.startsWith("https://tiles.openfreemap.org/") || !url.endsWith("/{z}/{x}/{y}.pbf")) throw Error();
       worker = new Worker(new URL("./worldCityWorker.ts",import.meta.url),{type:"module"});
-      worker.onmessage = ({data}: MessageEvent<CityPacket & {error?: boolean}>) => {
+      worker.onmessage = ({data}: MessageEvent<(CityPacket & {error?: boolean})|StreetReply>) => {
         const key = data.tile.key;
+        if ("request" in data) {
+          jobs.delete(data.request);
+          const street=cache.get(key)?.street;
+          if (street?.request===data.request) street.things=data.things;
+          syncStreets();
+          return;
+        }
         sent.delete(key); pending.delete(key);
         if (data.error) fail(key);
         else if (wanted.some(t => t.key===key)) {
@@ -200,7 +290,7 @@ export function streamBuildings(viewer: Viewer) {
       worker.onerror = () => {
         worker?.terminate(); worker = undefined; template = "";
         for (const c of pending.values()) c.abort();
-        pending.clear(); sent.clear(); fail("source"); publish("failed");
+        jobs.clear(); pending.clear(); sent.clear(); fail("source"); publish("failed");
       };
       template = url;
     } catch { if (!disposed) fail("source"); }
@@ -297,11 +387,15 @@ export function streamBuildings(viewer: Viewer) {
     shadows(local ? shadowBudget(currentRenderQuality(),altitude,Cartesian3.dot(up,sun)) : 0);
     for (const e of cache.values()) e.light(sun,utc,altitude);
   });
-  const timer = window.setInterval(refresh,500);
+  const timer = window.setInterval(()=>{ refresh(); syncStreets(); },500);
   const stop = camera.moveEnd.addEventListener(refresh);
   refresh();
   return () => {
     disposed = true;
+    unsubscribe();
+    document.removeEventListener("visibilitychange",syncStreets);
+    clearInterval(animation);
+    updateStreetState({vehicles:0,canopies:0});
     sites.dispose();
     worldSurface = () => null;
     off(); stop(); clearInterval(timer); clearTimeout(retry);

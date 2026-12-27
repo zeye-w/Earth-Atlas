@@ -673,3 +673,8 @@ html[lang="en"] .layer-group summary small { white-space:normal; }
 .world-landmarks button:first-child,.world-landmarks button:hover { background:#24738b; color:white; }
 .world-landmarks small { display:block; margin-top:9px; color:var(--text-3); }
 .world-landmarks a { color:inherit; }
+.world-streets { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:8px 0; }
+.world-streets button { cursor:pointer; border-radius:6px; padding:6px; color:inherit; background:transparent; border:1px solid #8899aa55; font:inherit; font-size:12px; }
+.world-streets button[aria-pressed=true] { color:#8fdfec; border-color:#64d4eb77; background:#45c7dd1a; }
+.world-streets span { font-variant-numeric:tabular-nums; }
+.world-streets p { grid-column:1/-1; }

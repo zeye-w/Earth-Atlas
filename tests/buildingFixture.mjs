@@ -16,3 +16,23 @@ export function buildingTile(height = 90) {
   }, null);
   return tile.finish().slice();
 }
+
+export function roadTile(tags={class:"primary"}) {
+  const tile=new PbfWriter();
+  tile.writeMessage(3,(_,layer)=>{
+    layer.writeVarintField(15,2);
+    layer.writeStringField(1,"transportation");
+    const pairs=[];
+    Object.entries(tags).forEach(([k,v],i)=>{
+      layer.writeStringField(3,k);
+      layer.writeMessage(4,(_,value)=>value.writeStringField(1,v),null);
+      pairs.push(i,i);
+    });
+    layer.writeMessage(2,(_,f)=>{
+      f.writePackedVarint(2,pairs);
+      f.writeVarintField(3,2);
+      f.writePackedVarint(4,[9,199,4096,10,8600,0]);
+    },null);
+  },null);
+  return tile.finish().slice();
+}

@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { mockNetwork, waitForGlobe } from "./mocks";
-import { buildingTile } from "../buildingFixture.mjs";
+import { buildingTile, roadTile } from "../buildingFixture.mjs";
 
 
 test("global buildings load on approach and release their credits on exit", async ({ page }) => {
@@ -24,7 +24,7 @@ test("global buildings load on approach and release their credits on exit", asyn
     return route.fulfill({headers:{"access-control-allow-origin":"*"},contentType:"image/png",body:Buffer.from(png,"base64")});
   });
   const domain = "https://tiles.openfreemap.org/planet";
-  const body = Buffer.from(buildingTile());
+  const body = Buffer.concat([buildingTile(),roadTile()]);
   let requests = 0;
   await page.route(domain+"**", route => {
     const headers = { "access-control-allow-origin":"*" };
@@ -47,6 +47,13 @@ test("global buildings load on approach and release their credits on exit", asyn
   await expect(group.getByRole("status")).not.toContainText("平地替代");
   await page.getByRole("button",{name:"低空漫游"}).click();
   await expect(page.locator(".world-flight span")).toHaveText(/1[34]\d m · 拖动环视/,{timeout:45000});
+  const traffic=group.getByRole("button",{name:/动态车流/});
+  const trees=group.getByRole("button",{name:/三维树木/});
+  for (const control of [traffic,trees]) {
+    await expect(control.locator("span")).toHaveText(/^[1-9]/,{timeout:60000});
+    await control.click();
+    await expect(control.locator("span")).toHaveText("0");
+  }
   await page.keyboard.down("e");
   await expect(page.locator(".world-flight span")).not.toHaveText(/1[34]\d m · 拖动环视/);
   await page.keyboard.up("e");

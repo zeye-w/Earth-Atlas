@@ -1,5 +1,11 @@
 import type { RenderQuality } from "./performance.ts";
 
+export function streetBudget(quality:RenderQuality) {
+  if (quality==="eco") return {trees:320,cars:45,reach:1150,tiles:2,hz:12};
+  if (quality==="high") return {trees:1800,cars:190,reach:1850,tiles:6,hz:30};
+  return {trees:960,cars:110,reach:1450,tiles:4,hz:20};
+}
+
 export interface Tile { x: number; y: number; z: number; key: string }
 export function tileCentre({x,y,z}: Tile) {
   const n = 2 ** z;

@@ -18,6 +18,8 @@ export interface CityPlan {
   grass: number[][][];
   /** Class (0 motorway … 5 service road), lanes (0 unknown), points. */
   roads: [number, number, number[]][];
+  /** Indexed with roads. 1 is one way, 0 two way, -1 excludes motor traffic. */
+  trafficRules?: (number | undefined)[];
   rails: number[][];
   /** Mapped trees, as one packed line. */
   trees?: number[];
@@ -401,13 +403,22 @@ export function drawPlan(plan: CityPlan, size: number, window = wholePlan(plan))
 }
 
 /** A map to find one's way by, not a likeness: dark ground, lighter blocks, light streets. The first row is the southernmost, as in all plans here. */
-export function drawMap(plan: CityPlan, size: number, window = wholePlan(plan)): OffscreenCanvas {
+export function drawMap(plan: CityPlan, size: number, window = wholePlan(plan), streets = false): OffscreenCanvas {
   const [canvas, context] = planCanvas(window, size, "#20262d"), least = 1.6 * 2 * window.half / size;
   const wide = (more: number) => (kind: number, lanes: number) => Math.max(roadWidth(kind, lanes) * 1.15 + more, least + more);
   fillAreas(context, plan.grass, plan.unit, "#2c3f33", window);
   fillAreas(context, plan.wooded, plan.unit, "#2c3f33", window);
   fillAreas(context, plan.water, plan.unit, "#28506b", window);
   fillAreas(context, plan.buildings.map(([, , , , , rings]) => rings), plan.unit, "#39424c", window);
+  if (streets) {
+    // Neutral asphalt also identifies road pixels to the night shader.
+    const width = (kind:number, lanes:number) => Math.max(roadWidth(kind,lanes),least*.72);
+    strokeRoads(context,plan,[0,1,2,3,4,5],"#757779",window,(k,l)=>width(k,l)+2.4);
+    strokeRoads(context,plan,[5,4,3],"#414141",window,width);
+    strokeRoads(context,plan,[2,1,0],"#505050",window,width);
+    strokeRoads(context,plan,[2,1,0],"#b5afa0",window,()=>.55,[5,8]);
+    return canvas;
+  }
   strokeRoads(context, plan, [5], "#4c5661", window, wide(0));
   strokeRoads(context, plan, [4, 3], "#78838f", window, wide(0));
   strokeRoads(context, plan, [2, 1, 0], "#a9b3bd", window, wide(0));
@@ -521,8 +532,8 @@ function randomFrom(seed: number): () => number {
  * wooded areas and, where hardly any are mapped, lining the middling streets;
  * none of these on a road, in water or in a building.
  */
-export function plantTrees(plan: CityPlan, limit: number, reach: number): Tree[] {
-  const size = 2048, scale = size / (2 * plan.half);
+export function plantTrees(plan: CityPlan, limit: number, reach: number, streamed = false): Tree[] {
+  const size = streamed ? 768 : 2048, scale = size / (2 * plan.half);
   // Green: where trees may be scattered; red: where none may stand.
   const [, context] = planCanvas(wholePlan(plan), size, "#000");
   fillAreas(context, plan.wooded, plan.unit, "#0f0", wholePlan(plan));
@@ -540,7 +551,10 @@ export function plantTrees(plan: CityPlan, limit: number, reach: number): Tree[]
   const inside = (x: number, y: number) => { const away = Math.hypot(x, y); return away < reach && (!plan.ground || away > PAD_OPEN_M); };
   const street: Tree[] = [], park: Tree[] = [];
   const mapped = unpackLine(plan.trees ?? [], plan.unit);
-  for (let i = 0; i < mapped.length; i += 2) if (inside(mapped[i], mapped[i + 1])) street.push({ x: mapped[i], y: mapped[i + 1], height: 7 + random() * 6, tone: random() });
+  for (let i = 0; i < mapped.length; i += 2) if (inside(mapped[i], mapped[i + 1]) && (!streamed || at(mapped[i],mapped[i+1],0)<125)) street.push({ x: mapped[i], y: mapped[i + 1], height: 7 + random() * 6, tone: random() });
+  const mappedCount=street.length;
+  const sample=(trees:Tree[],count:number)=>Array.from({length:Math.min(count,trees.length)},(_,i)=>trees[Math.floor(i*trees.length/Math.min(count,trees.length))]);
+  if (streamed && mappedCount>=limit) return sample(street,limit);
   for (const [kind, lanes, line] of street.length > 1500 || plan.ground ? [] : plan.roads) {
     if (kind < 1 || kind > 4) continue;
     const points = unpackLine(line, plan.unit), aside = roadWidth(kind, lanes) / 2 + 2.6;
@@ -557,10 +571,12 @@ export function plantTrees(plan: CityPlan, limit: number, reach: number): Tree[]
       next -= length;
     }
   }
-  for (let tries = 0; tries < Math.max(140_000, limit * 12) && park.length < limit; tries++) {
+  const attempts=streamed ? (plan.wooded.length ? limit*12 : 0) : Math.max(140_000, limit*12);
+  for (let tries = 0; tries < attempts && park.length < limit; tries++) {
     const x = (random() * 2 - 1) * reach, y = (random() * 2 - 1) * reach;
     if (inside(x, y) && at(x, y, 1) > 200 && at(x, y, 0) < 60) park.push({ x, y, height: 8 + random() * 9, tone: random() });
   }
+  if (streamed) return [...street.slice(0,mappedCount),...sample([...street.slice(mappedCount),...park],limit-mappedCount)];
   // In the greenery between the houses.
   const garden = yardsOf(plan).filter(({ x, y, tree }) => tree && inside(x, y) && at(x, y, 0) < 60).map(({ x, y }): Tree => ({ x, y, height: 5 + random() * 6, tone: random() }));
   // Too many: keep an even sample of all.
