@@ -67,5 +67,5 @@ export function useFireworks(viewer: Viewer | null) {
   }, []);
   const stopCinema = useCallback(() => cinema.current?.stop(), []);
   const nextInCinema = useCallback(() => cinema.current?.next(), []);
-  return { running, launch, viewCity, stop, startCinema, stopCinema, nextInCinema };
+  return { running, launch, viewCity, clearCity: () => overlay.current?.clearBackdrop(), stop, startCinema, stopCinema, nextInCinema };
 }

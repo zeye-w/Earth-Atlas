@@ -79,6 +79,7 @@ import { TopBar } from "./panels/TopBar";
 import { ImmersiveBar } from "./panels/ImmersiveBar";
 import { getFullscreen, subscribeFullscreen } from "./fullscreen";
 import { TabPane, LayerPanel } from "./panels/LayerPanel";
+import { streamBuildings } from "./worldCityLayer";
 import { cityAtCamera, OVERVIEW_HEIGHT_M, type CityView, type Region } from "./cityViews";
 import { savedTab, saveTab, type LayerTab } from "./panels/layerTabs";
 import { EarthViewGroup } from "./panels/EarthViewGroup";
@@ -284,6 +285,17 @@ function App() {
   const farView = useFarView(viewer);
   // The 3D city view: layers out of sight there rest (see also src/layerPause.ts), so a still city needs no redrawing.
   const inCity = useSyncExternalStore(subscribeCityStatus, isCityViewing);
+  useEffect(() => {
+    if (!viewer || viewer.isDestroyed() || cityView !== "world" || inCity || inCinema || fireworks.running || trackedSatelliteId || selectedPlanet) return;
+    const controller = viewer.scene.screenSpaceCameraController;
+    const previous = controller.minimumZoomDistance;
+    controller.minimumZoomDistance = 65;
+    const dispose = streamBuildings(viewer);
+    return () => {
+      dispose();
+      if (!viewer.isDestroyed() && controller.minimumZoomDistance === 65) controller.minimumZoomDistance = previous;
+    };
+  }, [viewer, cityView, inCity, inCinema, fireworks.running, trackedSatelliteId, selectedPlanet]);
   const resting = farView || inCity;
   useEarthView(viewer, resting ? { ...layers, cities: false } : layers, timeline);
   // The Sun's disc shows with the solar system too.
@@ -745,6 +757,16 @@ function App() {
   const flyTo = (region: Region, view: CityView = cityView) => {
     takeCamera();
     setTrackedSatelliteId(null);
+    if (view === "world") {
+      if (inCity) fireworks.clearCity();
+      setSelectedPlanet(null);
+      const { lat, lon } = region.model;
+      viewer?.camera.flyToBoundingSphere(new BoundingSphere(Cartesian3.fromDegrees(lon,lat), 200), {
+        offset: new HeadingPitchRange(.35, -.63, 1750), duration: 1.8,
+      });
+      if (isNarrow()) setControlsOpen(false);
+      return;
+    }
     if (view === "model") {
       const { id, lat, lon } = region.model;
       if (!fireworks.viewCity({ id, latitude: lat, longitude: lon })) { setToast("地球尚未就绪"); return; }

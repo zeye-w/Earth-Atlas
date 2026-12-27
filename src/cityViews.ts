@@ -9,8 +9,8 @@ export interface Region {
 }
 
 /** "overview": the region from 3,500 km up; "model": its 3D buildings up close. */
-export type CityView = "overview" | "model";
-export const CITY_VIEWS: readonly CityView[] = ["overview", "model"];
+export type CityView = "overview" | "model" | "world";
+export const CITY_VIEWS: readonly CityView[] = ["overview", "world", "model"];
 
 export const OVERVIEW_HEIGHT_M = 3_500_000;
 
