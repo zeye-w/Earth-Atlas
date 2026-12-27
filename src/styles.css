@@ -652,3 +652,16 @@ html[lang="en"] .layer-group summary small { white-space:normal; }
 .immersive-bar { position:absolute; top:12px; right:12px; z-index:70; display:flex; flex-direction:column; align-items:flex-end; gap:8px; pointer-events:none; }
 .immersive-bar button { pointer-events:auto; display:inline-flex; align-items:center; gap:7px; min-height:40px; padding:0 14px; border:1px solid rgba(255,255,255,.18); border-radius:20px; background:rgba(10,13,18,.55); color:#fff; font:inherit; font-size:13px; opacity:.8; }
 .immersive-bar p { max-width:min(300px,calc(100vw - 24px)); margin:0; padding:10px 14px; border-radius:14px; background:rgba(10,13,18,.82); color:#fff; font-size:12.5px; line-height:1.6; }
+.globe-panel:has(.world-flight) .globe-guide,
+.globe-panel:has(.world-flight-pad) .globe-dock { display:none; }
+.globe-panel > .world-flight-pad { position:absolute; inset:0; z-index:70; touch-action:none; cursor:grab; }
+.world-flight-pad:active { cursor:grabbing; }
+.globe-panel > .world-flight { position:absolute; z-index:71; bottom:calc(150px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); display:flex; flex-wrap:wrap; align-items:center; justify-content:center; width:max-content; max-width:94%; gap:5px; background:#0c1b27e8; color:#effaff; border:1px solid #ffffff35; padding:6px; border-radius:18px; font-size:12px; }
+.world-flight span { padding:0 6px; }
+.world-flight button { min-height:36px; min-width:38px; padding:0 10px; color:inherit; border:0; border-radius:12px; background:#ffffff16; touch-action:none; user-select:none; cursor:pointer; }
+.world-flight button:hover,.world-flight button:active { background:#257e97; }
+.world-flight small { color:#a4dbe5; }
+@media(max-width:600px){.world-flight small{display:none}.world-flight span{width:100%;text-align:center}}
+
+.globe-panel:has(.world-flight-pad) > .world-flight { bottom:calc(78px + env(safe-area-inset-bottom)); }
+.globe-panel:has(.timebar):not(:has(.world-flight-pad)) > .world-flight { top:110px; bottom:auto; }
