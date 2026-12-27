@@ -79,6 +79,7 @@ import { TopBar } from "./panels/TopBar";
 import { ImmersiveBar } from "./panels/ImmersiveBar";
 import { getFullscreen, subscribeFullscreen } from "./fullscreen";
 import { TabPane, LayerPanel } from "./panels/LayerPanel";
+import { WorldFlight } from "./WorldFlight";
 import { streamBuildings } from "./worldCityLayer";
 import { cityAtCamera, OVERVIEW_HEIGHT_M, type CityView, type Region } from "./cityViews";
 import { savedTab, saveTab, type LayerTab } from "./panels/layerTabs";
@@ -761,7 +762,7 @@ function App() {
       if (inCity) fireworks.clearCity();
       setSelectedPlanet(null);
       const { lat, lon } = region.model;
-      viewer?.camera.flyToBoundingSphere(new BoundingSphere(Cartesian3.fromDegrees(lon,lat), 200), {
+      viewer?.camera.flyToBoundingSphere(new BoundingSphere(Cartesian3.fromDegrees(lon,lat,region.model.id==="zermatt" ? 1620 : 0), 200), {
         offset: new HeadingPitchRange(.35, -.63, 1750), duration: 1.8,
       });
       if (isNarrow()) setControlsOpen(false);
@@ -899,6 +900,7 @@ function App() {
           </div>}
           {!tourOpen && !fireworks.running && <HighlightsCard highlights={highlights.highlights} ready={highlights.ready} onSelect={showHighlight} />}
           {tourOpen && viewer && <Suspense fallback={null}><TerminatorTour viewer={viewer} timeline={timeline} timebarOpen={timebarOpen} onClose={closeTour} /></Suspense>}
+          {viewer && cityView==="world" && !inCity && !inCinema && !fireworks.running && !trackedSatelliteId && !selectedPlanet && <WorldFlight viewer={viewer}/>}
           <CityViewBar playing={fireworks.running} onLeave={leaveCity} />
           <CinemaView onNext={fireworks.nextInCinema} onExit={leaveCinema} />
           {toast && <div className="toast" role="status">{t(toast)}<button type="button" onClick={() => setToast(null)} aria-label={t("关闭提示")}><X size={13} aria-hidden="true" /></button></div>}

@@ -299,7 +299,7 @@ export function landmarkBlocks(plan: CityPlan): ReadonlySet<number> {
 export const landmarkFaces = (plan: CityPlan): ModelFace[] => landmarksOf(plan).flatMap(placed);
 
 /** All buildings within `reach` metres as meshes ready for the graphics card; `details` adds what stands on their roofs. */
-export function buildMesh(plan: CityPlan, reach: number, details = false, terrain: Terrain | null = null): MeshChunk[] {
+export function buildMesh(plan: CityPlan, reach: number, details = false, terrain: Terrain | null = null, alpine = true): MeshChunk[] {
   const chunks = new Map<string, ChunkBuilder>(), fittings = new Map<string, ChunkBuilder>();
   const looks = looksOf(plan), carrying = details || styleOf(plan).mansards ? stoodOn(plan) : new Set<number>();
   const { longitude = 0, latitude = 0 } = plan as CityPlan & { longitude?: number; latitude?: number };
@@ -323,10 +323,10 @@ export function buildMesh(plan: CityPlan, reach: number, details = false, terrai
     if (terrain) {
       // The walls start at the lowest corner and the storeys count from the middle of the slope.
       const { low, mean } = footing(terrain, outer);
-      chunk.ground = low;
+      chunk.ground = alpine ? low : low - 0.6;
       top += Math.min(mean - low, 12);
-      const chalet = kind !== 4 ? chaletRoof(outer, top) : null;
-      if (kind !== 4 && top < 19) tint = chaletTint(number, chalet !== null);
+      const chalet = alpine && kind !== 4 ? chaletRoof(outer, top) : null;
+      if (alpine && kind !== 4 && top < 19) tint = chaletTint(number, chalet !== null);
       if (chalet) {
         for (const ring of rings) for (let i = 0; i < ring.length; i += 2) {
           const j = (i + 2) % ring.length;

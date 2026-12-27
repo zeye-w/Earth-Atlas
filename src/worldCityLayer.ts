@@ -1,8 +1,11 @@
 import {
+  BoundingSphere, ComponentDatatype, Geometry, GeometryAttribute, PrimitiveType, ShadowMode,
   Cartesian2, Cartesian3, Cartographic, Credit, EllipsoidSurfaceAppearance, GeometryInstance,
   JulianDate, Material, Matrix3, Primitive, RectangleGeometry, Simon1994PlanetaryPositions,
   Transforms, WebMercatorTilingScheme, type Viewer,
 } from "cesium";
+import { groundAt } from "./fireworks/terrain";
+import { shadowBudget, tileLocal } from "./worldTerrain";
 import { CityBuildings } from "./fireworks/cityBuildings";
 import { Texture } from "./fireworks/cityTerrain";
 import { currentRenderQuality } from "./performance";
@@ -12,6 +15,7 @@ import type { CityPacket } from "./worldCityWorker";
 const scheme = new WebMercatorTilingScheme();
 function mount(viewer: Viewer, packet: CityPacket) {
   const {scene} = viewer, {tile, chunks, map, heights} = packet;
+  const {surface,terrain,clearance} = packet;
   const {lat,lon,half} = tileCentre(tile);
   const origin = Cartesian3.fromRadians(lon,lat);
   const up = Cartesian3.fromRadians(lon,lat,1);
@@ -26,7 +30,9 @@ function mount(viewer: Viewer, packet: CityPacket) {
     return texture;
   };
   const bytes = map.width*map.height*4 + (heights ? heights.width*heights.height*4 : 0)
-    + chunks.reduce((sum,c) => sum+c.vertices.byteLength+c.indices.byteLength,0);
+    + chunks.reduce((sum,c) => sum+c.vertices.byteLength+c.indices.byteLength+(c.ground?.byteLength ?? 0),0)
+    + (surface ? surface.xyz.byteLength+surface.uv.byteLength+surface.indices.byteLength : 0)
+    + (terrain?.levels[0].heights.byteLength ?? 0) + (clearance?.byteLength ?? 0);
   const roofs = heights ? upload(heights) : null;
   buildings.heights = roofs;
   const material = new Material({translucent:false,fabric:{
@@ -43,16 +49,34 @@ function mount(viewer: Viewer, packet: CityPacket) {
   const sheet = upload(map);
   material.uniforms.sheet = sheet;
   const ground = new Primitive({
-    geometryInstances:new GeometryInstance({geometry:new RectangleGeometry({
+    geometryInstances:new GeometryInstance({geometry:surface ? new Geometry({
+      attributes:{
+        position:new GeometryAttribute({componentDatatype:ComponentDatatype.DOUBLE,componentsPerAttribute:3,values:surface.xyz}),
+        st:new GeometryAttribute({componentDatatype:ComponentDatatype.FLOAT,componentsPerAttribute:2,values:surface.uv}),
+      } as Geometry["attributes"],
+      indices:surface.indices,primitiveType:PrimitiveType.TRIANGLES,boundingSphere:BoundingSphere.fromVertices(surface.xyz),
+    }) : new RectangleGeometry({
       rectangle:scheme.tileXYToRectangle(tile.x,tile.y,tile.z),vertexFormat:EllipsoidSurfaceAppearance.VERTEX_FORMAT,
       granularity:Math.PI/(2**tile.z*4),
     })}),
     appearance:new EllipsoidSurfaceAppearance({material,flat:true,translucent:false,aboveGround:true}),
-    asynchronous:false,allowPicking:false,
+    shadows:ShadowMode.RECEIVE_ONLY,asynchronous:false,allowPicking:false,
   });
   scene.primitives.add(ground);
   scene.primitives.add(buildings);
-  return {bytes, tile,
+  return {bytes, tile, relief:Boolean(terrain),
+    sample(longitude:number,latitude:number) {
+      if (!ground.show) return null;
+      const local=tileLocal(tile,longitude,latitude);
+      if (!local) return null;
+      const {x,y}=local;
+      const groundHeight=terrain ? groundAt(terrain,x,y) : 0;
+      const c=Math.floor((x/half+1)*128), r=Math.floor((y/half+1)*128);
+      let roof=0;
+      if (clearance) for (let j=Math.max(0,r-1);j<=Math.min(255,r+1);j++)
+        for (let i=Math.max(0,c-1);i<=Math.min(255,c+1);i++) roof=Math.max(roof,clearance[(j*256+i)*4]*2.5);
+      return {ground:groundHeight,roof:groundHeight+roof};
+    },
     show(value: boolean) { ground.show = buildings.show = value; },
     light(sun: Cartesian3, utc: number, altitude: number) {
       const l = cityLight(Cartesian3.dot(up,sun),utc+lon*12/Math.PI);
@@ -73,7 +97,9 @@ function mount(viewer: Viewer, packet: CityPacket) {
   };
 }
 
-export type WorldStatus = "far"|"loading"|"ready"|"failed"|"partial";
+type Surface = {ground:number;roof:number};
+export let worldSurface: (lon:number,lat:number)=>Surface|null = () => null;
+export type WorldStatus = "flat"| "far"|"loading"|"ready"|"failed"|"partial";
 let status: WorldStatus = "far";
 const listeners = new Set<() => void>();
 export const worldStatus = () => status;
@@ -84,8 +110,29 @@ function publish(next: WorldStatus) {
 
 export function streamBuildings(viewer: Viewer) {
   const {scene,camera} = viewer;
-  const credit = new Credit('<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>',true);
+  const credit = new Credit('<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a>',true);
   const cache = new Map<string,ReturnType<typeof mount>>();
+  worldSurface = (lon,lat) => {
+    for (const entry of cache.values()) {
+      const sample = entry.sample(lon,lat);
+      if (sample) return sample;
+    }
+    return null;
+  };
+  const map=scene.shadowMap;
+  const original={enabled:map.enabled,size:map.size,softShadows:map.softShadows,darkness:map.darkness,maximumDistance:map.maximumDistance};
+  let shadowSize=0;
+  function shadows(size:number) {
+    if (shadowSize===size) return;
+    shadowSize=size;
+    map.enabled=size>0;
+    if (size) {
+      map.size=size;
+      map.maximumDistance=size===512 ? 1300 : 3600;
+      map.softShadows=size===2048;
+      map.darkness=.48;
+    }
+  }
   const pending = new Map<string,AbortController>();
   const failed = new Map<string,number>();
   const sun = new Cartesian3(), last = new JulianDate();
@@ -106,12 +153,15 @@ export function streamBuildings(viewer: Viewer) {
     pending.set(tile.key,controller);
     try {
       const url = template.replace("{z}/{x}/{y}",tile.key);
+      const elevation = fetch("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/"+tile.key+".png",{
+        signal:AbortSignal.any([controller.signal,AbortSignal.timeout(5500)]),
+      }).then(r=>r.ok ? r.blob() : undefined).catch(()=>undefined);
       const response = await fetch(url,{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])});
       if (!response.ok) throw Error();
-      const bytes = await response.arrayBuffer();
+      const [bytes,dem] = await Promise.all([response.arrayBuffer(),elevation]);
       if (controller.signal.aborted) return;
       sent.add(tile.key);
-      worker!.postMessage({tile,bytes,detail:tile.z===14 && currentRenderQuality()!=="eco"},[bytes]);
+      worker!.postMessage({tile,bytes,dem,detail:tile.z===14 && currentRenderQuality()!=="eco"},[bytes]);
     } catch {
       if (!controller.signal.aborted) { fail(tile.key); pump(); }
     }
@@ -179,15 +229,23 @@ export function streamBuildings(viewer: Viewer) {
         entry.remove(); cache.delete(key);
       } else entry.show(switching && entry.tile.z!==budget.z);
     }
-    publish(errors ? ready ? "partial" : "failed" : ready ? "ready" : "loading");
+    publish(errors ? ready ? "partial" : "failed" : ready ? [...included].some(key=>!cache.get(key)?.relief) ? "flat" : "ready" : "loading");
   }
   function refresh() {
     if (disposed || viewer.isDestroyed()) return;
-    const height = camera.positionCartographic.height;
+    const eye = camera.positionCartographic;
+    const height = eye.height-(worldSurface(eye.longitude,eye.latitude)?.ground ?? 0);
     budget = cityBudget(height,currentRenderQuality(),budget.z);
     const point = budget.count && camera.pickEllipsoid(new Cartesian2(scene.canvas.clientWidth/2,scene.canvas.clientHeight/2));
     const target = point ? Cartographic.fromCartesian(point) : camera.positionCartographic;
     wanted = cityTiles(target.longitude,target.latitude,budget.z,budget.count);
+    // At shallow pitch the ellipsoid hit can be kilometres beyond the pilot.
+    if (wanted.length) {
+      const [under] = cityTiles(eye.longitude,eye.latitude,budget.z,1);
+      if (under && !wanted.some(t=>t.key===under.key)) {
+        wanted = cityTiles(eye.longitude,eye.latitude,budget.z,budget.count);
+      }
+    }
     let expired = false;
     for (const [key,until] of failed) if (until<=Date.now()) { failed.delete(key); expired = true; }
     const next = budget.count + ":" + wanted.map(t => t.key).join(",");
@@ -206,7 +264,7 @@ export function streamBuildings(viewer: Viewer) {
     if (wanted.length || cache.size) scene.requestRender();
   }
   const off = scene.preRender.addEventListener(() => {
-    if (!cache.size) return;
+    if (!cache.size) { shadows(0); return; }
     const time = viewer.clock.currentTime;
     if (Math.abs(JulianDate.secondsDifference(time,last))>=15) {
       JulianDate.clone(time,last);
@@ -215,17 +273,28 @@ export function streamBuildings(viewer: Viewer) {
       Cartesian3.normalize(sun,sun);
       utc = (time.secondsOfDay-JulianDate.computeTaiMinusUtc(time))/3600+12;
     }
-    for (const e of cache.values()) e.light(sun,utc,camera.positionCartographic.height);
+    const eye=camera.positionCartographic;
+    const local=worldSurface(eye.longitude,eye.latitude);
+    const altitude=eye.height-(local?.ground ?? 0);
+    if (local && altitude<15 && scene.screenSpaceCameraController.enableInputs) {
+      camera.setView({destination:Cartesian3.fromRadians(eye.longitude,eye.latitude,local.ground+30),
+        orientation:{heading:camera.heading,pitch:camera.pitch,roll:0}});
+    }
+    const up=Cartesian3.normalize(camera.positionWC,new Cartesian3());
+    shadows(local ? shadowBudget(currentRenderQuality(),altitude,Cartesian3.dot(up,sun)) : 0);
+    for (const e of cache.values()) e.light(sun,utc,altitude);
   });
   const timer = window.setInterval(refresh,500);
   const stop = camera.moveEnd.addEventListener(refresh);
   refresh();
   return () => {
     disposed = true;
+    worldSurface = () => null;
     off(); stop(); clearInterval(timer); clearTimeout(retry);
     metadata.abort(); worker?.terminate();
     for (const c of pending.values()) c.abort();
     if (!viewer.isDestroyed()) {
+      Object.assign(map,original);
       viewer.creditDisplay.removeStaticCredit(credit);
       for (const entry of cache.values()) entry.remove();
       scene.requestRender();

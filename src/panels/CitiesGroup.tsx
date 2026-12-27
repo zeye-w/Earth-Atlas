@@ -9,6 +9,7 @@ import { LayerGroup, Segmented } from "../ui/controls";
 const VIEW_LABELS: Record<CityView, string> = { overview: "区域俯瞰", world: "全球三维", model: "城市模型" };
 
 const messages: Record<WorldStatus,string> = {
+  flat: "部分地形暂不可用，已用平地替代，仍可倾斜视角",
   far: "选择城市或放大到 9 公里以下查看街区，继续放大查看建筑",
   loading: "正在加载三维建筑…",
   ready: "按住鼠标中键拖动可倾斜视角，灯光随地球时间变化",
