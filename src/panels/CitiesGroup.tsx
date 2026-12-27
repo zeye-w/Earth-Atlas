@@ -1,6 +1,8 @@
 import { subscribeWorld, worldStatus, type WorldStatus } from "../worldCityLayer";
-import { t } from "../i18n";
-import { useSyncExternalStore } from "react";
+import { landmarkUnavailable, subscribeLandmarks } from "../worldLandmarkLayer";
+import { landmarks, type WorldLandmark } from "../worldLandmarks";
+import { t, useLocale } from "../i18n";
+import { useState, useSyncExternalStore } from "react";
 import { ArrowUpRight, Building2, LocateFixed } from "lucide-react";
 import { CITY_VIEWS, REGIONS, type CityView, type Region } from "../cityViews";
 import { getCityStatus, prepareCity, subscribeCityStatus } from "../fireworks/cityContext";
@@ -18,13 +20,18 @@ const messages: Record<WorldStatus,string> = {
 };
 
 interface Props {
+  onLandmark:(site:WorldLandmark,close:boolean,heading:number)=>void;
   view: CityView;
   onView: (view: CityView) => void;
   onFlyTo: (region: Region) => void;
 }
 
 /** Quick city list: fly over the region, or down to its 3D buildings (src/fireworks/cityScenery.ts). */
-export function CitiesGroup({ view, onView, onFlyTo }: Props) {
+export function CitiesGroup({ view, onView, onFlyTo, onLandmark }: Props) {
+  const locale=useLocale();
+  const [site,setSite]=useState(landmarks[0]);
+  const unavailable=useSyncExternalStore(subscribeLandmarks,()=>landmarkUnavailable(site.id));
+  const [angle,setAngle]=useState(.55);
   const status = useSyncExternalStore(subscribeCityStatus, getCityStatus, getCityStatus);
   const world = useSyncExternalStore(subscribeWorld, worldStatus, worldStatus);
   const model = view === "model";
@@ -33,6 +40,23 @@ export function CitiesGroup({ view, onView, onFlyTo }: Props) {
     <LayerGroup title="CITIES" subtitle={t("城市快速定位")}>
       <div className="city-view"><Segmented label={t("城市视图")} options={CITY_VIEWS} value={view} onChange={onView} format={(v) => VIEW_LABELS[v]} /></div>
       {view === "world" && <p className="city-view-note" role="status">{t(messages[world])}<br/>{t("建筑来自 OpenStreetMap，覆盖与高度精度因地区而异，材质和灯光为模拟效果")}</p>}
+      {view==="world" && <div className="world-landmarks">
+        <label>{t("世界地标")}
+          <select value={site.id} onChange={e=>{
+            const selected=landmarks.find(s=>s.id===e.target.value);
+            if (selected) { setSite(selected); setAngle(.55); }
+          }}>
+            {landmarks.map(s=><option key={s.id} value={s.id}>{locale==="en"?s.english:s.label}</option>)}
+          </select>
+        </label>
+        <div>
+          <button onClick={()=>onLandmark(site,false,angle)}>{t("飞往地标")}</button>
+          <button onClick={()=>onLandmark(site,true,angle)}>{t("近看")}</button>
+          <button onClick={()=>{const next=angle+Math.PI/2; setAngle(next); onLandmark(site,true,next);}}>{t("换个角度")}</button>
+        </div>
+        {unavailable && <small role="alert">{t("地标模型加载失败，已保留原有视图，稍后自动重试")}</small>}
+        <small>{t("建筑外观重建模型")} · {site.native?"TerraScope":<a href={"/models/landmarks/"+site.id+".json"} target="_blank" rel="noreferrer">Codriver · CC BY 4.0</a>}</small>
+      </div>}
       <div className="regions">
         {REGIONS.map((region) => (
           <button key={region.label} type="button" className="region-btn" onClick={() => onFlyTo(region)}

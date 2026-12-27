@@ -4,6 +4,8 @@ import {
   JulianDate, Material, Matrix3, Primitive, RectangleGeometry, Simon1994PlanetaryPositions,
   Transforms, WebMercatorTilingScheme, type Viewer,
 } from "cesium";
+import { landmarks } from "./worldLandmarks";
+import { landmarkLayer } from "./worldLandmarkLayer";
 import { groundAt } from "./fireworks/terrain";
 import { shadowBudget, tileLocal } from "./worldTerrain";
 import { CityBuildings } from "./fireworks/cityBuildings";
@@ -13,14 +15,19 @@ import { cityBudget, cityLight, cityTiles, tileCentre, type Tile } from "./world
 import type { CityPacket } from "./worldCityWorker";
 
 const scheme = new WebMercatorTilingScheme();
-function mount(viewer: Viewer, packet: CityPacket) {
+function mount(viewer: Viewer, packet: CityPacket, detailed:Set<string>) {
   const {scene} = viewer, {tile, chunks, map, heights} = packet;
   const {surface,terrain,clearance} = packet;
   const {lat,lon,half} = tileCentre(tile);
   const origin = Cartesian3.fromRadians(lon,lat);
+  const sitesInTile=landmarks.flatMap(site=>{
+    const local=tileLocal(tile,site.lon*Math.PI/180,site.lat*Math.PI/180);
+    return local ? [{...local,site}] : [];
+  });
   const up = Cartesian3.fromRadians(lon,lat,1);
   Cartesian3.subtract(up,origin,up);
   const buildings = new CityBuildings(chunks,Transforms.eastNorthUpToFixedFrame(origin));
+  buildings.detailed=detailed;
   buildings.half = half;
   buildings.march = false;
   const context = (scene as unknown as {context: unknown}).context;
@@ -75,6 +82,10 @@ function mount(viewer: Viewer, packet: CityPacket) {
       let roof=0;
       if (clearance) for (let j=Math.max(0,r-1);j<=Math.min(255,r+1);j++)
         for (let i=Math.max(0,c-1);i<=Math.min(255,c+1);i++) roof=Math.max(roof,clearance[(j*256+i)*4]*2.5);
+      // OSM sometimes omits the spire or the whole landmark. Keep low flight clear.
+      for (const {x:cx,y:cy,site} of sitesInTile) {
+        if (detailed.has(site.id) && Math.hypot(x-cx,y-cy)<site.radius) roof=Math.max(roof,site.height);
+      }
       return {ground:groundHeight,roof:groundHeight+roof};
     },
     show(value: boolean) { ground.show = buildings.show = value; },
@@ -119,6 +130,7 @@ export function streamBuildings(viewer: Viewer) {
     }
     return null;
   };
+  const sites=landmarkLayer(viewer,worldSurface);
   const map=scene.shadowMap;
   const original={enabled:map.enabled,size:map.size,softShadows:map.softShadows,darkness:map.darkness,maximumDistance:map.maximumDistance};
   let shadowSize=0;
@@ -180,7 +192,7 @@ export function streamBuildings(viewer: Viewer) {
         if (data.error) fail(key);
         else if (wanted.some(t => t.key===key)) {
           if (!cache.size) viewer.creditDisplay.addStaticCredit(credit);
-          cache.set(key,mount(viewer,data));
+          cache.set(key,mount(viewer,data,sites.active));
           scene.requestRender();
         } else { data.map.close(); data.heights?.close(); }
         pump();
@@ -249,7 +261,7 @@ export function streamBuildings(viewer: Viewer) {
     let expired = false;
     for (const [key,until] of failed) if (until<=Date.now()) { failed.delete(key); expired = true; }
     const next = budget.count + ":" + wanted.map(t => t.key).join(",");
-    if (!expired && next === signature) return;
+    if (!expired && next === signature) { if (cache.size) sites.update(); return; }
     signature = next;
     for (const [key,c] of pending) if (!wanted.some(t => t.key===key) && !c.signal.aborted) {
       // A worker transfer cannot be cancelled. Keep its slot until its reply arrives.
@@ -261,6 +273,7 @@ export function streamBuildings(viewer: Viewer) {
     }
     if (!wanted.length && cache.size) { viewer.creditDisplay.removeStaticCredit(credit); scene.requestRender(); for (const entry of cache.values()) entry.remove(); cache.clear(); }
     pump();
+    sites.update();
     if (wanted.length || cache.size) scene.requestRender();
   }
   const off = scene.preRender.addEventListener(() => {
@@ -289,6 +302,7 @@ export function streamBuildings(viewer: Viewer) {
   refresh();
   return () => {
     disposed = true;
+    sites.dispose();
     worldSurface = () => null;
     off(); stop(); clearInterval(timer); clearTimeout(retry);
     metadata.abort(); worker?.terminate();

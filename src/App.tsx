@@ -80,7 +80,8 @@ import { ImmersiveBar } from "./panels/ImmersiveBar";
 import { getFullscreen, subscribeFullscreen } from "./fullscreen";
 import { TabPane, LayerPanel } from "./panels/LayerPanel";
 import { WorldFlight } from "./WorldFlight";
-import { streamBuildings } from "./worldCityLayer";
+import { framing, initialGrade, type WorldLandmark } from "./worldLandmarks";
+import { streamBuildings, worldSurface } from "./worldCityLayer";
 import { cityAtCamera, OVERVIEW_HEIGHT_M, type CityView, type Region } from "./cityViews";
 import { savedTab, saveTab, type LayerTab } from "./panels/layerTabs";
 import { EarthViewGroup } from "./panels/EarthViewGroup";
@@ -755,6 +756,20 @@ function App() {
     viewer.camera.flyTo({ destination: view.destination, orientation: { direction: view.direction, up: view.up }, duration: 2.2 });
   };
 
+  const visitLandmark = (site:WorldLandmark,close:boolean,heading:number) => {
+    if (!viewer || viewer.isDestroyed()) return;
+    takeCamera();
+    setTrackedSatelliteId(null);
+    setSelectedPlanet(null);
+    if (inCity) fireworks.clearCity();
+    const base=worldSurface(CesiumMath.toRadians(site.lon),CesiumMath.toRadians(site.lat))?.ground ?? initialGrade[site.id];
+    const centre=Cartesian3.fromDegrees(site.lon,site.lat,base+site.height*.48);
+    viewer.camera.flyToBoundingSphere(new BoundingSphere(centre,1),{
+      offset:new HeadingPitchRange(heading,close ? -.21 : -.5,framing(site,close)),duration:1.6,
+    });
+    if (isNarrow()) setControlsOpen(false);
+  };
+
   const flyTo = (region: Region, view: CityView = cityView) => {
     takeCamera();
     setTrackedSatelliteId(null);
@@ -848,7 +863,7 @@ function App() {
       />
 
       <main className="workspace">
-        <LayerPanel open={controlsOpen} onClose={() => setControlsOpen(false)} onFlyTo={(region) => flyTo(region)} cityView={cityView} onCityView={changeCityView} tab={panelTab} onTab={choosePanelTab} layers={layers} setLayer={setPanelLayer}>
+        <LayerPanel onLandmark={visitLandmark} open={controlsOpen} onClose={() => setControlsOpen(false)} onFlyTo={(region) => flyTo(region)} cityView={cityView} onCityView={changeCityView} tab={panelTab} onTab={choosePanelTab} layers={layers} setLayer={setPanelLayer}>
           <TabPane tab="earth" current={panelTab}>
           <EarthViewGroup {...groupProps} clouds={clouds} aurora={aurora.status} geomagnetic={aurora.geomagnetic} live={live} trueColor={trueColor} solarWind={solarWind} onViewMagnetosphere={viewMagnetosphere} />
           <WeatherGroup layers={layers} setLayer={setPanelLayer} weather={weather} />

@@ -1,3 +1,4 @@
+import { landmarkChunks } from "./worldLandmarkMesh.ts";
 import { surfaceMesh, terrainGrid } from "./worldTerrain.ts";
 import type { Terrain } from "./fireworks/terrain.ts";
 import { decodeCity } from "./worldCityData.ts";
@@ -25,8 +26,11 @@ self.onmessage = async ({data}: MessageEvent<{tile: Tile; bytes: ArrayBuffer; de
     // Zoom 13 combines footprints without heights. Keep these on the map only.
     const chunks: MeshChunk[] = [];
     if (tile.z === 14) {
-      const towers = plan.buildings.filter(b => b[0]*plan.unit >= 24);
-      const low = plan.buildings.filter(b => b[0]*plan.unit < 24);
+      // Draw the original footprints into the roof lookup and street map.
+      const trimmed={...plan};
+      chunks.push(...landmarkChunks(trimmed,tile,terrain));
+      const towers = trimmed.buildings.filter(b => b[0]*plan.unit >= 24);
+      const low = trimmed.buildings.filter(b => b[0]*plan.unit < 24);
       chunks.push(...buildMesh({...plan, buildings:towers},half*1.6,false,terrain,false));
       for (const chunk of buildMesh({...plan, buildings:low},half*1.6,false,terrain,false)) {
         chunk.reach = 2600;

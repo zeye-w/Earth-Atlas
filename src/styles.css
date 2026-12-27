@@ -665,3 +665,11 @@ html[lang="en"] .layer-group summary small { white-space:normal; }
 
 .globe-panel:has(.world-flight-pad) > .world-flight { bottom:calc(78px + env(safe-area-inset-bottom)); }
 .globe-panel:has(.timebar):not(:has(.world-flight-pad)) > .world-flight { top:110px; bottom:auto; }
+.world-landmarks { margin:12px 0; padding:12px; border:1px solid #ffffff22; border-radius:14px; background:#162b393b; font-size:12px; }
+.world-landmarks select { display:block; width:100%; margin:8px 0; padding:9px; border-radius:9px; color:inherit; border:1px solid #ffffff2a; background:#ffffff0b; }
+.world-landmarks option { color:#f0f7fc; background:#1b2c35; }
+.world-landmarks div { display:flex; gap:5px; }
+.world-landmarks button { flex:1; padding:9px 1px; border:0; border-radius:9px; color:inherit; background:#ffffff13; cursor:pointer; }
+.world-landmarks button:first-child,.world-landmarks button:hover { background:#24738b; color:white; }
+.world-landmarks small { display:block; margin-top:9px; color:var(--text-3); }
+.world-landmarks a { color:inherit; }

@@ -2,6 +2,7 @@ import { t } from "../i18n";
 import { useState, type ReactNode } from "react";
 import { Info, X } from "lucide-react";
 import type { CityView, Region } from "../cityViews";
+import type { WorldLandmark } from "../worldLandmarks";
 import { CitiesGroup } from "./CitiesGroup";
 import type { LayerToggles } from "../hooks/useLayerSettings";
 import { LAYER_INFO, LAYER_TABS, TAB_LABELS, openedCounts, openedLayers, type LayerTab } from "./layerTabs";
@@ -19,6 +20,7 @@ function firstVisit(): boolean {
 interface Props {
   open: boolean;
   onClose: () => void;
+  onLandmark: (site:WorldLandmark,close:boolean,heading:number)=>void;
   onFlyTo: (region: Region) => void;
   cityView: CityView;
   onCityView: (view: CityView) => void;
@@ -36,7 +38,7 @@ export function TabPane({ tab, current, children }: { tab: LayerTab; current: La
 }
 
 /** The left glass card: intro, the category tabs, the layers turned on, the layer groups (children), cities and sources. */
-export function LayerPanel({ open, onClose, onFlyTo, cityView, onCityView, tab, onTab, layers, setLayer, children }: Props) {
+export function LayerPanel({ open, onClose, onFlyTo, onLandmark, cityView, onCityView, tab, onTab, layers, setLayer, children }: Props) {
   const [fullIntro] = useState(firstVisit);
   const counts = openedCounts(layers);
   const opened = openedLayers(layers);
@@ -75,7 +77,7 @@ export function LayerPanel({ open, onClose, onFlyTo, cityView, onCityView, tab, 
 
         {children}
 
-        {tab === "human" && <CitiesGroup view={cityView} onView={onCityView} onFlyTo={onFlyTo} />}
+        {tab === "human" && <CitiesGroup onLandmark={onLandmark} view={cityView} onView={onCityView} onFlyTo={onFlyTo} />}
 
         <div className="sidebar-note">
           <Info size={14} className="note-icon" aria-hidden="true" />
