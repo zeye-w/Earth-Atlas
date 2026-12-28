@@ -3,6 +3,7 @@ import { type CityPlan, plantTrees, unpackLine } from "./fireworks/cityPlan.ts";
 import { buildNet } from "./fireworks/cityTraffic.ts";
 import type { StreetThings } from "./fireworks/cityStreets.ts";
 import { streetBudget, tileCentre, type Tile } from "./worldBuildings.ts";
+import { streetLife } from "./worldStreetLife.ts";
 import { treeIndex } from "./worldTreeIndex.ts";
 import { decodeCity } from "./worldCityData.ts";
 
@@ -86,5 +87,5 @@ export async function buildStreets(tile:Tile,bytes:ArrayBuffer,quality:RenderQua
   await locations;
   const trees=plan.trees?.length || plan.wooded.length || plan.roads.length ?
     plantTrees(plan,streetBudget(quality).trees,reach,true) : [];
-  return {net,trees:Float32Array.from(trees.flatMap(t=>[t.x,t.y,t.height,t.tone]))};
+  return {net,...streetLife(plan,quality),trees:Float32Array.from(trees.flatMap(t=>[t.x,t.y,t.height,t.tone]))};
 }

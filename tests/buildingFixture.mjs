@@ -17,7 +17,7 @@ export function buildingTile(height = 90) {
   return tile.finish().slice();
 }
 
-export function roadTile(tags={class:"primary"}) {
+export function roadTile(tags={class:"primary"}, geometry=[9,199,4096,10,8600,0]) {
   const tile=new PbfWriter();
   tile.writeMessage(3,(_,layer)=>{
     layer.writeVarintField(15,2);
@@ -28,11 +28,18 @@ export function roadTile(tags={class:"primary"}) {
       layer.writeMessage(4,(_,value)=>value.writeStringField(1,v),null);
       pairs.push(i,i);
     });
-    layer.writeMessage(2,(_,f)=>{
+    for(const line of Array.isArray(geometry[0]) ? geometry : [geometry]) layer.writeMessage(2,(_,f)=>{
       f.writePackedVarint(2,pairs);
       f.writeVarintField(3,2);
-      f.writePackedVarint(4,[9,199,4096,10,8600,0]);
+      f.writePackedVarint(4,line);
     },null);
   },null);
   return tile.finish().slice();
+}
+
+export function intersectionTile() {
+  return roadTile({class:"secondary"},[
+    [9,0,4096,18,4096,0,4096,0],
+    [9,4096,0,18,0,4096,0,4096]
+  ]);
 }

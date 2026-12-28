@@ -44,6 +44,9 @@ export function CitiesGroup({ view, onView, onFlyTo, onLandmark }: Props) {
       {view==="world" && <div className="world-streets">
         <button type="button" aria-pressed={streets.trees} onClick={()=>toggleStreet("trees")}>{t("三维树木")} <span>{streets.canopies}</span></button>
         <button type="button" aria-pressed={streets.cars} onClick={()=>toggleStreet("cars")}>{t("动态车流")} <span>{streets.vehicles}</span></button>
+        <button type="button" aria-pressed={streets.life} onClick={()=>toggleStreet("life")}>{t("行人与路口")} <span>{streets.people}</span></button>
+        <button type="button" aria-pressed={streets.lights} onClick={()=>toggleStreet("lights")}>{t("夜间路灯")} <span>{streets.lamps}</span></button>
+        <p className="city-view-note">{t("低空漫游可见行人、信号灯和斑马线。步道优先采用 OpenStreetMap，行人、过街设施和路灯按路网模拟。")}</p>
         <p className="city-view-note">{t("低空加载。道路来自 OpenStreetMap，车流和夜间车灯为模拟效果。树木优先使用 Overture 点位，按林地和路侧补植。")}</p>
       </div>}
       {view==="world" && <div className="world-landmarks">

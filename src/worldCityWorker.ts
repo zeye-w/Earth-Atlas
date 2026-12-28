@@ -17,7 +17,7 @@ self.onmessage = async ({data}: MessageEvent<{tile: Tile; bytes: ArrayBuffer; de
     try {
       const things=await buildStreets(tile,data.bytes,data.quality);
       const transfer:Transferable[]=Object.values(things.net??{}).filter(ArrayBuffer.isView).map(v=>v.buffer as ArrayBuffer);
-      if (things.trees) transfer.push(things.trees.buffer);
+      for (const array of [things.trees,things.lamps,things.walks,things.crossings]) if (array) transfer.push(array.buffer);
       self.postMessage({request,tile,things},{transfer});
     } catch { self.postMessage({request,tile}); }
     return;

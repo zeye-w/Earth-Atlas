@@ -216,11 +216,16 @@ export class Traffic {
     }
   }
 
-  advance(seconds: number): void {
+  stopLines?: {speed:(x:number,y:number,dx:number,dy:number,front:number,time:number)=>number};
+  advance(seconds: number,time=0): void {
     if (!(seconds > 0)) return;
     this.watch(seconds);
     const { net } = this, share = 1 - Math.exp(-5 * seconds);
     for (let car = 0; car < this.count; car++) {
+      if(this.stopLines) {
+        const a=car*4,p=this.places;
+        this.pace[car]=Math.min(this.pace[car],this.stopLines.speed(p[a],p[a+1],p[a+2],p[a+3],this.bodies[car*BODY+1]/2,time));
+      }
       this.done[car] += SPEEDS[net.kinds[this.street[car]]] * this.pace[car] * seconds;
       for (let pieces = 0; pieces < 12; pieces++) {
         const k = this.corner[car], length = this.length(k);
