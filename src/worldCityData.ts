@@ -29,6 +29,9 @@ export function decodeCity(data: ArrayBuffer, half: number) {
         return out;
       };
       if (name === "transportation" && f.type === 2) {
+        if(p.class==="path" && ["footway","pedestrian"].includes(String(p.subclass)) &&
+          !["no","private"].includes(String(p.access)) && p.foot!=="no" && p.brunnel!=="bridge")
+          (plan.footways??=[]).push(...lines.map(pack));
         const kind = ["motorway","trunk","primary","secondary","tertiary","minor","service"].indexOf(String(p.class));
         if (kind >= 0) for (const line of lines) {
           const reverse=Number(p.oneway)===-1;

@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { mockNetwork, waitForGlobe } from "./mocks";
-import { buildingTile, roadTile } from "../buildingFixture.mjs";
+import { buildingTile, intersectionTile } from "../buildingFixture.mjs";
 
 
 test("global buildings load on approach and release their credits on exit", async ({ page }) => {
@@ -24,7 +24,7 @@ test("global buildings load on approach and release their credits on exit", asyn
     return route.fulfill({headers:{"access-control-allow-origin":"*"},contentType:"image/png",body:Buffer.from(png,"base64")});
   });
   const domain = "https://tiles.openfreemap.org/planet";
-  const body = Buffer.concat([buildingTile(),roadTile()]);
+  const body = Buffer.concat([buildingTile(),intersectionTile()]);
   let requests = 0;
   await page.route(domain+"**", route => {
     const headers = { "access-control-allow-origin":"*" };
@@ -49,7 +49,7 @@ test("global buildings load on approach and release their credits on exit", asyn
   await expect(page.locator(".world-flight span")).toHaveText(/1[34]\d m · 拖动环视/,{timeout:45000});
   const traffic=group.getByRole("button",{name:/动态车流/});
   const trees=group.getByRole("button",{name:/三维树木/});
-  for (const control of [traffic,trees]) {
+  for (const control of [traffic,trees,group.getByRole("button",{name:/行人与路口/}),group.getByRole("button",{name:/夜间路灯/})]) {
     await expect(control.locator("span")).toHaveText(/^[1-9]/,{timeout:60000});
     await control.click();
     await expect(control.locator("span")).toHaveText("0");

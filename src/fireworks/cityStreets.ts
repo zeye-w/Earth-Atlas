@@ -3,10 +3,11 @@ import { Buffer, BufferUsage, DrawCommand, Pass, RenderState, ShaderProgram, Ver
 import { BURST_GLSL, HAZE_GLSL } from "./cityFacade.ts";
 import { LEVEL, SHADE_GLSL, type Footing } from "./cityTerrain.ts";
 import { NEAR_CARS_M, NEAR_LAMPS_M, NEAR_TREES_M } from "./streetLife.ts";
+import { StopLines, HALF_CYCLE, AMBER } from "../worldStreetLife.ts";
 import { BODY, Traffic, type StreetNet } from "./cityTraffic.ts";
 
 /** What stands and moves in the streets, from the worker: lamps as x, y, heading; boats as x, y, heading, length. */
-export interface StreetThings { net?: StreetNet; lamps?: Float32Array; boats?: Float32Array; /** x, y, height, tone from 0 to 1. */ trees?: Float32Array }
+export interface StreetThings { walks?:Float32Array; crossings?:Float32Array; net?: StreetNet; lamps?: Float32Array; boats?: Float32Array; /** x, y, height, tone from 0 to 1. */ trees?: Float32Array }
 
 /** Surfaces, told apart in the shader. */
 const PAINT = 0, WINDOW = 1, WHITE_LIGHT = 2, RED_LIGHT = 3, METAL = 4, LAMP = 5, SHADE = 6, LEAVES = 7, BARK = 8, NEEDLES = 9;
@@ -51,6 +52,24 @@ const car = () => {
 const lamp = () => new Model().block([-0.09, 0.09, -0.09, 0.09, 0], [-0.06, 0.06, -0.06, 0.06, 8.6], METAL).block([-0.05, 0.05, 0, 2.2, 8.5], [-0.05, 0.05, 0, 2.2, 8.62], METAL)
   .block([-0.16, 0.16, 1.6, 2.5, 8.38], [-0.14, 0.14, 1.6, 2.5, 8.54], METAL)
   .light(0, 2.05, 8.36, 1, LAMP);
+// Parts 10–13 are paint and signal lenses, 14–17 are clothing, face and limbs.
+function pedestrian() {
+  const m=new Model().block([-.16,.16,-.11,.11,.77],[-.21,.21,-.12,.12,1.4],14)
+    .block([-.09,.09,-.08,.12,1.41],[-.12,.12,-.11,.13,1.67],15)
+    .block([-.13,.13,-.13,.1,1.62],[-.09,.09,-.1,.08,1.73],16);
+  for(const side of [-1,1]) {
+    const leg=side*.095,arm=side*.25;
+    m.block([leg-.065,leg+.065,-.08,.14,0],[leg-.08,leg+.08,-.09,.09,.84],16)
+      .block([arm-.05,arm+.05,-.05,.05,.78],[arm-.065,arm+.065,-.08,.08,1.38],17);
+  }
+  return m;
+}
+function signal() {
+  const m=new Model().block([-.08,.08,-.08,.08,0],[-.07,.07,-.07,.07,4],METAL)
+    .block([-.25,.25,-.19,.19,3],[-.25,.25,-.19,.19,4.45],SHADE);
+  for(let i=0;i<3;i++) m.light(0,.21,3.3+i*.42,1,11+i);
+  return m;
+}
 const boat = () => {
   const hull = (z: number, wide: number, bow: number): Corner[] => [[-wide, -0.5, z], [wide, -0.5, z], [wide, 0.22, z], [0, bow, z], [-wide, 0.22, z]];
   const low = hull(0, 0.4, 0.44), high = hull(0.42, 0.5, 0.5), model = new Model();
@@ -147,6 +166,7 @@ in vec2 a_ground;
 uniform vec3 u_eye;
 out float v_sun;
 uniform float u_reach;
+uniform float u_clock;
 uniform vec4 u_strung;
 uniform float u_gap;
 uniform float u_night;
@@ -163,7 +183,21 @@ void main() {
   vec3 p = a_corner;
   // Buses and vans: windows all along.
   if (a_normalPart.w == ${WINDOW}.0 || (a_normalPart.w == ${PAINT}.0 && p.z > 0.9)) { if (a_body.z > 2.2 && a_body.z < 4.0) p.y = sign(p.y + 0.12) * 0.485; }
-  p *= a_body.xyz;
+  float part=a_normalPart.w;
+  if(part>=14.0) {
+    // Walk back and forth along the slope. Negative spans use the red interval.
+    float span=abs(a_body.w);
+    float t=mod(u_clock+a_body.x, ${4*HALF_CYCLE}.0);
+    float progress=a_body.w<0.0 ? clamp((mod(t,${2*HALF_CYCLE}.0)-${HALF_CYCLE+2}.0)/20.0,0.0,1.0)
+                               : fract(t/24.0);
+    float direction=a_body.w<0.0 ? (t<${2*HALF_CYCLE}.0?-1.0:1.0) : (progress<.5?1.0:-1.0);
+    float travel=a_body.w<0.0 ? direction*(2.0*progress-1.0) : 1.0-abs(4.0*progress-2.0);
+    float stride=sin(travel*span*4.8)*sign(p.x);
+    if(part==16.0 && p.z<.85) p.y+=stride*(.85-p.z)*.34;
+    if(part==17.0) p.y-=stride*(1.4-p.z)*.39;
+    p.xy*=direction;
+    p.y+=travel*span;
+  } else p *= a_body.xyz;
   vec3 at = vec3(a_place.xy + right * p.x + ahead * p.y, p.z + a_ground.x + a_ground.y * p.y);
   v_sun = mountainSun(a_place.xy);
   vec3 middle = (czm_modelView * vec4(a_place.xy, 1.0 + a_ground.x, 1.0)).xyz;
@@ -172,6 +206,11 @@ void main() {
   v_normal = vec3(right * a_normalPart.x + ahead * a_normalPart.y, a_normalPart.z);
   v_part = a_normalPart.w;
   v_paint = a_body.w;
+  if(part>=14.0) v_paint=a_body.y;
+  if(part>=11.0 && part<=13.0) {
+    float tick=mod(u_clock+a_body.w,${2*HALF_CYCLE}.0);
+    v_paint=tick<${HALF_CYCLE-AMBER}.0?11.0:tick<${HALF_CYCLE}.0?12.0:13.0;
+  }
   v_positionEC = (czm_modelView * vec4(at, 1.0)).xyz;
   v_spread = a_spread;
   if (a_spread.x != 0.0) {
@@ -179,6 +218,7 @@ void main() {
     bool street = a_normalPart.w == ${LAMP}.0;
     float lamps = min(1.0, 1.7 * u_night);
     float size = street ? max(0.24 + 0.16 * lamps, far * 0.0015 * lamps) : max(0.12 + 0.05 * lamps, far * 0.00115 * lamps);
+    if(part>=11.0) size=max(.17,far*.00135);
     vec3 way = normalize(czm_normal * v_normal);
     // Not through the car: only from where it shines to.
     if (!street && dot(way, v_positionEC) > 0.0) size = 0.0;
@@ -243,6 +283,15 @@ void main() {
   cityAt = v_place.z; cityThin = u_thin;
   cityToward = dot(normalize(ray.xy + 1e-5), normalize(u_sunLocal.xy + 1e-5));
   float lamps = max(u_night, min(1.0, 1.7 * u_night * u_air.x)), overcast = max(u_air.y, u_air.z);
+  if(part>=10) {
+    vec3 color=vec3(.87,.87,.81);
+    if(part>=14) color=part==15 ? vec3(.73,.49,.34) : part==16 ? vec3(.13,.16,.21) : PAINTS[int(v_paint)];
+    color*=mix(.91,.32,u_night);
+    if(part>=11 && part<=13) color=part!=int(v_paint) ? vec3(.08) :
+      part==11 ? vec3(.08,1.,.38) : part==12 ? vec3(1.,.65,.03) : vec3(1.,.06,.025);
+    out_FragColor=vec4(behindAir(color,cityHazeAmount(far)),1.);
+    return;
+  }
   if (part >= ${LEAVES}) {
     vec3 leaf = vec3(0.20, 0.16, 0.12);
     float dense = 1.0;
@@ -346,6 +395,8 @@ export class CityStreets {
   private moving: Moving | null = null;
   private resources: Destroyable[] = [];
   private last = 0;
+  private clock=0;
+  lifeReach=540;
   private readonly sunLocal = new Cartesian3(0, 0, 1);
   private readonly eye = new Cartesian3();
   private readonly toCity: Matrix4;
@@ -357,14 +408,16 @@ export class CityStreets {
     this.frame = frame;
     this.toCity = Matrix4.inverseTransformation(frame, new Matrix4());
     this.traffic = things.net ? new Traffic(things.net, cars) : null;
+    if(this.traffic && things.crossings?.length) this.traffic.stopLines=new StopLines(things.crossings);
   }
 
   update(frameState: FrameState): void {
     if (this.destroyed || !this.show || !frameState.passes.render) return;
     this.commands ??= this.build(frameState.context);
     const now = performance.now();
+    this.clock=(now/1000)%(4*HALF_CYCLE);
     // After a rest they go on from where they stood.
-    if (this.traffic && this.moving && this.last) { this.traffic.advance(Math.min(0.12, (now - this.last) / 1000)); this.moving.copyFromArrayView(this.traffic.places); if (this.lifts) { this.lift(this.traffic.places, this.lifts.data); this.lifts.buffer.copyFromArrayView(this.lifts.data); } }
+    if (this.traffic && this.moving && this.last) { this.traffic.advance(Math.min(0.12, (now - this.last) / 1000),this.clock); this.moving.copyFromArrayView(this.traffic.places); if (this.lifts) { this.lift(this.traffic.places, this.lifts.data); this.lifts.buffer.copyFromArrayView(this.lifts.data); } }
     this.last = now;
     Matrix4.multiplyByPointAsVector(this.toCity, this.sun, this.sunLocal);
     Matrix4.multiplyByPoint(this.toCity, frameState.camera.positionWC, this.eye);
@@ -391,14 +444,14 @@ export class CityStreets {
     const { lamps = new Float32Array(0), boats = new Float32Array(0), trees } = this.things, { traffic } = this;
     const shader = ShaderProgram.fromCache({ context, vertexShaderSource: VS, fragmentShaderSource: FS, attributeLocations: LOCATIONS });
     this.resources.push(shader);
-    const command = (model: Model, places: Float32Array, bodies: Float32Array, reach: number, usage: unknown, castShadows = false, groves?: readonly Grove[]): { drawn: CesiumCommand[]; places: Destroyable } => {
+    const command = (model: Model, places: Float32Array, bodies: Float32Array, reach: number, usage: unknown, castShadows = false, groves?: readonly Grove[], slope=false): { drawn: CesiumCommand[]; places: Destroyable } => {
       const shape = Buffer.createVertexBuffer({ context, typedArray: Float32Array.from(model.vertices), usage: BufferUsage.STATIC_DRAW });
       const where = Buffer.createVertexBuffer({ context, typedArray: places, usage }), what = Buffer.createVertexBuffer({ context, typedArray: bodies, usage: BufferUsage.STATIC_DRAW });
       const indexBuffer = Buffer.createIndexBuffer({ context, typedArray: Uint32Array.from(model.indices), usage: BufferUsage.STATIC_DRAW, indexDatatype: IndexDatatype.UNSIGNED_INT });
       const float = { componentDatatype: ComponentDatatype.FLOAT }, vertex = { ...float, vertexBuffer: shape, strideInBytes: 36 }, instance = { ...float, componentsPerAttribute: 4, strideInBytes: 16, offsetInBytes: 0, instanceDivisor: 1 };
-      const lifts = this.lift(places, new Float32Array(places.length / 2), usage === BufferUsage.STREAM_DRAW), raised = Buffer.createVertexBuffer({ context, typedArray: lifts, usage });
+      const lifts = this.lift(places, new Float32Array(places.length / 2), slope || usage === BufferUsage.STREAM_DRAW), raised = Buffer.createVertexBuffer({ context, typedArray: lifts, usage });
       if (this.ground && usage === BufferUsage.STREAM_DRAW) this.lifts = { data: lifts, buffer: raised as Moving };
-      const renderState = RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }), uniformMap = { u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_gap: () => this.onFoot ? 4 : 130, u_strung: () => this.strung, u_sunLocal: () => this.sunLocal, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1 };
+      const renderState = RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }), uniformMap = { u_clock:()=>this.clock, u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_gap: () => this.onFoot ? 4 : 130, u_strung: () => this.strung, u_sunLocal: () => this.sunLocal, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1 };
       const middle = Matrix4.getTranslation(this.frame, new Cartesian3());
       const all = (groves ?? [null]).map((grove) => {
         const from = grove?.from ?? 0, vertexArray = new VertexArray({ context, indexBuffer, attributes: [
@@ -425,6 +478,33 @@ export class CityStreets {
       const { drawn, places } = command(car(), traffic.places, traffic.bodies, 3_200, BufferUsage.STREAM_DRAW);
       commands.push(...drawn);
       this.moving = places as Moving;
+    }
+    const {walks,crossings}=this.things;
+    if(walks?.length || crossings?.length) {
+      const people:number[]=[], clothes:number[]=[], poles:number[]=[], phases:number[]=[], stripes:number[]=[], sizes:number[]=[];
+      const walker=(x:number,y:number,dx:number,dy:number,span:number,offset:number)=>{
+        people.push(x,y,dx,dy);
+        clothes.push(offset,(people.length/4)%8,1,span);
+      };
+      if(walks) for(let i=0;i<walks.length;i+=5)
+        walker(walks[i],walks[i+1],walks[i+2],walks[i+3],walks[i+4],(i*1.618)%12);
+      if(crossings) for(let i=0;i<crossings.length;i+=6) {
+        const [x,y,dx,dy,width,offset]=crossings.subarray(i,i+6);
+        const side=-(this.things.net?.side??1)*(width/2+.8);
+        poles.push(x+dy*side+dx*2,y-dx*side+dy*2,dx,dy);
+        phases.push(1,1,1,offset);
+        walker(x,y,dy,-dx,-(width/2+1),offset);
+        for(let d=-width/2+.55;d<width/2;d+=1) {
+          stripes.push(x+dy*d,y-dx*d,dx,dy);
+          sizes.push(1,1,1,1);
+        }
+      }
+      const batch=(model:Model,places:number[],bodies:number[],slope:boolean)=>{
+        if(places.length) commands.push(...command(model,Float32Array.from(places),Float32Array.from(bodies),this.lifeReach,BufferUsage.STATIC_DRAW,false,undefined,slope).drawn);
+      };
+      batch(pedestrian(),people,clothes,true);
+      batch(signal(),poles,phases,false);
+      batch(new Model().face([[-.26,-1.5,.08],[.26,-1.5,.08],[.26,1.5,.08],[-.26,1.5,.08]],10),stripes,sizes,true);
     }
     if (lamps.length) {
       const places = new Float32Array(lamps.length / 3 * 4), bodies = new Float32Array(places.length).fill(1);

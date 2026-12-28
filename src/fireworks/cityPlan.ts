@@ -20,6 +20,7 @@ export interface CityPlan {
   roads: [number, number, number[]][];
   /** Indexed with roads. 1 is one way, 0 two way, -1 excludes motor traffic. */
   trafficRules?: (number | undefined)[];
+  footways?: number[][];
   rails: number[][];
   /** Mapped trees, as one packed line. */
   trees?: number[];

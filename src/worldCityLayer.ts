@@ -13,11 +13,12 @@ import { CityBuildings } from "./fireworks/cityBuildings";
 import { Texture } from "./fireworks/cityTerrain";
 import { currentRenderQuality } from "./performance";
 import { cityBudget, cityLight, cityTiles, tileCentre, type Tile } from "./worldBuildings";
+import { lifeBudget } from "./worldStreetLife";
 import { CityStreets } from "./fireworks/cityStreets";
 import { streetBudget } from "./worldBuildings";
 import type { StreetReply, CityPacket } from "./worldCityWorker";
 
-let options={cars:true,trees:true,vehicles:0,canopies:0};
+let options={cars:true,trees:true,life:true,lights:true,people:0,lamps:0,vehicles:0,canopies:0};
 const streetListeners=new Set<()=>void>();
 export const streetState=()=>options;
 export function subscribeStreets(fn:()=>void) {
@@ -28,7 +29,7 @@ function updateStreetState(next:Partial<typeof options>) {
   options={...options,...next};
   for (const fn of streetListeners) fn();
 }
-export function toggleStreet(key:"cars"|"trees") { updateStreetState({[key]:!options[key]}); }
+export function toggleStreet(key:"cars"|"trees"|"life"|"lights") { updateStreetState({[key]:!options[key]}); }
 
 const scheme = new WebMercatorTilingScheme();
 function mount(viewer: Viewer, packet: CityPacket, detailed:Set<string>) {
@@ -44,11 +45,11 @@ function mount(viewer: Viewer, packet: CityPacket, detailed:Set<string>) {
   Cartesian3.subtract(up,origin,up);
   const frame=Transforms.eastNorthUpToFixedFrame(origin);
   const buildings = new CityBuildings(chunks,frame);
-  let streets:CityStreets|undefined, signature="", canopies=0;
+  let streets:CityStreets|undefined, signature="", people=0, lamps=0, canopies=0;
   const street:{request?:number;things?:StreetReply["things"];bytes?:ArrayBuffer}={bytes:packet.bytes};
   function clearStreet() {
     if (streets) scene.primitives.remove(streets);
-    streets=undefined; signature=""; canopies=0;
+    streets=undefined; signature=""; people=lamps=canopies=0;
   }
   buildings.detailed=detailed;
   buildings.half = half;
@@ -95,18 +96,25 @@ function mount(viewer: Viewer, packet: CityPacket, detailed:Set<string>) {
   scene.primitives.add(ground);
   scene.primitives.add(buildings);
   return {bytes, tile, street,
-    syncStreet(active:boolean,quality:ReturnType<typeof currentRenderQuality>) {
-      const {things}=street, {cars,trees}=options;
-      const next=active && things && ground.show ? quality+cars+trees : "";
+    syncStreet(active:boolean,height:number,quality:ReturnType<typeof currentRenderQuality>) {
+      const {things}=street, {cars,trees,lights}=options;
+      const detail=lifeBudget(quality), life=options.life && height<detail.reach;
+      const next=active && things && ground.show ? quality+cars+trees+life+lights : "";
       if (next!==signature) {
         clearStreet();
         if (next && things) {
           const b=streetBudget(quality);
           const foliage=trees ? things.trees?.subarray(0,b.trees*4) : undefined;
           canopies=(foliage?.length??0)/4;
-          streets=new CityStreets({net:cars ? things.net : undefined,trees:foliage},b.cars,frame,
+          const walks=life ? things.walks?.subarray(0,detail.walkers*5) : undefined;
+          const crossings=life ? things.crossings?.subarray(0,detail.crossings*6) : undefined;
+          const poles=lights ? things.lamps?.subarray(0,detail.lamps*3) : undefined;
+          people=(walks?.length??0)/5+(crossings?.length??0)/6;
+          lamps=(poles?.length??0)/3;
+          streets=new CityStreets({walks,crossings,lamps:poles,net:cars ? things.net : undefined,trees:foliage},b.cars,frame,
             terrain ? (x,y)=>groundAt(terrain,x,y) : null);
           streets.streamed=true;
+          streets.lifeReach=detail.reach;
           streets.treeReach=b.reach+200;
           streets.fullTreeReach=quality==="eco" ? 150 : quality==="high" ? 600 : 380;
           scene.primitives.add(streets);
@@ -114,7 +122,7 @@ function mount(viewer: Viewer, packet: CityPacket, detailed:Set<string>) {
         }
         scene.requestRender();
       }
-      return {vehicles:streets?.traffic?.count??0,canopies};
+      return {vehicles:streets?.traffic?.count??0,canopies,people,lamps};
     }, relief:Boolean(terrain),
     sample(longitude:number,latitude:number) {
       if (!ground.show) return null;
@@ -215,7 +223,7 @@ export function streamBuildings(viewer: Viewer) {
     const quality=currentRenderQuality(), b=streetBudget(quality);
     const eye=camera.positionCartographic;
     const height=eye.height-(worldSurface(eye.longitude,eye.latitude)?.ground??0);
-    const near=!document.hidden && height<b.reach && (options.trees||options.cars)
+    const near=!document.hidden && height<b.reach && (options.trees||options.cars||options.lights||(options.life && height<lifeBudget(quality).reach))
       ? wanted.slice(0,b.tiles).filter(t=>t.z===14) : [];
     for (const tile of near) {
       const street=cache.get(tile.key)?.street;
@@ -226,18 +234,20 @@ export function streamBuildings(viewer: Viewer) {
       street.bytes=undefined;
       worker.postMessage({request,tile,bytes,quality},[bytes]);
     }
-    let vehicles=0,canopies=0;
+    let vehicles=0,canopies=0,people=0,lamps=0;
     for (const [key,entry] of cache) {
-      const counts=entry.syncStreet(near.some(t=>t.key===key),quality);
+      const counts=entry.syncStreet(near.some(t=>t.key===key),height,quality);
       vehicles+=counts.vehicles;
       canopies+=counts.canopies;
+      people+=counts.people; lamps+=counts.lamps;
     }
-    if (rate!==(vehicles ? b.hz : 0)) {
+    if (rate!==(vehicles || people ? b.hz : 0)) {
       clearInterval(animation);
-      rate=vehicles ? b.hz : 0;
+      rate=vehicles || people ? b.hz : 0;
       if (rate) animation=window.setInterval(()=>scene.requestRender(),1000/rate);
     }
-    if (vehicles!==options.vehicles || canopies!==options.canopies) updateStreetState({vehicles,canopies});
+    if (vehicles!==options.vehicles || canopies!==options.canopies || lamps!==options.lamps || people!==options.people)
+      updateStreetState({vehicles,canopies,people,lamps});
   }
   const unsubscribe=subscribeStreets(syncStreets);
   document.addEventListener("visibilitychange",syncStreets);
@@ -399,7 +409,7 @@ export function streamBuildings(viewer: Viewer) {
     unsubscribe();
     document.removeEventListener("visibilitychange",syncStreets);
     clearInterval(animation);
-    updateStreetState({vehicles:0,canopies:0});
+    updateStreetState({vehicles:0,canopies:0,people:0,lamps:0});
     sites.dispose();
     worldSurface = () => null;
     off(); stop(); clearInterval(timer); clearTimeout(retry);
