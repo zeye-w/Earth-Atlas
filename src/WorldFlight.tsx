@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Cartesian3, type Viewer } from "cesium";
 import { t } from "./i18n";
+import { orbiting, stopOrbit, subscribeOrbit } from "./landmarkOrbit";
 import { subscribeWorld, worldStatus, worldSurface } from "./worldCityLayer";
 
 const buttons = [["KeyW","↑","前进"],["KeyS","↓","后退"],["KeyA","←","左移"],["KeyD","→","右移"],["KeyQ","−","下降"],["KeyE","+","上升"]] as const;
@@ -85,6 +86,8 @@ export function WorldFlight({viewer}:{viewer:Viewer}) {
     };
   },[active,ready,viewer]);
   useEffect(() => { if (!ready) setActive(false); },[ready]);
+  // One at a time holds the camera.
+  useEffect(() => subscribeOrbit(() => { if (orbiting()) setActive(false); }),[]);
   if (!ready) return null;
   return <>
     {active && <div className="world-flight-pad" ref={pad}/>}
@@ -95,7 +98,7 @@ export function WorldFlight({viewer}:{viewer:Viewer}) {
           onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId); keys.current.add(code);}}
           onLostPointerCapture={()=>keys.current.delete(code)}>{glyph} <small>{code.slice(-1)}</small></button>)}
       </>}
-      <button onClick={()=>setActive(!active)}>{t(active?"退出漫游":"低空漫游")}</button>
+      <button onClick={()=>{ stopOrbit(); setActive(!active); }}>{t(active?"退出漫游":"低空漫游")}</button>
     </div>
   </>;
 }
