@@ -7,6 +7,7 @@ import {
 import { landmarks } from "./worldLandmarks";
 import { landmarkLayer } from "./worldLandmarkLayer";
 import { groundAt } from "./fireworks/terrain";
+import { SteadyShadows } from "./fireworks/steadyShadows";
 import { shadowBudget, tileLocal } from "./worldTerrain";
 import { CityBuildings } from "./fireworks/cityBuildings";
 import { Texture } from "./fireworks/cityTerrain";
@@ -184,10 +185,13 @@ export function streamBuildings(viewer: Viewer) {
   const map=scene.shadowMap;
   const original={enabled:map.enabled,size:map.size,softShadows:map.softShadows,darkness:map.darkness,maximumDistance:map.maximumDistance};
   let shadowSize=0;
+  // Houses and trees stand still: their shadows are drawn once and kept.
+  let steady:SteadyShadows|undefined;
   function shadows(size:number) {
     if (shadowSize===size) return;
     shadowSize=size;
     map.enabled=size>0;
+    if (!size) { steady?.dispose(); steady=undefined; } else steady??=new SteadyShadows(viewer);
     if (size) {
       map.size=size;
       map.maximumDistance=size===512 ? 1300 : 3600;
@@ -402,6 +406,7 @@ export function streamBuildings(viewer: Viewer) {
     metadata.abort(); worker?.terminate();
     for (const c of pending.values()) c.abort();
     if (!viewer.isDestroyed()) {
+      steady?.dispose();
       Object.assign(map,original);
       viewer.creditDisplay.removeStaticCredit(credit);
       for (const entry of cache.values()) entry.remove();

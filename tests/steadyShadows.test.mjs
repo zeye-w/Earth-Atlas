@@ -36,3 +36,10 @@ test("a piece is drawn once, and again when something else casts a shadow", () =
   keeper.dispose();
   assert.equal(map.update, Shadows.prototype.update); assert.equal(map._passes[0].camera, fresh);
 });
+
+test("a keeper that was followed by another leaves that one alone", () => {
+  class Shadows { update() {} updatePass() {} }
+  const map = Object.assign(new Shadows(), { _passes: [] }), viewer = { scene: { shadowMap: map } }, first = new SteadyShadows(viewer), second = new SteadyShadows(viewer), { update } = map;
+  first.dispose(); assert.equal(map.update, update);
+  second.dispose(); assert.equal(map.update, Shadows.prototype.update);
+});

@@ -41,6 +41,7 @@ export class SteadyShadows {
   /** Pieces drawn so far. */
   drawn = 0;
   private readonly map: any;
+  private readonly update: unknown;
   private readonly kept: Kept[] = [];
   private texture: unknown = null;
   private readonly names = new WeakMap<object, number>();
@@ -56,12 +57,14 @@ export class SteadyShadows {
       if (map._cascadesEnabled && map._numberOfCascades > 1 && map._needsUpdate && !map._outOfView) this.settle();
     };
     map.updatePass = (context: unknown, i: number) => this.pass(context, i);
+    this.update = map.update;
   }
 
   /** Decides which pieces last, and has the shaders look things up in those. */
   private settle(): void {
     const { map, kept, corners } = this, near = map._cascadeSplits[0], far = map._cascadeSplits[1], scene = map._sceneCamera;
-    if (this.texture !== map._shadowMapTexture) { this.texture = map._shadowMapTexture; for (const piece of kept) piece.drawn = null; }
+    // A new texture, of another size perhaps: nothing in it yet, and the pieces lie elsewhere. (Cesium's own cameras are in place here.)
+    if (this.texture !== map._shadowMapTexture) { this.texture = map._shadowMapTexture; kept.length = 0; }
     for (let i = 0; i < map._passes.length; i++) {
       const pass = map._passes[i], { camera } = pass, { frustum } = camera, size = Math.max(frustum.right - frustum.left, frustum.top - frustum.bottom);
       const old = kept[i], axis = "xyzw"[i];
@@ -115,6 +118,8 @@ export class SteadyShadows {
 
   dispose(): void {
     const { map } = this;
+    // Another keeper has taken over: a city and the global scene change places.
+    if (map.update !== this.update) return;
     this.kept.forEach(({ fresh }, i) => { map._passes[i].camera = fresh; });
     delete map.update; delete map.updatePass;
   }
