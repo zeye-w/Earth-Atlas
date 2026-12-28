@@ -54,6 +54,15 @@ export function unpackTrees(data:ArrayBuffer,offset:number,count:number,half:num
   return packed;
 }
 
+/** Places closed to cars: longitude and latitude, degrees, and how far round them, metres. The vector tiles do not say so. */
+const CAR_FREE:readonly [string,number,number,number][]=[["zermatt",7.7491,46.0207,4500]];
+/** Whether cars stay out of a place given in metres from the middle of a tile. */
+export function carFree(tile:Tile) {
+  const {lat,lon}=tileCentre(tile), rad=Math.PI/180;
+  const near=CAR_FREE.map(([,x,y,reach])=>({x:(x*rad-lon)*6378137*Math.cos(lat),y:(y*rad-lat)*6378137,reach}));
+  return (x:number,y:number)=>near.some(p=>Math.hypot(x-p.x,y-p.y)<p.reach);
+}
+
 const files=new Map<string,Promise<ArrayBuffer>>();
 async function mappedTrees(tile:Tile,plan:CityPlan) {
   const row=treeIndex[tile.key];
@@ -71,6 +80,8 @@ export async function buildStreets(tile:Tile,bytes:ArrayBuffer,quality:RenderQua
   plan.latitude=lat*180/Math.PI; plan.longitude=lon*180/Math.PI;
   const locations=mappedTrees(tile,plan);
   const reach=half*Math.SQRT2+1;
+  const closed=carFree(tile);
+  plan.roads.forEach(([,,line],i)=>{ if (closed(line[0]*plan.unit,line[1]*plan.unit)) plan.trafficRules![i]=-1; });
   const net=buildNet(clippedRoads(plan),reach);
   await locations;
   const trees=plan.trees?.length || plan.wooded.length || plan.roads.length ?

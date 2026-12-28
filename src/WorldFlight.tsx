@@ -39,8 +39,9 @@ export function WorldFlight({viewer}:{viewer:Viewer}) {
     area.onpointermove = e => {
       if (pointer!==e.pointerId) return;
       dirty=true;
-      heading += (e.clientX-x)*.005;
-      pitch = Math.min(1.4,Math.max(-1.5,pitch-(e.clientY-y)*.005));
+      // The picture goes with the hand, as in the streets of a city (cityWalk.ts).
+      heading -= (e.clientX-x)*.005;
+      pitch = Math.min(1.4,Math.max(-1.5,pitch+(e.clientY-y)*.005));
       x=e.clientX; y=e.clientY;
     };
     area.onlostpointercapture = () => { pointer=-1; };

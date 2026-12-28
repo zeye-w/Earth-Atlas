@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {roadTile} from "./buildingFixture.mjs";
 import {decodeCity} from "../src/worldCityData.ts";
-import {clippedRoads,unpackTrees} from "../src/worldStreets.ts";
+import {carFree,clippedRoads,unpackTrees} from "../src/worldStreets.ts";
 import {treeIndex} from "../src/worldTreeIndex.ts";
-import {streetBudget} from "../src/worldBuildings.ts";
+import {cityTiles,streetBudget} from "../src/worldBuildings.ts";
 import {buildNet,Traffic} from "../src/fireworks/cityTraffic.ts";
 
 const net=tags=>buildNet(clippedRoads(decodeCity(roadTile({class:"primary",...tags}).buffer,500)),710);
@@ -44,4 +44,9 @@ test("street draw and animation budgets scale with quality",()=>{
   const [eco,base,high]=["eco","balanced","high"].map(streetBudget);
   for(const k of Object.keys(base)) assert.ok(eco[k]<base[k] && base[k]<high[k]);
   assert.ok(high.hz<=30);
+});
+test("no cars in Zermatt, down to the last house; elsewhere in the valley and in other cities there are",()=>{
+  const at=(lon,lat)=>carFree(cityTiles(lon*Math.PI/180,lat*Math.PI/180,14,1)[0])(0,0);
+  assert.ok(at(7.7491,46.0207) && at(7.7535,46.0305) && at(7.742,46.008));
+  assert.ok(!at(7.8803,46.2940) && !at(-73.9857,40.7484) && !at(7.7815,46.0905));
 });
