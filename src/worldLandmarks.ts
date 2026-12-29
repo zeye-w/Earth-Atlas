@@ -50,7 +50,7 @@ const originals: [string,number,string,string,string,number,number,number,number
   ["dubai",0,"burj-khalifa","迪拜 · 哈利法塔","Burj Khalifa",55.27414,25.19721,828,80],
   ["dubai",1,"museum-of-the-future","迪拜 · 未来博物馆","Museum of the Future",55.28181,25.21909,77,66],
   ["sydney",0,"opera-house","悉尼 · 悉尼歌剧院","Sydney Opera House",151.21516,-33.85702,67,84],
-  ["sydney",1,"harbour-bridge","悉尼 · 海港大桥","Sydney Harbour Bridge",151.21068,-33.85228,82,150],
+  ["sydney",1,"harbour-bridge","悉尼 · 海港大桥","Sydney Harbour Bridge",151.21068,-33.85228,82,290],
   ["sydney",2,"sydney-tower","悉尼 · 悉尼塔","Sydney Tower",151.20895,-33.87050,309,20],
 ];
 export const landmarks: WorldLandmark[] = [
