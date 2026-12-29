@@ -144,9 +144,10 @@ function drawPad(context: Canvas2D) {
   context.strokeStyle = "#d9b54a"; context.lineWidth = 0.8; context.beginPath(); context.arc(0, 0, 36, 0, 2 * Math.PI); context.stroke();
 }
 
-/** Traffic keeps to the left: of the cities here, in Britain and Japan. */
+/** Traffic keeps to the left: of the cities here, in Britain, Japan, Hong Kong and Australia. */
 export const drivesOnLeft = ({ latitude = 0, longitude = 0 }: Pick<CityPlan, "latitude" | "longitude">): boolean =>
-  (longitude > 129 && longitude < 146 && latitude > 30 && latitude < 46) || (longitude > -8 && longitude < 1.8 && latitude > 49.9 && latitude < 59);
+  (longitude > 129 && longitude < 146 && latitude > 30 && latitude < 46) || (longitude > -8 && longitude < 1.8 && latitude > 49.9 && latitude < 59)
+  || (longitude > 113.8 && longitude < 114.5 && latitude > 22.1 && latitude < 22.56) || (longitude > 112 && longitude < 154 && latitude > -44 && latitude < -10);
 
 /** A line beside another one, `offset` metres to its right. */
 export function besideLine(points: readonly number[], offset: number): number[] {

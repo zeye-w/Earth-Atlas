@@ -17,7 +17,7 @@ export const CITY_FESTIVALS: readonly CityFestival[] = ["live", "none", "christm
 const LUNAR_NEW_YEARS = ["2024-02-10", "2025-01-29", "2026-02-17", "2027-02-06", "2028-01-26", "2029-02-13", "2030-02-03", "2031-01-23", "2032-02-11", "2033-01-31", "2034-02-19", "2035-02-08"].map((day) => Date.parse(day + "T00:00:00+08:00"));
 const DAY = 86_400_000;
 /** Cities that keep the lunar New Year. */
-const LUNAR_CITIES = ["beijing", "shanghai"];
+const LUNAR_CITIES = ["beijing", "shanghai", "hong-kong"];
 
 /** The day at a place by its longitude: near enough for a season of weeks. */
 const localDay = (time: number, longitude: number) => { const day = new Date(time + longitude / 15 * 3_600_000); return { month: day.getUTCMonth() + 1, day: day.getUTCDate() }; };
@@ -43,6 +43,8 @@ export interface FestivePlaces { spot: { x: number; y: number; clear: number }; 
 const WISHED: Readonly<Record<string, readonly [longitude: number, latitude: number]>> = {
   // The Ellipse; Trafalgar Square's tree is out of reach, so by the Tower; the Champ de Mars; before Tokyo Station; the Battery.
   washington: [-77.0365, 38.8937], paris: [2.2972, 48.8560], tokyo: [139.7645, 35.6812], zermatt: [7.7470, 46.0205],
+  // Tamar Park; the park by the lake; First Fleet Park at Circular Quay.
+  "hong-kong": [114.1655, 22.2822], dubai: [55.2752, 25.1934], sydney: [151.2093, -33.8598],
 };
 const METRES = 111_320;
 export const wishedSpot = ({ lat, lon }: { lat: number; lon: number }, id: string): [number, number] => { const at = WISHED[id]; return at ? [(at[0] - lon) * METRES * Math.cos(lat * Math.PI / 180), (at[1] - lat) * METRES] : [0, 0]; };

@@ -44,6 +44,14 @@ const originals: [string,number,string,string,string,number,number,number,number
   ["tokyo",0,"tokyo-tower","东京 · 东京塔","Tokyo Tower",139.74544,35.65859,333,63],
   ["new-york",0,"one-world","纽约 · 世贸中心一号楼","One World Trade Center",-74.01319,40.713,541,45],
   ["new-york",1,"liberty","纽约 · 自由女神像","Statue of Liberty",-74.04455,40.68926,93,48],
+  ["hong-kong",0,"bank-of-china","香港 · 中银大厦","Bank of China Tower",114.16157,22.27927,367,34],
+  ["hong-kong",1,"ifc","香港 · 国际金融中心二期","Two IFC",114.15928,22.28530,412,36],
+  ["hong-kong",2,"icc","香港 · 环球贸易广场","International Commerce Centre",114.16022,22.30338,484,52],
+  ["dubai",0,"burj-khalifa","迪拜 · 哈利法塔","Burj Khalifa",55.27414,25.19721,828,80],
+  ["dubai",1,"museum-of-the-future","迪拜 · 未来博物馆","Museum of the Future",55.28181,25.21909,77,66],
+  ["sydney",0,"opera-house","悉尼 · 悉尼歌剧院","Sydney Opera House",151.21516,-33.85702,67,84],
+  ["sydney",1,"harbour-bridge","悉尼 · 海港大桥","Sydney Harbour Bridge",151.21068,-33.85228,82,150],
+  ["sydney",2,"sydney-tower","悉尼 · 悉尼塔","Sydney Tower",151.20895,-33.87050,309,20],
 ];
 export const landmarks: WorldLandmark[] = [
   ...models.map(([id,label,english,lon,lat,height,radius])=>({id,label,english,lon,lat,height,radius})),
@@ -72,4 +80,5 @@ export const initialGrade:Record<string,number> = {
   "willis-tower":181,atomium:57,"cologne-cathedral":55,"belem-tower":1,citic:51,cctv:47,
   "china-world":43,"shanghai-tower":3,swfc:8,"jin-mao":19,"oriental-pearl":9,"tokyo-tower":48,
   "one-world":9,liberty:4,
+  "bank-of-china":20,"ifc":5,"icc":6,"burj-khalifa":8,"museum-of-the-future":8,"opera-house":4,"harbour-bridge":0,"sydney-tower":24,
 };

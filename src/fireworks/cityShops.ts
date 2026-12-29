@@ -12,11 +12,12 @@ const SIGNS = {
   de: ["MODE", "SCHNEIDEREI", "BÄCKEREI", "BÜCHER", "BLUMEN", "CAFÉ", "LEBENSMITTEL", "WOHNEN"],
   ja: ["洋服店", "紳士服", "パン工房", "書店", "花屋", "喫茶店", "食料品店", "雑貨店"],
   zh: ["时尚女装", "男装", "面包房", "书店", "花店", "咖啡馆", "食品店", "家居馆"],
+  yue: ["時裝", "洋服", "麵包西餅", "書店", "花店", "冰室", "雜貨", "家居"],
 } as const;
 export type Tongue = keyof typeof SIGNS;
 export const signsIn = (tongue: Tongue): readonly string[] => SIGNS[tongue];
 /** The language of a city's signs, from the address of its plan. */
-export const tongueOf = (url: string | null): Tongue => /paris/.test(url ?? "") ? "fr" : /tokyo/.test(url ?? "") ? "ja" : /beijing|shanghai/.test(url ?? "") ? "zh" : /zermatt/.test(url ?? "") ? "de" : "en";
+export const tongueOf = (url: string | null): Tongue => /paris/.test(url ?? "") ? "fr" : /tokyo/.test(url ?? "") ? "ja" : /beijing|shanghai/.test(url ?? "") ? "zh" : /hong-kong/.test(url ?? "") ? "yue" : /zermatt/.test(url ?? "") ? "de" : "en";
 
 /** Fetches the pictures, half as large for a small screen. */
 export async function loadShops(small: boolean): Promise<ImageBitmap> {
@@ -30,7 +31,7 @@ export async function loadShops(small: boolean): Promise<ImageBitmap> {
 export function drawSigns(tongue: Tongue): HTMLCanvasElement {
   const canvas = document.createElement("canvas"), LINE = 64;
   canvas.width = 512; canvas.height = LINE * TRADES.length;
-  const context = canvas.getContext("2d")!, eastern = tongue === "ja" || tongue === "zh";
+  const context = canvas.getContext("2d")!, eastern = tongue === "ja" || tongue === "zh" || tongue === "yue";
   context.fillStyle = "#fff"; context.textAlign = "center"; context.textBaseline = "middle";
   SIGNS[tongue].forEach((sign, i) => {
     context.font = eastern ? '600 50px "Songti SC", "Noto Serif CJK SC", "Hiragino Mincho ProN", SimSun, serif' : '600 44px Georgia, "Times New Roman", serif';

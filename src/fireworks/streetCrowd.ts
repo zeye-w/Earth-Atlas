@@ -3,6 +3,7 @@ import type { Conditions } from "./cityWeather.ts";
 /** Clock time counts for people: what is late depends on the time zone, not on the Sun alone. */
 const ZONES: Readonly<Record<string, string>> = {
   beijing: "Asia/Shanghai", shanghai: "Asia/Shanghai", tokyo: "Asia/Tokyo", london: "Europe/London", paris: "Europe/Paris", zermatt: "Europe/Zurich", "new-york": "America/New_York", washington: "America/New_York",
+  "hong-kong": "Asia/Hong_Kong", dubai: "Asia/Dubai", sydney: "Australia/Sydney",
 };
 const clocks = new Map<string, Intl.DateTimeFormat>();
 

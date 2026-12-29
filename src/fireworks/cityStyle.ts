@@ -32,6 +32,12 @@ const STYLES: ReadonlyArray<{ lat: number; lon: number; style: CityStyle }> = [
   { lat: 35.68, lon: 139.77, style: { look: 0, walls: [19, 19, 20, 20, 21, 22, 5, 0], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: false, green: 0.22 } },
   { lat: 31.24, lon: 121.5, style: { look: 0, walls: [19, 21, 21, 20, 1, 5, 22], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: false, green: 0.85 } },
   { lat: 39.91, lon: 116.46, style: { look: 0, walls: [20, 21, 1, 22, 20, 13, 5], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: false, green: 0.70 } },
+  // Tiled and painted concrete, close together.
+  { lat: 22.29, lon: 114.16, style: { look: 0, walls: [19, 21, 21, 20, 1, 22, 5, 3], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: false, green: 0.14 } },
+  // Sand and white render.
+  { lat: 25.2, lon: 55.28, style: { look: 0, walls: [9, 9, 10, 0, 1, 3, 15], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: false, green: 0.12 } },
+  // Sandstone, red brick, white paint.
+  { lat: -33.86, lon: 151.21, style: { look: 0, walls: [9, 13, 16, 0, 15, 3, 13, 19], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: true, green: 0.55 } },
 ];
 
 export function styleOf({ latitude, longitude }: Pick<CityPlan, "latitude" | "longitude">): CityStyle {
