@@ -153,7 +153,8 @@ def build(name, lat0, lon0):
                 kind = 4
             roads += [[kind, 0, pack(part.simplify(0.7).coords)] for part in lines(shape.intersection(FRAME))]
     for tags, shape in features("water"):
-        if (tags.get("level") or 0) < 0 or tags.get("class") in ("swimming_pool", "drain", "ditch"):
+        # The lake at the foot of the Burj Khalifa is mapped as a drain.
+        if (tags.get("level") or 0) < 0 or tags.get("class") in ("swimming_pool", "drain", "ditch") and not (areal(shape) and shape.area > 20_000 and tags["class"] != "swimming_pool"):
             continue
         if areal(shape):
             water.append(make_valid(shape))
@@ -216,6 +217,9 @@ def build(name, lat0, lon0):
             r = rings(p, 0.5)
             if height - low >= 1 and r and len(r[0]) >= 6:
                 buildings.append([round(min(height, 900) / UNIT), round(low / UNIT), kind, roof, round(min(rise, height - low) / UNIT), [q for q in r if len(q) >= 6]])
+
+    # Some parts are recorded twice.
+    buildings = list({json.dumps(b): b for b in buildings}.values())
 
     trees.sort()
     flat, last = [], (0, 0)
