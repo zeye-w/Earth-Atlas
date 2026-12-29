@@ -20,6 +20,7 @@ SITES = {
     "beijing": (39.9087, 116.4605), "shanghai": (31.2370, 121.5010),
     "washington": (38.8895, -77.0353), "london": (51.5138, -0.0837),
     "paris": (48.8584, 2.2945), "tokyo": (35.6812, 139.7671), "new-york": (40.7075, -74.0113), "zermatt": (46.0207, 7.7491),
+    "sydney": (-33.8600, 151.2110), "dubai": (25.1960, 55.2760), "hong-kong": (22.2850, 114.1620),
 }
 # Mirrors src/launchSites.ts, with the colour of bare ground there.
 SAND, DRY, GREEN = "#d2c19c", "#bfb48f", "#a3ad7f"
