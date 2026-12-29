@@ -13,7 +13,10 @@ import { CityBuildings } from "./fireworks/cityBuildings";
 import { Texture } from "./fireworks/cityTerrain";
 import { currentRenderQuality } from "./performance";
 import { cityBudget, cityLight, cityTiles, tileCentre, type Tile } from "./worldBuildings";
-import { lifeBudget } from "./worldStreetLife";
+import { lifeBudget, peopleAbout } from "./worldStreetLife";
+import { busyAt, localHour } from "./fireworks/streetCrowd";
+import { CLEAR } from "./fireworks/cityWeather";
+import { cityAtCamera } from "./cityViews";
 import { CityStreets } from "./fireworks/cityStreets";
 import { streetBudget } from "./worldBuildings";
 import type { StreetReply, CityPacket } from "./worldCityWorker";
@@ -95,8 +98,10 @@ function mount(viewer: Viewer, packet: CityPacket, detailed:Set<string>) {
   });
   scene.primitives.add(ground);
   scene.primitives.add(buildings);
+  // By the clocks of the city it lies in or near; elsewhere by the longitude.
+  const city=cityAtCamera({lat:lat*180/Math.PI,lon:lon*180/Math.PI,height:0})?.model.id ?? "";
   return {bytes, tile, street,
-    syncStreet(active:boolean,height:number,quality:ReturnType<typeof currentRenderQuality>) {
+    syncStreet(active:boolean,height:number,quality:ReturnType<typeof currentRenderQuality>,time:number) {
       const {things}=street, {cars,trees,lights}=options;
       const detail=lifeBudget(quality), life=options.life && height<detail.reach;
       const next=active && things && ground.show ? quality+cars+trees+life+lights : "";
@@ -122,7 +127,9 @@ function mount(viewer: Viewer, packet: CityPacket, detailed:Set<string>) {
         }
         scene.requestRender();
       }
-      return {vehicles:streets?.traffic?.count??0,canopies,people,lamps};
+      const busy=busyAt(localHour(time,city,lon*180/Math.PI),CLEAR);
+      if (streets) streets.busy=busy;
+      return {vehicles:streets?.traffic?.count??0,canopies,people:peopleAbout(people,busy),lamps};
     }, relief:Boolean(terrain),
     sample(longitude:number,latitude:number) {
       if (!ground.show) return null;
@@ -235,8 +242,9 @@ export function streamBuildings(viewer: Viewer) {
       worker.postMessage({request,tile,bytes,quality},[bytes]);
     }
     let vehicles=0,canopies=0,people=0,lamps=0;
+    const time=JulianDate.toDate(viewer.clock.currentTime).getTime();
     for (const [key,entry] of cache) {
-      const counts=entry.syncStreet(near.some(t=>t.key===key),height,quality);
+      const counts=entry.syncStreet(near.some(t=>t.key===key),height,quality,time);
       vehicles+=counts.vehicles;
       canopies+=counts.canopies;
       people+=counts.people; lamps+=counts.lamps;
