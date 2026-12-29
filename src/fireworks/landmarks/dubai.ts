@@ -46,9 +46,9 @@ const museumOfTheFuture: Landmark = {
   build(shape) {
     // The mound.
     const oval = (long: number, deep: number, z: number) => steps(28).map((i): Point3 => { const a = 2 * Math.PI * i / 28; return [long * Math.cos(a), deep * Math.sin(a), z]; });
-    const mound = [oval(66, 27, 0), oval(61, 24, 5), oval(53, 20, 10), oval(43, 16, 14), oval(34, 13, 16.5)];
-    for (const i of steps(mound.length - 1)) shape.loft(mound[i], mound[i + 1], "copper");
-    shape.face(mound.at(-1)!, "copper");
+    const mound = [oval(68, 30, 0), oval(62, 26, 5), oval(53, 21, 10), oval(43, 17, 14), oval(34, 14, 17)];
+    for (const i of steps(mound.length - 1)) shape.loft(mound[i], mound[i + 1], "lawn");
+    shape.face(mound.at(-1)!, "lawn");
     // The ring: round it by `u`, about its tube by `v`; thicker below and at the shoulders.
     const ROUND = 60, ABOUT = 20, point = (i: number, k: number, out = 0): Point3 => {
       const u = 2 * Math.PI * i / ROUND, v = 2 * Math.PI * k / ABOUT, thick = 10.5 + 1.8 * Math.cos(2 * u) - 0.8 * Math.sin(u) + out, deep = 14.5 - 2.5 * Math.sin(u) + out;

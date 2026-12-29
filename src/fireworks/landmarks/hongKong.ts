@@ -2,7 +2,6 @@ import type { Point3 } from "../cityMesh.ts";
 import { facadeLook, ringOutline, type Landmark, type Shape } from "./shape.ts";
 
 type Spot = [number, number];
-const both = [-1, 1] as const;
 const steps = (count: number) => Array.from({ length: count }, (_, i) => i);
 /** A square with cut corners, counter-clockwise. */
 const cutSquare = (half: number, cut: number): Spot[] => [[half - cut, -half], [half, cut - half], [half, half - cut], [half - cut, half], [cut - half, half], [-half, half - cut], [-half, cut - half], [cut - half, -half]];
@@ -116,7 +115,7 @@ const conventionCentre: Landmark = {
       const ACROSS = 16, ALONG = 7;
       const at = (i: number, k: number, down = 0): Point3 => {
         const u = i / ACROSS * 2 - 1, v = k / ALONG, x = u * half * (1 - 0.16 * v * v), y = back + (front - back) * v + point * (1 - Math.abs(u)) ** 1.4 * v - 10 * u * u * (1 - v);
-        return [x, y, high - drop * Math.sin(Math.min(1, Math.abs(u) * 1.18) * Math.PI / 2) ** 1.6 + (Math.abs(u) > 0.8 ? (Math.abs(u) - 0.8) * 12 : 0) + 3.2 * v - down];
+        return [x, y, high - drop * Math.sin(Math.min(1, Math.abs(u) * 1.18) * Math.PI / 2) ** 1.6 + (Math.abs(u) > 0.8 ? (Math.abs(u) - 0.8) * 10 : 0) + 3.2 * v - down];
       };
       for (const i of steps(ACROSS)) for (const k of steps(ALONG)) for (const tri of [[[i, k], [i + 1, k], [i + 1, k + 1]], [[i, k], [i + 1, k + 1], [i, k + 1]]]) {
         shape.face(tri.map(([a, b]) => at(a, b)), "white").face(tri.map(([a, b]) => at(a, b, 1.1)).reverse(), "steel");
@@ -131,8 +130,7 @@ const conventionCentre: Landmark = {
       // Seams.
       for (let i = 2; i < ACROSS; i += 2) shape.cable(steps(ALONG + 1).map((k) => { const [x, y, z] = at(i, k); return [x, y, z + 0.1] as Point3; }), 0.4, "steel");
     };
-    wing(92, -138, -8, 41, 15, 26); wing(66, -70, 52, 43, 15, 30); wing(40, 10, 92, 44, 14, 32);
-    for (const side of both) for (const y of [-90, -55, -20]) shape.beam([side * 74, y, 9], [side * 82, y, 27], 0.9, "steel");
+    wing(92, -138, 4, 33, 9, 22); wing(68, -84, 56, 38.5, 9, 28); wing(42, -30, 92, 43.5, 9, 30);
   },
 };
 
