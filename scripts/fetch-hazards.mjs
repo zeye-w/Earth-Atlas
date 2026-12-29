@@ -7,11 +7,11 @@
  *   node --experimental-strip-types scripts/fetch-hazards.mjs hazards.json
  */
 import { writeFileSync } from "node:fs";
-import { buildHazards, checkHazards } from "../worker/hazards.ts";
+import { buildHazardsRetrying, checkHazards } from "../worker/hazards.ts";
 import { parseHazardSnapshot } from "../src/hazardData.ts";
 
 const out = process.argv[2] ?? "hazards.json";
-const body = JSON.stringify(await buildHazards());
+const body = JSON.stringify(await buildHazardsRetrying());
 // The same checks as the Worker's and the browser's, before it is published.
 checkHazards(body);
 const snapshot = parseHazardSnapshot(JSON.parse(body));

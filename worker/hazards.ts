@@ -38,7 +38,7 @@ async function getJson(url: string): Promise<unknown> {
 
 export async function buildHazards(now = Date.now()): Promise<HazardSnapshot> {
   const [eonet, gdacs] = await Promise.allSettled([getJson(EONET_URL).then(parseEonet), getJson(GDACS_TC_URL).then(parseGdacsList)]);
-  if (eonet.status === "rejected" && gdacs.status === "rejected") throw new Error("Both hazard feeds failed: " + String(eonet.reason));
+  if (eonet.status === "rejected" && gdacs.status === "rejected") throw new Error("Both hazard feeds failed: EONET " + describe(eonet.reason) + "; GDACS " + describe(gdacs.reason));
   const events = eonet.status === "fulfilled" ? eonet.value.events : [];
   const tracks = eonet.status === "fulfilled" ? eonet.value.tracks : [];
   const current = gdacs.status === "fulfilled" ? gdacs.value : [];
@@ -48,6 +48,33 @@ export async function buildHazards(now = Date.now()): Promise<HazardSnapshot> {
     geometry: storm.geometryUrl ? await getJson(storm.geometryUrl).then((json) => parseGdacsGeometry(json, storm.from ?? now)).catch(() => null) : null,
   })));
   return { v: 1, fetched: now, events, storms: mergeStorms(geometries, tracks) };
+}
+
+/** Why a request failed, with the network cause that fetch's own "fetch failed" hides. */
+function describe(reason: unknown): string {
+  const cause = (reason as { cause?: unknown } | null)?.cause;
+  return String(reason) + (cause ? " (" + String((cause as { code?: string }).code ?? cause) + ")" : "");
+}
+
+/**
+ * buildHazards, tried again after a pause when both feeds fail at once (a
+ * passing network fault on the runner, as on Dec 27 and 28 2026), so that one
+ * fault doesn't fail the scheduled run. Used by scripts/fetch-hazards.mjs only;
+ * the Worker's own fallback builds once.
+ */
+export async function buildHazardsRetrying(
+  { attempts = 3, waitMs = 30_000, build = buildHazards, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), log = console.warn }:
+  { attempts?: number; waitMs?: number; build?: () => Promise<HazardSnapshot>; sleep?: (ms: number) => Promise<void>; log?: (m: string) => void } = {},
+): Promise<HazardSnapshot> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await build();
+    } catch (error) {
+      if (attempt >= attempts) throw error;
+      log("Attempt " + attempt + " failed: " + describe(error) + "; retrying in " + waitMs / 1000 + " s");
+      await sleep(waitMs);
+    }
+  }
 }
 
 function reply(body: string, status = 200): Response {
