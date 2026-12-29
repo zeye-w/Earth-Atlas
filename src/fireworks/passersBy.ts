@@ -20,7 +20,7 @@ export interface Cars { near: readonly number[]; places: Float32Array; bodies: F
 interface Arm { piece: number; way: 1 | -1; x: number; y: number; half: number; kind: number }
 
 /** Whether a place lies on a carriageway, or within `margin` metres of one. */
-export function carriageways({ points, starts, widths }: StreetNet): (x: number, y: number, margin: number) => boolean {
+export function carriageways({ points, starts, widths }: Pick<StreetNet, "points" | "starts" | "widths">): (x: number, y: number, margin: number) => boolean {
   const cells = new Map<number, number[]>(), key = (x: number, y: number) => (Math.floor(x / ROAD_CELL_M) + 4_096) * 8_192 + Math.floor(y / ROAD_CELL_M) + 4_096;
   for (let street = 0; street + 1 < starts.length; street++) for (let k = starts[street]; k + 1 < starts[street + 1]; k++) {
     const [ax, ay, bx, by] = [points[k * 2], points[k * 2 + 1], points[k * 2 + 2], points[k * 2 + 3]], half = widths[street] / 2, pad = half + 1;

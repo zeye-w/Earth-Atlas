@@ -3,7 +3,7 @@ import { Buffer, BufferUsage, DrawCommand, Pass, RenderState, ShaderProgram, Ver
 import { BURST_GLSL, HAZE_GLSL } from "./cityFacade.ts";
 import { LEVEL, SHADE_GLSL, type Footing } from "./cityTerrain.ts";
 import { NEAR_CARS_M, NEAR_LAMPS_M, NEAR_TREES_M } from "./streetLife.ts";
-import { StopLines, HALF_CYCLE, AMBER } from "../worldStreetLife.ts";
+import { StopLines, HALF_CYCLE, AMBER, TURN, peopleAbout } from "../worldStreetLife.ts";
 import { BODY, Traffic, type StreetNet } from "./cityTraffic.ts";
 
 /** What stands and moves in the streets, from the worker: lamps as x, y, heading; boats as x, y, heading, length. */
@@ -184,18 +184,31 @@ void main() {
   // Buses and vans: windows all along.
   if (a_normalPart.w == ${WINDOW}.0 || (a_normalPart.w == ${PAINT}.0 && p.z > 0.9)) { if (a_body.z > 2.2 && a_body.z < 4.0) p.y = sign(p.y + 0.12) * 0.485; }
   float part=a_normalPart.w;
+  vec3 normal=a_normalPart.xyz;
   if(part>=14.0) {
-    // Walk back and forth along the slope. Negative spans use the red interval.
-    float span=abs(a_body.w);
-    float t=mod(u_clock+a_body.x, ${4*HALF_CYCLE}.0);
-    float progress=a_body.w<0.0 ? clamp((mod(t,${2*HALF_CYCLE}.0)-${HALF_CYCLE+2}.0)/20.0,0.0,1.0)
-                               : fract(t/24.0);
-    float direction=a_body.w<0.0 ? (t<${2*HALF_CYCLE}.0?-1.0:1.0) : (progress<.5?1.0:-1.0);
-    float travel=a_body.w<0.0 ? direction*(2.0*progress-1.0) : 1.0-abs(4.0*progress-2.0);
-    float stride=sin(travel*span*4.8)*sign(p.x);
+    // Walk there and back along the slope. Negative spans use the red interval.
+    float span=abs(a_body.w), travel, turned, pace=1.0;
+    if(a_body.w<0.0) {
+      float t=mod(u_clock+a_body.x, ${4*HALF_CYCLE}.0);
+      float progress=clamp((mod(t,${2*HALF_CYCLE}.0)-${HALF_CYCLE+2}.0)/20.0,0.0,1.0);
+      turned=t<${2*HALF_CYCLE}.0?1.0:0.0;
+      travel=(1.0-2.0*turned)*(2.0*progress-1.0);
+    } else {
+      // walkPeriod in worldStreetLife.ts.
+      float leg=span<=4.9?8.0:span<=7.8?12.0:span<=10.7?16.0:24.0;
+      float t=mod(u_clock+a_body.x,2.0*leg), back=step(leg,t);
+      t-=back*leg;
+      travel=(1.0-2.0*back)*(2.0*min(t/(leg-${TURN}),1.0)-1.0);
+      turned=back+smoothstep(leg-${TURN},leg,t);
+      pace=clamp((1.0-abs(travel))*span*2.0,0.0,1.0);
+    }
+    float stride=sin(travel*span*4.8)*sign(p.x)*pace;
     if(part==16.0 && p.z<.85) p.y+=stride*(.85-p.z)*.34;
     if(part==17.0) p.y-=stride*(1.4-p.z)*.39;
-    p.xy*=direction;
+    float c=cos(turned*3.14159265), s=sin(turned*3.14159265);
+    mat2 turn=mat2(c,s,-s,c);
+    p.xy=turn*p.xy;
+    normal.xy=turn*normal.xy;
     p.y+=travel*span;
   } else p *= a_body.xyz;
   vec3 at = vec3(a_place.xy + right * p.x + ahead * p.y, p.z + a_ground.x + a_ground.y * p.y);
@@ -203,7 +216,7 @@ void main() {
   vec3 middle = (czm_modelView * vec4(a_place.xy, 1.0 + a_ground.x, 1.0)).xyz;
   float far = length(middle);
   v_place = at;
-  v_normal = vec3(right * a_normalPart.x + ahead * a_normalPart.y, a_normalPart.z);
+  v_normal = vec3(right * normal.x + ahead * normal.y, normal.z);
   v_part = a_normalPart.w;
   v_paint = a_body.w;
   if(part>=14.0) v_paint=a_body.y;
@@ -397,6 +410,9 @@ export class CityStreets {
   private last = 0;
   private clock=0;
   lifeReach=540;
+  /** Which share of the people is about, 0 to 1. */
+  busy=1;
+  private crowd:{drawn:CesiumCommand;count:number}|null=null;
   private readonly sunLocal = new Cartesian3(0, 0, 1);
   private readonly eye = new Cartesian3();
   private readonly toCity: Matrix4;
@@ -414,6 +430,7 @@ export class CityStreets {
   update(frameState: FrameState): void {
     if (this.destroyed || !this.show || !frameState.passes.render) return;
     this.commands ??= this.build(frameState.context);
+    if (this.crowd) (this.crowd.drawn as unknown as {instanceCount:number}).instanceCount=peopleAbout(this.crowd.count,this.busy);
     const now = performance.now();
     this.clock=(now/1000)%(4*HALF_CYCLE);
     // After a rest they go on from where they stood.
@@ -421,7 +438,7 @@ export class CityStreets {
     this.last = now;
     Matrix4.multiplyByPointAsVector(this.toCity, this.sun, this.sunLocal);
     Matrix4.multiplyByPoint(this.toCity, frameState.camera.positionWC, this.eye);
-    frameState.commandList.push(...this.commands);
+    for (const c of this.commands) if (c!==this.crowd?.drawn || peopleAbout(this.crowd.count,this.busy)) frameState.commandList.push(c);
     const near = this.onFoot ? FULL_TREES_AFOOT_M : this.fullTreeReach, { x, y, z } = this.eye;
     for (const { full, plain, x: east, y: north, z: ground, radius } of this.groves) {
       const distance=Math.hypot(east-x,north-y,z-ground)-radius;
@@ -482,18 +499,17 @@ export class CityStreets {
     const {walks,crossings}=this.things;
     if(walks?.length || crossings?.length) {
       const people:number[]=[], clothes:number[]=[], poles:number[]=[], phases:number[]=[], stripes:number[]=[], sizes:number[]=[];
-      const walker=(x:number,y:number,dx:number,dy:number,span:number,offset:number)=>{
-        people.push(x,y,dx,dy);
-        clothes.push(offset,(people.length/4)%8,1,span);
-      };
+      // The first of them are about when there are few: some of the walks and some of the crossings, all over.
+      const all:Array<{turn:number;place:number[];offset:number;span:number}>=[];
+      const walker=(turn:number,x:number,y:number,dx:number,dy:number,span:number,offset:number)=>{ all.push({turn,place:[x,y,dx,dy],offset,span}); };
       if(walks) for(let i=0;i<walks.length;i+=5)
-        walker(walks[i],walks[i+1],walks[i+2],walks[i+3],walks[i+4],(i*1.618)%12);
+        walker(i/walks.length,walks[i],walks[i+1],walks[i+2],walks[i+3],walks[i+4],(i*1.618)%48);
       if(crossings) for(let i=0;i<crossings.length;i+=6) {
         const [x,y,dx,dy,width,offset]=crossings.subarray(i,i+6);
         const side=-(this.things.net?.side??1)*(width/2+.8);
         poles.push(x+dy*side+dx*2,y-dx*side+dy*2,dx,dy);
         phases.push(1,1,1,offset);
-        walker(x,y,dy,-dx,-(width/2+1),offset);
+        walker(i/6*.618034%1,x,y,dy,-dx,-(width/2+1),offset);
         for(let d=-width/2+.55;d<width/2;d+=1) {
           stripes.push(x+dy*d,y-dx*d,dx,dy);
           sizes.push(1,1,1,1);
@@ -502,7 +518,9 @@ export class CityStreets {
       const batch=(model:Model,places:number[],bodies:number[],slope:boolean)=>{
         if(places.length) commands.push(...command(model,Float32Array.from(places),Float32Array.from(bodies),this.lifeReach,BufferUsage.STATIC_DRAW,false,undefined,slope).drawn);
       };
+      all.sort((a,b)=>a.turn-b.turn).forEach(({place,offset,span},i)=>{ people.push(...place); clothes.push(offset,i%8,1,span); });
       batch(pedestrian(),people,clothes,true);
+      if(all.length) this.crowd={drawn:commands[commands.length-1],count:all.length};
       batch(signal(),poles,phases,false);
       batch(new Model().face([[-.26,-1.5,.08],[.26,-1.5,.08],[.26,1.5,.08],[-.26,1.5,.08]],10),stripes,sizes,true);
     }
@@ -539,6 +557,7 @@ export class CityStreets {
     for (const resource of this.resources) if (!resource.isDestroyed()) resource.destroy();
     this.resources = [];
     this.commands = null;
+    this.crowd = null;
     this.groves = [];
     this.moving = null;
     this.destroyed = true;
