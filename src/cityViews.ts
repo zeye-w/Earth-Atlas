@@ -23,6 +23,10 @@ export const REGIONS: readonly Region[] = [
   { label: "东京", subtitle: "Tokyo · 日本", lat: 35.6762, lon: 139.6503, model: { id: "tokyo", label: "东京站 · 丸之内", lat: 35.6812, lon: 139.7671 } },
   { label: "纽约", subtitle: "New York · 美国", lat: 40.7128, lon: -74.0060, model: { id: "new-york", label: "曼哈顿下城", lat: 40.7075, lon: -74.0113 } },
   { label: "采尔马特", subtitle: "Zermatt · 瑞士", lat: 46.0207, lon: 7.7491, model: { id: "zermatt", label: "马特洪峰", lat: 46.0207, lon: 7.7491 } },
+  { label: "香港", subtitle: "Hong Kong · 中国", lat: 22.3193, lon: 114.1694, model: { id: "hong-kong", label: "维多利亚港", lat: 22.2850, lon: 114.1620 } },
+  { label: "迪拜", subtitle: "Dubai · 阿联酋", lat: 25.2048, lon: 55.2708, model: { id: "dubai", label: "哈利法塔", lat: 25.1960, lon: 55.2760 } },
+  { label: "悉尼", subtitle: "Sydney · 澳大利亚", lat: -33.8688, lon: 151.2093, model: { id: "sydney", label: "悉尼港", lat: -33.8600, lon: 151.2110 } },
+  { label: "雷克雅未克", subtitle: "Reykjavík · 冰岛", lat: 64.1466, lon: -21.9426, model: { id: "reykjavik", label: "老城 · 哈帕音乐厅", lat: 64.1460, lon: -21.9330 } },
 ];
 
 /** Great-circle distance in km. */

@@ -539,7 +539,7 @@ export class CityFestive {
 
   /** `lamps`: x, y, heading (cityFurniture.ts); `ground`: heights where it is not level. */
   constructor(feast: Festival, places: FestivePlaces, lamps: Float32Array, frame: Matrix4, ground: ((x: number, y: number) => number) | null = null, place = "", towers: FestiveTowers | null = null) {
-    this.chinese = ["beijing", "shanghai"].includes(place);
+    this.chinese = ["beijing", "shanghai", "hong-kong"].includes(place);
     this.feast = feast;
     this.frame = frame;
     this.toCity = Matrix4.inverseTransformation(frame, new Matrix4());

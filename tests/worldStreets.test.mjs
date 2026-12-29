@@ -37,7 +37,7 @@ test("all mapped tree ranges decode inside their tile and cover each file",()=>{
     }
     total+=n;
   }
-  assert.equal(total,136123);
+  assert.equal(total,148823);
   for(const [city,end] of offsets) assert.equal(readFileSync(new URL("../public/data/world-trees/"+city+".bin",import.meta.url)).length,end);
 });
 test("street draw and animation budgets scale with quality",()=>{

@@ -8,7 +8,7 @@ import type { Point3 } from "../cityMesh.ts";
 
 /** Painted or natural surfaces, floodlit at night; `glaze` mirrors the sky; `lamp` shines at night. The last four have rows of windows, on upright walls only. */
 export const MATERIALS = {
-  marble: "#f1eee6", limestone: "#d8ccb2", granite: "#a7a199", brick: "#a5543f", copper: "#7ea894", slate: "#55606b", gold: "#d9ab3c", white: "#eceeef", steel: "#8f979d", iron: "#4b5056", orange: "#d4512d", glaze: "#8fa9b8", lamp: "#ffe2b0",
+  marble: "#f1eee6", limestone: "#d8ccb2", granite: "#a7a199", brick: "#a5543f", copper: "#7ea894", slate: "#55606b", gold: "#d9ab3c", white: "#eceeef", steel: "#8f979d", iron: "#4b5056", orange: "#d4512d", lawn: "#6f8a4c", glaze: "#8fa9b8", lamp: "#ffe2b0",
 } as const;
 export type Solid = keyof typeof MATERIALS;
 export type Windowed = "glass" | "paleGlass" | "stoneWindows" | "brickWindows";

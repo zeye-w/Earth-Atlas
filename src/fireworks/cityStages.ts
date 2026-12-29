@@ -17,6 +17,12 @@ export const CITY_STAGES: Readonly<Record<string, CityStage>> = {
   paris: stage(260, -290, 60, -90, 2_000, 135),
   tokyo: stage(-650, 60, -400, 60, 2_250, 78),
   "new-york": stage(-650, -450, -300, -150, 2_450, 40),
+  // Over the harbours: Hong Kong Island seen from Kowloon; the bridge and the Opera House before the city; the lake at the foot of the tower.
+  "hong-kong": stage(-40, 300, 0, -150, 2_350, 170),
+  sydney: stage(130, 600, 60, 420, 2_100, 205),
+  dubai: stage(-20, -90, -100, 60, 2_350, 240, 4.2),
+  // Over the mouth of the harbour, seen from the bay.
+  reykjavik: stage(60, 720, 60, 60, 2_300, 181, 4.4),
   // Up the valley, against the Matterhorn.
   zermatt: stage(-420, -520, -300, -380, 1_500, 235, -5),
 };

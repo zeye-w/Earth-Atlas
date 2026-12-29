@@ -20,6 +20,7 @@ SITES = {
     "beijing": (39.9087, 116.4605), "shanghai": (31.2370, 121.5010),
     "washington": (38.8895, -77.0353), "london": (51.5138, -0.0837),
     "paris": (48.8584, 2.2945), "tokyo": (35.6812, 139.7671), "new-york": (40.7075, -74.0113), "zermatt": (46.0207, 7.7491),
+    "sydney": (-33.8600, 151.2110), "dubai": (25.1960, 55.2760), "hong-kong": (22.2850, 114.1620), "reykjavik": (64.1460, -21.9330),
 }
 # Mirrors src/launchSites.ts, with the colour of bare ground there.
 SAND, DRY, GREEN = "#d2c19c", "#bfb48f", "#a3ad7f"
@@ -152,7 +153,8 @@ def build(name, lat0, lon0):
                 kind = 4
             roads += [[kind, 0, pack(part.simplify(0.7).coords)] for part in lines(shape.intersection(FRAME))]
     for tags, shape in features("water"):
-        if (tags.get("level") or 0) < 0 or tags.get("class") in ("swimming_pool", "drain", "ditch"):
+        # The lake at the foot of the Burj Khalifa is mapped as a drain.
+        if (tags.get("level") or 0) < 0 or tags.get("class") in ("swimming_pool", "drain", "ditch") and not (areal(shape) and shape.area > 20_000 and tags["class"] != "swimming_pool"):
             continue
         if areal(shape):
             water.append(make_valid(shape))
@@ -215,6 +217,9 @@ def build(name, lat0, lon0):
             r = rings(p, 0.5)
             if height - low >= 1 and r and len(r[0]) >= 6:
                 buildings.append([round(min(height, 900) / UNIT), round(low / UNIT), kind, roof, round(min(rise, height - low) / UNIT), [q for q in r if len(q) >= 6]])
+
+    # Some parts are recorded twice.
+    buildings = list({json.dumps(b): b for b in buildings}.values())
 
     trees.sort()
     flat, last = [], (0, 0)

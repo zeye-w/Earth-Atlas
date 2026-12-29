@@ -8,8 +8,8 @@ import { emptyPlan } from "../src/fireworks/cityPlan.ts";
 
 const tilesFor=s=>cityTiles(s.lon*Math.PI/180,s.lat*Math.PI/180,14,9);
 test("landmarks have one owning tile, a safe camera and distinct identifiers",()=>{
-  assert.equal(landmarks.length,32);
-  assert.equal(new Set(landmarks.map(s=>s.id)).size,32);
+  assert.equal(landmarks.length,42);
+  assert.equal(new Set(landmarks.map(s=>s.id)).size,42);
   for(const site of landmarks){
     const owners=tilesFor(site).flatMap(tileSites).filter(x=>x.owns && x.site===site);
     assert.equal(owners.length,1,site.id);
