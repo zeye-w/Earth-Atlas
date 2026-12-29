@@ -52,6 +52,8 @@ const originals: [string,number,string,string,string,number,number,number,number
   ["sydney",0,"opera-house","悉尼 · 悉尼歌剧院","Sydney Opera House",151.21516,-33.85702,67,84],
   ["sydney",1,"harbour-bridge","悉尼 · 海港大桥","Sydney Harbour Bridge",151.21068,-33.85228,82,150],
   ["sydney",2,"sydney-tower","悉尼 · 悉尼塔","Sydney Tower",151.20895,-33.87050,309,20],
+  ["reykjavik",0,"hallgrimskirkja","雷克雅未克 · 哈尔格林姆教堂","Hallgrímskirkja",-21.92691,64.14194,75,56],
+  ["reykjavik",2,"harpa","雷克雅未克 · 哈帕音乐厅","Harpa",-21.93279,64.15040,43,60],
 ];
 export const landmarks: WorldLandmark[] = [
   ...models.map(([id,label,english,lon,lat,height,radius])=>({id,label,english,lon,lat,height,radius})),
@@ -80,5 +82,5 @@ export const initialGrade:Record<string,number> = {
   "willis-tower":181,atomium:57,"cologne-cathedral":55,"belem-tower":1,citic:51,cctv:47,
   "china-world":43,"shanghai-tower":3,swfc:8,"jin-mao":19,"oriental-pearl":9,"tokyo-tower":48,
   "one-world":9,liberty:4,
-  "bank-of-china":20,"ifc":5,"icc":6,"burj-khalifa":8,"museum-of-the-future":8,"opera-house":4,"harbour-bridge":0,"sydney-tower":24,
+  "bank-of-china":20,"ifc":5,"icc":6,"burj-khalifa":8,"museum-of-the-future":8,"opera-house":4,"harbour-bridge":0,"sydney-tower":24,"hallgrimskirkja":38,"harpa":4,
 };

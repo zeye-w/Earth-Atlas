@@ -24,7 +24,9 @@ export const TINTS = {
   /** The last ones: chalets of larch wood, new to old. */
   masonry: ["#ead9c0", "#d3a48d", "#f2ebdf", "#ddd5c8", "#dfc4a4", "#f7f3ea", "#c08a5c", "#9c6a45", "#7a5138",
     // By city (cityStyle.ts): cream limestone; stock brick, red brick, stucco, Portland stone; brownstone and its neighbours; tile and paint.
-    "#efe2c8", "#e6d5b4", "#f4ead6", "#cfbd9c", "#b58c7c", "#f5f2ea", "#d3cdbd", "#a98274", "#c3a693", "#97786c", "#eceae5", "#d6d5d2", "#e6d6c8", "#cdd2d2"],
+    "#efe2c8", "#e6d5b4", "#f4ead6", "#cfbd9c", "#b58c7c", "#f5f2ea", "#d3cdbd", "#a98274", "#c3a693", "#97786c", "#eceae5", "#d6d5d2", "#e6d6c8", "#cdd2d2",
+    // Painted corrugated iron: red, green, ochre.
+    "#b4574a", "#93ad92", "#e0c27a"],
   plain: "#8f8173",
   pearl: ["#a34b68", "#c4c3c0"],
   /** On the roofs (cityRoofs.ts): metal and concrete, wood, a warning light. */

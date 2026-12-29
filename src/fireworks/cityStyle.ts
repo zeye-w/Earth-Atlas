@@ -38,6 +38,8 @@ const STYLES: ReadonlyArray<{ lat: number; lon: number; style: CityStyle }> = [
   { lat: 25.2, lon: 55.28, style: { look: 0, walls: [9, 9, 10, 0, 1, 3, 15], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: false, green: 0.12 } },
   // Sandstone, red brick, white paint.
   { lat: -33.86, lon: 151.21, style: { look: 0, walls: [9, 13, 16, 0, 15, 3, 13, 19], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: true, green: 0.55 } },
+  // White render and painted corrugated iron.
+  { lat: 64.15, lon: -21.93, style: { look: 0, walls: [5, 14, 19, 20, 3, 5, 23, 24, 25, 21], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: true, green: 0.55 } },
 ];
 
 export function styleOf({ latitude, longitude }: Pick<CityPlan, "latitude" | "longitude">): CityStyle {
