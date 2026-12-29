@@ -671,6 +671,8 @@ html[lang="en"] .layer-group summary small { white-space:normal; }
 .world-landmarks div { display:flex; gap:5px; }
 .world-landmarks button { flex:1; padding:9px 1px; border:0; border-radius:9px; color:inherit; background:#ffffff13; cursor:pointer; }
 .world-landmarks button:first-child,.world-landmarks button:hover { background:#24738b; color:white; }
+.world-landmarks .world-orbit { display:flex; align-items:center; justify-content:center; gap:7px; width:100%; margin-top:6px; }
+.world-landmarks .world-orbit[aria-pressed=true] { background:#24738b; color:white; }
 .world-landmarks small { display:block; margin-top:9px; color:var(--text-3); }
 .world-landmarks a { color:inherit; }
 .world-streets { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:8px 0; }

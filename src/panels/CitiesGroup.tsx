@@ -1,9 +1,10 @@
 import { streetState, subscribeStreets, toggleStreet, subscribeWorld, worldStatus, type WorldStatus } from "../worldCityLayer";
 import { landmarkState, subscribeLandmarks } from "../worldLandmarkLayer";
+import { orbiting, subscribeOrbit } from "../landmarkOrbit";
 import { landmarks, type WorldLandmark } from "../worldLandmarks";
 import { t, useLocale } from "../i18n";
 import { useState, useSyncExternalStore } from "react";
-import { ArrowUpRight, Building2, LocateFixed } from "lucide-react";
+import { ArrowUpRight, Building2, LocateFixed, Rotate3d } from "lucide-react";
 import { CITY_VIEWS, REGIONS, type CityView, type Region } from "../cityViews";
 import { getCityStatus, prepareCity, subscribeCityStatus } from "../fireworks/cityContext";
 import { LayerGroup, Segmented } from "../ui/controls";
@@ -21,17 +22,19 @@ const messages: Record<WorldStatus,string> = {
 
 interface Props {
   onLandmark:(site:WorldLandmark,close:boolean,heading:number)=>void;
+  onCircle:(site:WorldLandmark,heading:number)=>void;
   view: CityView;
   onView: (view: CityView) => void;
   onFlyTo: (region: Region) => void;
 }
 
 /** Quick city list: fly over the region, or down to its 3D buildings (src/fireworks/cityScenery.ts). */
-export function CitiesGroup({ view, onView, onFlyTo, onLandmark }: Props) {
+export function CitiesGroup({ view, onView, onFlyTo, onLandmark, onCircle }: Props) {
   const locale=useLocale();
   const [site,setSite]=useState(landmarks[0]);
   const detail=useSyncExternalStore(subscribeLandmarks,()=>landmarkState(site.id));
   const [angle,setAngle]=useState(.55);
+  const circling=useSyncExternalStore(subscribeOrbit,orbiting)===site.id;
   const status = useSyncExternalStore(subscribeCityStatus, getCityStatus, getCityStatus);
   const streets=useSyncExternalStore(subscribeStreets,streetState,streetState);
   const world = useSyncExternalStore(subscribeWorld, worldStatus, worldStatus);
@@ -63,6 +66,7 @@ export function CitiesGroup({ view, onView, onFlyTo, onLandmark }: Props) {
           <button onClick={()=>onLandmark(site,true,angle)}>{t("近看")}</button>
           <button onClick={()=>{const next=angle+Math.PI/2; setAngle(next); onLandmark(site,true,next);}}>{t("换个角度")}</button>
         </div>
+        <button className="world-orbit" aria-pressed={circling} onClick={()=>onCircle(site,angle)}><Rotate3d size={15} aria-hidden="true"/>{t(circling?"停止环绕":"自动环绕")}</button>
         {detail && detail!=="failed" && <small data-detail={detail} aria-live="polite">
           {t(detail==="loading"?"正在加载地标模型…":detail==="near"?"精细模型已加载":"远景模型已加载")}
         </small>}

@@ -82,6 +82,7 @@ import { TabPane, LayerPanel } from "./panels/LayerPanel";
 import { WorldFlight } from "./WorldFlight";
 import { framing, initialGrade, type WorldLandmark } from "./worldLandmarks";
 import { streamBuildings, worldSurface } from "./worldCityLayer";
+import { orbiting, startOrbit, stopOrbit } from "./landmarkOrbit";
 import { cityAtCamera, OVERVIEW_HEIGHT_M, type CityView, type Region } from "./cityViews";
 import { savedTab, saveTab, type LayerTab } from "./panels/layerTabs";
 import { EarthViewGroup } from "./panels/EarthViewGroup";
@@ -294,6 +295,7 @@ function App() {
     controller.minimumZoomDistance = 65;
     const dispose = streamBuildings(viewer);
     return () => {
+      stopOrbit();
       dispose();
       if (!viewer.isDestroyed() && controller.minimumZoomDistance === 65) controller.minimumZoomDistance = previous;
     };
@@ -393,6 +395,7 @@ function App() {
 
   // Moving the camera on purpose ends a show, whose follow camera would pull it back.
   const takeCamera = () => {
+    stopOrbit();
     closeTour();
     if (fireworks.running) fireworks.stop();
   };
@@ -770,6 +773,19 @@ function App() {
     if (isNarrow()) setControlsOpen(false);
   };
 
+  /** Round a landmark by itself, or no longer. */
+  const circleLandmark = (site:WorldLandmark,heading:number) => {
+    if (!viewer || viewer.isDestroyed()) return;
+    if (orbiting() === site.id) { stopOrbit(); return; }
+    takeCamera();
+    setTrackedSatelliteId(null);
+    setSelectedPlanet(null);
+    if (inCity) fireworks.clearCity();
+    startOrbit(viewer,site,heading,initialGrade[site.id] ?? 0,(lon,lat)=>worldSurface(lon,lat));
+    setToast("正在环绕，拖动画面即可停止");
+    if (isNarrow()) setControlsOpen(false);
+  };
+
   const flyTo = (region: Region, view: CityView = cityView) => {
     takeCamera();
     setTrackedSatelliteId(null);
@@ -863,7 +879,7 @@ function App() {
       />
 
       <main className="workspace">
-        <LayerPanel onLandmark={visitLandmark} open={controlsOpen} onClose={() => setControlsOpen(false)} onFlyTo={(region) => flyTo(region)} cityView={cityView} onCityView={changeCityView} tab={panelTab} onTab={choosePanelTab} layers={layers} setLayer={setPanelLayer}>
+        <LayerPanel onLandmark={visitLandmark} onCircle={circleLandmark} open={controlsOpen} onClose={() => setControlsOpen(false)} onFlyTo={(region) => flyTo(region)} cityView={cityView} onCityView={changeCityView} tab={panelTab} onTab={choosePanelTab} layers={layers} setLayer={setPanelLayer}>
           <TabPane tab="earth" current={panelTab}>
           <EarthViewGroup {...groupProps} clouds={clouds} aurora={aurora.status} geomagnetic={aurora.geomagnetic} live={live} trueColor={trueColor} solarWind={solarWind} onViewMagnetosphere={viewMagnetosphere} />
           <WeatherGroup layers={layers} setLayer={setPanelLayer} weather={weather} />
