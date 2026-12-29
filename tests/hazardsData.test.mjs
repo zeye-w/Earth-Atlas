@@ -195,6 +195,21 @@ test("the Worker builds a snapshot and keeps going when a feed fails", async () 
   } finally { globalThis.fetch = original; }
 });
 
+test("the data job tries again when both feeds fail at once", async () => {
+  const { buildHazardsRetrying } = await import("../worker/hazards.ts");
+  const snapshot = { v: 1, fetched: 1, events: [], storms: [] };
+  let calls = 0;
+  const waits = [];
+  const quiet = { sleep: async (ms) => { waits.push(ms); }, log: () => {} };
+  const flaky = async () => { if (++calls < 3) throw new TypeError("fetch failed", { cause: { code: "ECONNRESET" } }); return snapshot; };
+  assert.equal(await buildHazardsRetrying({ build: flaky, waitMs: 5, ...quiet }), snapshot);
+  assert.equal(calls, 3);
+  assert.deepEqual(waits, [5, 5]);
+  calls = 0;
+  await assert.rejects(buildHazardsRetrying({ build: async () => { calls++; throw new Error("down"); }, attempts: 2, ...quiet }), /down/);
+  assert.equal(calls, 2);
+});
+
 test("the Worker relays the published snapshot after a text check, and builds one only as a last resort", async () => {
   const original = globalThis.fetch;
   const fresh = JSON.stringify({ v: 1, fetched: Date.now() - 60_000, events: [], storms: [] });
