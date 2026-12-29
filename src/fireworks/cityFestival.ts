@@ -43,8 +43,8 @@ export interface FestivePlaces { spot: { x: number; y: number; clear: number }; 
 const WISHED: Readonly<Record<string, readonly [longitude: number, latitude: number]>> = {
   // The Ellipse; Trafalgar Square's tree is out of reach, so by the Tower; the Champ de Mars; before Tokyo Station; the Battery.
   washington: [-77.0365, 38.8937], paris: [2.2972, 48.8560], tokyo: [139.7645, 35.6812], zermatt: [7.7470, 46.0205],
-  // Tamar Park; the park by the lake; First Fleet Park at Circular Quay.
-  "hong-kong": [114.1655, 22.2822], dubai: [55.2752, 25.1934], sydney: [151.2093, -33.8598],
+  // Tamar Park; the park by the lake; First Fleet Park at Circular Quay; Austurvöllur, where the tree from Oslo stands.
+  "hong-kong": [114.1655, 22.2822], dubai: [55.2752, 25.1934], sydney: [151.2093, -33.8598], reykjavik: [-21.9398, 64.1475],
 };
 const METRES = 111_320;
 export const wishedSpot = ({ lat, lon }: { lat: number; lon: number }, id: string): [number, number] => { const at = WISHED[id]; return at ? [(at[0] - lon) * METRES * Math.cos(lat * Math.PI / 180), (at[1] - lat) * METRES] : [0, 0]; };

@@ -26,6 +26,7 @@ export const REGIONS: readonly Region[] = [
   { label: "香港", subtitle: "Hong Kong · 中国", lat: 22.3193, lon: 114.1694, model: { id: "hong-kong", label: "维多利亚港", lat: 22.2850, lon: 114.1620 } },
   { label: "迪拜", subtitle: "Dubai · 阿联酋", lat: 25.2048, lon: 55.2708, model: { id: "dubai", label: "哈利法塔", lat: 25.1960, lon: 55.2760 } },
   { label: "悉尼", subtitle: "Sydney · 澳大利亚", lat: -33.8688, lon: 151.2093, model: { id: "sydney", label: "悉尼港", lat: -33.8600, lon: 151.2110 } },
+  { label: "雷克雅未克", subtitle: "Reykjavík · 冰岛", lat: 64.1466, lon: -21.9426, model: { id: "reykjavik", label: "老城 · 哈帕音乐厅", lat: 64.1460, lon: -21.9330 } },
 ];
 
 /** Great-circle distance in km. */
