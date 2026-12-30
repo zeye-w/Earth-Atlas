@@ -15,6 +15,7 @@ from pathlib import Path
 from shapely import STRtree, make_valid
 from shapely.geometry import Point, LineString, MultiPolygon, Polygon, box, shape as from_geojson
 from shapely.ops import transform, unary_union
+from viaducts import raise_roads
 
 SITES = {
     "beijing": (39.9087, 116.4605), "shanghai": (31.2370, 121.5010),
@@ -27,6 +28,8 @@ KNOWN_HEIGHTS = [
     (116.45731, 39.91081, 243), (116.45702, 39.90986, 140), (116.45847, 39.90984, 140),
     (116.45740, 39.90896, 160), (116.45853, 39.90893, 160), (116.46169, 39.90993, 220),
 ]
+# Where roads that pass over others are built as viaducts (viaducts.py).
+VIADUCTS = {*SITES} - {"zermatt"}
 # Mirrors src/launchSites.ts, with the colour of bare ground there.
 SAND, DRY, GREEN = "#d2c19c", "#bfb48f", "#a3ad7f"
 LAUNCH_SITES = {
@@ -145,18 +148,35 @@ def build(name, lat0, lon0):
 
     lines = lambda shape: [g for g in getattr(shape, "geoms", [shape]) if isinstance(g, LineString) and g.length > 4]
     areal = lambda shape: shape.geom_type in ("Polygon", "MultiPolygon")
-    roads, rails, water, wooded, grass, trees = [], [], [], [], [], []
+    roads, rails, water, wooded, grass, trees, raised, segments, tracks = [], [], [], [], [], [], [], [], []
     for tags, shape in features("segment"):
         flags = {value for rule in tags.get("road_flags") or tags.get("rail_flags") or [] for value in rule.get("values") or []}
         if "is_tunnel" in flags or "is_indoor" in flags or any((rule.get("value") or 0) < 0 for rule in tags.get("level_rules") or []):
             continue
         kind = ROADS.get(tags.get("class"))
         if tags.get("subtype") == "rail" and tags.get("class") in ("standard_gauge", "narrow_gauge", "light_rail"):
+            tracks.append(shape)
             rails += [pack(part.simplify(0.7).coords) for part in lines(shape.intersection(FRAME))]
         elif tags.get("subtype") == "road" and kind is not None and tags.get("subclass") not in ("parking_aisle", "drive_through"):
             if "is_link" in flags:
                 kind = 4
-            roads += [[kind, 0, pack(part.simplify(0.7).coords)] for part in lines(shape.intersection(FRAME))]
+            if name in VIADUCTS and shape.geom_type == "LineString":
+                segments.append((tags, shape, kind, "is_link" in flags))
+            else:
+                roads += [[kind, 0, pack(part.simplify(0.7).coords)] for part in lines(shape.intersection(FRAME))]
+    for (tags, _, kind, _), pieces in zip(segments, raise_roads(segments, tracks)):
+        for points, heights in pieces:
+            if heights is None:
+                roads += [[kind, 0, pack(part.simplify(0.7).coords)] for part in lines(LineString(points).intersection(FRAME))]
+            elif all(max(abs(x), abs(y)) < half for x, y in points):
+                line, ups = [], []
+                for point, up in zip(points, heights):
+                    q = (round(point[0] / UNIT), round(point[1] / UNIT))
+                    if not line or q != line[-1]:
+                        line.append(q)
+                        ups.append(round(up / UNIT, 1))
+                if len(line) > 1:
+                    raised.append([kind, 0, pack([(x * UNIT, y * UNIT) for x, y in line]), ups])
     for tags, shape in features("water"):
         # The lake at the foot of the Burj Khalifa is mapped as a drain.
         if (tags.get("level") or 0) < 0 or tags.get("class") in ("swimming_pool", "drain", "ditch") and not (areal(shape) and shape.area > 20_000 and tags["class"] != "swimming_pool"):
@@ -244,7 +264,7 @@ def build(name, lat0, lon0):
         "water": [r for p in polygons(water, 60 if half == HALF else 400) if (r := rings(p, 0.8 if half == HALF else 2.5))],
         "wooded": [r for p in polygons(wooded, 60 if half == HALF else 1500) if (r := rings(p, 1 if half == HALF else 4))],
         "grass": [r for p in polygons(grass, 60 if half == HALF else 1500) if (r := rings(p, 1 if half == HALF else 4))],
-        "roads": sorted(roads, key=lambda r: -r[0]), "rails": rails, "trees": flat, "buildings": buildings,
+        "roads": sorted(roads, key=lambda r: -r[0]), "rails": rails, **({"raised": raised} if raised else {}), "trees": flat, "buildings": buildings,
     }
     launch = name in LAUNCH_SITES
     path = OUT / ("launch-sites" if launch else "cities") / f"{name}.json"
