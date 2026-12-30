@@ -93,6 +93,25 @@ export function checkHazards(body: string, now = Date.now()): void {
   if (age > STALE_MS || age < -15 * 60_000) throw new Error("Hazard snapshot is " + Math.round(age / 60_000) + " min old");
 }
 
+/** A failed data job is let pass while the published snapshot is younger than this. */
+export const QUIET_FAILURE_MS = 2 * 3_600_000;
+
+/**
+ * For scripts/fetch-hazards.mjs when every try failed: true if the published
+ * snapshot is complete and less than QUIET_FAILURE_MS old, so the job can end
+ * with a warning and the next run (30 min later) refreshes it. A feed outage
+ * that lasts longer, or a release that can't be read, still fails the job.
+ */
+export async function publishedIsRecent(now = Date.now()): Promise<boolean> {
+  try {
+    const body = await published();
+    const head = HEAD.exec(body.slice(0, 64));
+    return !!head && now - Number(head[1]) < QUIET_FAILURE_MS;
+  } catch {
+    return false;
+  }
+}
+
 async function published(): Promise<string> {
   const response = await fetch(RELEASE, { headers: { "User-Agent": HAZARD_USER_AGENT }, signal: AbortSignal.timeout(10_000) });
   if (!response.ok) throw new Error("hazard release HTTP " + response.status);
