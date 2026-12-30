@@ -199,4 +199,96 @@ const whiteHouse: Landmark = {
   },
 };
 
-export const washington: readonly Landmark[] = [monument, capitol, lincoln, jefferson, whiteHouse];
+/** The Smithsonian Castle: red sandstone, a dozen towers and no two alike. North, with the two tall ones, faces the Mall. */
+const castle: Landmark = {
+  name: "Smithsonian Castle", at: [809, -80], heading: 0, clears: [[770, -100], [850, -100], [850, -60], [770, -60]], height: 45,
+  build(shape) {
+    const slit = plaque(arched(1.1, 2.4, 6.2, 6), 0.14, "iron", false), tall = plaque(arched(1.5, 9.2, 13.6, 6), 0.14, "iron", false), frame = plaque(arched(2.1, 8.8, 13.6, 6), 0.08, "limestone", false);
+    /** Teeth along the top of a rectangle. */
+    const teeth = (x0: number, x1: number, y0: number, y1: number, z: number) => {
+      const wide = Math.max(1, Math.round((x1 - x0) / 2.2)), deep = Math.max(1, Math.round((y1 - y0) / 2.2));
+      for (let i = 0; i <= wide; i++) for (const y of [y0, y1]) shape.box(0.95, 0.5, z, z + 0.9, "brick", x0 + (x1 - x0) * i / wide, y);
+      for (let i = 1; i < deep; i++) for (const x of [x0, x1]) shape.box(0.5, 0.95, z, z + 0.9, "brick", x, y0 + (y1 - y0) * i / deep);
+    };
+    /** A hall [x0, x1, y0, y1] with its cornice and battlements, a slate roof within them. */
+    const hall = (x0: number, x1: number, y0: number, y1: number, high: number, ridge: number, along: "x" | "y") => {
+      const x = (x0 + x1) / 2, y = (y0 + y1) / 2, w = x1 - x0, d = y1 - y0;
+      shape.box(w + 0.5, d + 0.5, 0, 1.2, "granite", x, y).box(w, d, 1.2, high, "brick", x, y, { roof: "slate" }).box(w + 0.7, d + 0.7, high - 1.6, high - 0.9, "brick", x, y, { floor: true });
+      teeth(x0, x1, y0, y1, high);
+      if (ridge > high) shape.gable(w - 1.6, d - 1.6, high, ridge, "slate", along, x, y, "brick");
+    };
+    /** A square tower with paired openings near the top; `cap` is the tip of its roof, or its battlements when lower. */
+    const tower = (x: number, y: number, wide: number, deep: number, high: number, cap: number, roof: Surface = "slate") => {
+      shape.box(wide, deep, 0, high, "brick", x, y, { roof: "granite" });
+      for (const z of [high * 0.45, high * 0.72]) shape.box(wide + 0.4, deep + 0.4, z, z + 0.45, "brick", x, y, { floor: true });
+      shape.box(wide + 0.9, deep + 0.9, high - 1.4, high, "brick", x, y, { floor: true, roof: "granite" });
+      teeth(x - wide / 2 - 0.2, x + wide / 2 + 0.2, y - deep / 2 - 0.2, y + deep / 2 + 0.2, high);
+      const bell = high - 1.8, reach = Math.min(5.4, high * 0.2);
+      for (const [turn, half, across] of [[0, deep / 2, wide], [180, deep / 2, wide], [90, wide / 2, deep], [-90, wide / 2, deep]] as const) {
+        const a = turn * Math.PI / 180, piece = new Shape(), open = across > 5 ? 1.1 : 0.7;
+        for (const s of [-1, 1]) piece.add(plaque(arched(open, bell - reach, bell - open / 2, 6), 0.12, "iron", false), s * across * 0.2).add(plaque(arched(open * 0.8, high * 0.5, high * 0.62, 6), 0.12, "iron", false), s * across * 0.2);
+        shape.add(piece, x - half * Math.sin(a), y + half * Math.cos(a), 0, turn);
+      }
+      if (cap > high + 1) shape.box(wide - 0.8, deep - 0.8, high, cap, roof, x, y, { top: 0.03 });
+    };
+    const round = (x: number, y: number, radius: number, high: number, tip: number) => {
+      shape.prism(ringOutline(radius, 8, x, y, 22.5), 0, high, "brick").prism(ringOutline(radius + 0.45, 8, x, y, 22.5), high - 1, high, "brick", { floor: true });
+      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, r = radius * 0.924; shape.add(plaque(arched(radius * 0.4, high - 6, high - 2.4, 6), 0.1, "iron", false), x - r * Math.sin(a), y + r * Math.cos(a), 0, i * 45); }
+      if (tip > high) shape.lathe([[radius + 0.1, high], [radius * 0.5, (high + tip) / 2 - 0.4], [0.05, tip]], 8, "slate", x, y, 22.5);
+    };
+    // The main hall, the low ranges beside it, and the wings: a chapel in the west, offices in the east.
+    hall(-30.3, 30.2, -9, 7.5, 16.6, 18.8, "x"); hall(-49.5, -30.3, -9, 5, 9.6, 12.4, "x"); hall(30.2, 49.5, -8.5, 6, 12.4, 14.4, "x"); hall(49.5, 65, -13.5, 11.5, 16, 0, "y");
+    shape.box(13, 21, 0, 10.4, "brick", -56, -1.8, { roof: null }).gable(14, 22, 10.4, 17.4, "slate", "y", -56, -1.8, "brick").box(17, 2.4, 0, 5.4, "brick", -40, 6.2, { roof: "slate" });
+    for (let i = 0; i < 6; i++) shape.add(plaque(arched(1.9, 1, 3.4, 6), 0.12, "iron", false), -46.8 + i * 2.75, 7.4);
+    for (const [y, turn] of [[8.7, 0], [-12.3, 180]] as const) shape.add(plaque(ringOutline(2.2, 12, 0, 10), 0.14, "iron", false), -56, y, 0, turn).add(plaque(arched(2.6, 1.6, 4.6, 6), 0.14, "iron", false), -56, y, 0, turn);
+    for (const [y, turn, spots] of [[7.5, 0, [-27, -23.4, -19.8, -16.2, -12.6, 12.6, 16.2, 19.8, 23.4, 27]], [-9, 180, [-25, -21, -17, -13, -9, 9, 13, 17, 21, 25]]] as const) for (const x of spots) { for (const piece of [slit, frame, tall]) shape.add(piece, x, y, 0, turn); shape.box(0.7, 0.6, 0, 16, "brick", x + 1.8, y); }
+    for (const x of [38.5, 42.2, 45.9]) { shape.add(slit, x, 6).add(slit, x, -8.5, 0, 180); shape.add(plaque(arched(1.1, 7.6, 9.8, 6), 0.14, "iron", false), x, 6).add(plaque(arched(1.1, 7.6, 9.8, 6), 0.14, "iron", false), x, -8.5, 0, 180); }
+    for (const z of [2, 6.6, 11]) for (let i = 0; i < 4; i++) { const pane = plaque(arched(1.1, z, z + 1.8, 4), 0.14, "iron", false), x = 51.8 + i * 3.6; shape.add(pane, x, 11.5).add(pane, x, -13.5, 0, 180); for (let k = 0; k < 2; k++) shape.add(pane, 65, -11 + 5.6 * i + k * 2.4, 0, -90); }
+    // North: the clock tower, its slimmer eight-sided neighbour, and the porch for carriages between them.
+    tower(6.2, 12.8, 6.6, 10.6, 35.4, 44.4); round(-6.6, 13, 3.4, 30.6, 37.6);
+    shape.add(plaque(ringOutline(1.3, 16, 0, 25.4), 0.25, "marble"), 6.2, 18.1).add(plaque(ringOutline(1.3, 16, 0, 25.4), 0.25, "marble"), 9.5, 12.8, 0, -90);
+    shape.beam([6.2, 12.8, 44], [6.2, 12.8, 45], 0.2, "gold"); round(3.4, 17.6, 1, 38.4, 41.6);
+    shape.box(9, 10, 0, 17, "brick", -0.4, 12, { roof: "granite" });
+    shape.box(6.8, 7.4, 6.2, 8.2, "brick", -0.2, 21, { floor: true, roof: "granite" }); teeth(-3.4, 3, 17.6, 24.6, 8.2);
+    for (const x of [-2.9, 2.5]) for (const y of [18, 24]) shape.box(1.5, 1.5, 0, 6.2, "brick", x, y);
+    shape.add(plaque(arched(2.6, 0, 3.8), 0.14, "iron", false), -0.2, 17).add(plaque(arched(3, 10, 13), 0.14, "iron", false), -0.2, 17);
+    // South: the broad tower over the garden door, and the turrets at the corners of the hall.
+    tower(-0.3, -15.7, 9.4, 13.4, 27.6, 0); shape.add(plaque(arched(3.2, 0, 4.4), 0.16, "limestone", false), -0.3, -22.4, 0, 180).add(plaque(arched(2.5, 0, 4.3), 0.2, "iron", false), -0.3, -22.4, 0, 180).add(plaque(arched(3, 8, 12), 0.16, "iron", false), -0.3, -22.4, 0, 180);
+    round(-6, -17.8, 1.4, 30, 0); round(-29.5, -11, 2, 21.6, 27); tower(32.6, 8.2, 5.4, 5.4, 30.4, 35.6); round(32.4, -9.6, 1.6, 20, 24.6); tower(-32, 7.6, 3.4, 3.4, 19.4, 23);
+    round(-56, 9.8, 2.6, 19.6, 25.6); round(-62.4, -10.8, 1.5, 16, 20); round(-49.8, -11, 1.5, 16, 20); tower(67.2, -1.4, 4.4, 7.4, 18.6, 0);
+    for (const x of [-16, 16]) shape.box(1.6, 1.2, 16, 21.4, "brick", x, -5.4).box(1.6, 1.2, 16, 21.4, "brick", x, 4);
+  },
+};
+
+/** The museum's three tiers of cast bronze, each leaning out like a crown, over a floor of glass. The porch to the south stays as mapped. */
+const africanAmericanMuseum: Landmark = {
+  name: "National Museum of African American History and Culture", at: [225.1, 173.4], heading: 359, clears: 14, height: 34,
+  build(shape) {
+    const FOOT = 6.4, TIER = 8.7, LOW = 27.2, HIGH = 30;
+    shape.box(57, 57, 0, 0.5, "granite").box(48, 48, 0.5, FOOT, "glaze", 0, 0, { roof: null });
+    for (let i = 0; i < 12; i++) for (const s of [1, -1]) { const u = -24 + i * 48 / 11; shape.box(0.4, 0.4, 0.5, FOOT, "steel", u, s * 24.1).box(0.4, 0.4, 0.5, FOOT, "steel", s * 24.1, u); }
+    for (let t = 0; t < 3; t++) {
+      const low = FOOT + t * TIER, high = low + TIER, ring = (half: number, z: number) => boxOutline(2 * half, 2 * half).map(([x, y]): Point3 => [x, y, z]);
+      shape.loft(ring(LOW, low), ring(HIGH, high), "iron").face(ring(LOW, low).reverse(), "iron").face(ring(HIGH, high), "iron");
+      shape.box(2 * LOW + 0.5, 2 * LOW + 0.5, low, low + 0.35, "gold", 0, 0, { floor: true }).box(2 * HIGH + 0.4, 2 * HIGH + 0.4, high - 0.3, high, "gold", 0, 0, { floor: true, roof: "iron" });
+      // The pierced panels: a leaf with a bright heart over the dark of each, seen together as bronze.
+      const ROWS = 3, COUNT = 18;
+      for (let side = 0; side < 4; side++) {
+        const c = [1, 0, -1, 0][side], s = [0, 1, 0, -1][side];
+        const at = (u: number, v: number, out: number): Point3 => { const half = LOW + (HIGH - LOW) * v + out, x = u * half; return [x * c - half * s, x * s + half * c, low + 0.35 + (TIER - 0.65) * v]; };
+        for (let r = 0; r < ROWS; r++) for (let k = 0; k < COUNT; k++) {
+          const a = 1 - 2 * k / COUNT, b = 1 - 2 * (k + 1) / COUNT, m = (a + b) / 2, v0 = r / ROWS, v1 = (r + 1) / ROWS, vm = (v0 + v1) / 2, d = (a - b) * 0.04, e = (v1 - v0) * 0.04;
+          shape.face([at(m, v0 + e / 2, 0.06), at(b + d / 2, vm, 0.06), at(m, v1 - e / 2, 0.06), at(a - d / 2, vm, 0.06)], "brick");
+          shape.face([at(m, v0 + 5 * e, 0.1), at(b + 5 * d, vm, 0.1), at(m, v1 - 5 * e, 0.1), at(a - 5 * d, vm, 0.1)], "gold");
+        }
+      }
+    }
+    // Long windows cut into the crown towards the Monument and the White House.
+    const window = (turn: number, x: number, wide: number, low: number, tall: number) => { const v = (low - FOOT) % TIER / TIER, half = LOW + (HIGH - LOW) * (v + 0.5 * tall / TIER) + 0.5; shape.add(new Shape().box(wide, 0.6, low, low + tall, "glaze", x, half, { floor: true }), 0, 0, 0, turn); };
+    window(0, 6, 22, 18.4, 1.6); window(90, -5, 26, 9.6, 1.6); window(90, 10, 12, 27.2, 1.8); window(180, 4, 18, 27, 1.8);
+    const TOP = FOOT + 3 * TIER;
+    shape.box(46, 46, TOP, TOP + 0.5, "granite").box(30, 26, TOP, 34, "glaze", 0, 0, { roof: "steel" });
+  },
+};
+
+export const washington: readonly Landmark[] = [monument, capitol, lincoln, jefferson, whiteHouse, castle, africanAmericanMuseum];

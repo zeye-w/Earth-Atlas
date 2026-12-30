@@ -703,4 +703,100 @@ const whiteTower: Landmark = {
   },
 };
 
-export const london: readonly Landmark[] = [towerBridge, shard, stPauls, gherkin, londonEye, elizabethTower, palace, walkieTalkie, whiteTower];
+/** The Leadenhall Building: a wedge that leans back from the street to keep St Paul's in view, in a steel frame, its lifts in a yellow-ribbed core behind. */
+const cheesegrater: Landmark = {
+  name: "The Leadenhall Building", at: [97.6, 2.7], heading: 0, clears: [[70, -24], [125, -24], [125, 40], [70, 40]], height: 225,
+  build(shape) {
+    const W = 22.6, BACK = 14.6, LOW = 28, TOP = 221, MEGA = 27.6;
+    const front = (z: number) => -22.4 + 33.6 * z / TOP;
+    // The open galleria, seven storeys high, with the lift lobby inside.
+    shape.box(2 * W + 4, 40, 0, 0.6, "granite", 0, -3.6).box(20, 12, 0.6, LOW, "glaze", 0, 8.6, { roof: null });
+    shape.face([[-W, BACK, LOW], [W, BACK, LOW], [W, front(LOW), LOW], [-W, front(LOW), LOW]], "steel");
+    // The wedge, a frame's height at a time, so that its sides keep level rows of windows.
+    shape.look = facadeLook("bands", 2);
+    for (let z = LOW; z < TOP - 1;) {
+      const next = Math.min(TOP, z + MEGA), a = front(z), b = front(next);
+      shape.face([[W, a, z], [W, BACK, z], [W, BACK, next], [W, b, next]], "paleGlass").face([[-W, BACK, z], [-W, a, z], [-W, b, next], [-W, BACK, next]], "paleGlass");
+      shape.face([[-W, a, z], [W, a, z], [W, b, next], [-W, b, next]], "glaze");
+      z = next;
+    }
+    for (let z = LOW + 3.94; z < TOP - 2; z += 3.94) shape.box(2 * W, 0.5, z - 0.35, z + 0.35, "steel", 0, front(z), { floor: true });
+    for (const x of [-15.1, -7.5, 0, 7.5, 15.1]) shape.beam([x, front(LOW) - 0.35, LOW], [x, front(TOP) - 0.35, TOP], 0.5, "steel");
+    shape.face([[-W, front(TOP), TOP], [W, front(TOP), TOP], [W, BACK, TOP], [-W, BACK, TOP]], "steel");
+    // The frame stands clear of the glass on both sides: columns, a deck every seven storeys, and braces between.
+    const levels = [0.6, ...steps(8).map((i) => Math.min(TOP, LOW + i * MEGA))];
+    for (const side of both) {
+      const x = side * (W + 1.1), column = (z: number): Spot => [front(z) - 0.4, BACK - 0.4];
+      shape.beam([x, front(0) - 0.4, 0.6], [x, front(TOP) - 0.4, TOP + 1.2], 1.25, "white").beam([x, BACK - 0.4, 0.6], [x, BACK - 0.4, TOP + 1.2], 1.25, "white");
+      for (const y of [-14, -6, 2.4]) { const high = Math.min(TOP, (y + 22.4) * TOP / 33.6); shape.beam([x, y, 0.6], [x, y, high], 1, "white"); }
+      levels.forEach((z, i) => {
+        if (!i) return;
+        const [a, b] = column(z), low = levels[i - 1], [c, d] = column(low);
+        shape.beam([x, a, z], [x, b, z], 1.1, "white");
+        const bays = Math.max(1, Math.round((b - a) / 12));
+        for (let k = 0; k < bays; k++) {
+          const p = mix(c, d, k / bays), q = mix(c, d, (k + 1) / bays), r = mix(a, b, k / bays), s = mix(a, b, (k + 1) / bays);
+          if ((i + k) % 2) shape.beam([x, p, low], [x, s, z], 0.75, "white"); else shape.beam([x, q, low], [x, r, z], 0.75, "white");
+        }
+      });
+    }
+    levels.slice(1).forEach((z) => shape.beam([-W - 1.1, front(z) - 0.5, z], [W + 1.1, front(z) - 0.5, z], 1.1, "white"));
+    for (const x of [-W, -7.5, 7.5, W]) shape.beam([x, front(0), 0.6], [x, front(LOW), LOW], 1.2, "white");
+    // The north core: a slab of its own with lift shafts in the open.
+    shape.look = facadeLook("fins", 1);
+    shape.box(2 * W + 2, 7.6, 0, 224, "paleGlass", 0, BACK + 4.2, { roof: "steel" }).box(29.6, 9, 0, 196, "glaze", 0, BACK + 12.6, { roof: "steel" });
+    for (const x of [-14.8, -8.9, -3, 3, 8.9, 14.8]) shape.box(0.9, 0.9, 0, 198, "gold", x, BACK + 17.4);
+    for (let z = 14; z < 197; z += 14) shape.box(30.4, 0.7, z - 0.4, z + 0.4, "gold", 0, BACK + 17.5, { floor: true });
+    for (const side of both) {
+      shape.box(1, 1, 0, 197, "steel", side * 19.4, BACK + 16.6);
+      for (let z = 28; z < 197; z += 28) shape.box(5, 1, z - 0.5, z + 0.5, "gold", side * 17.1, BACK + 16.6, { floor: true }).box(1, 8.4, z - 0.5, z + 0.5, "gold", side * 19.4, BACK + 12.4, { floor: true });
+    }
+    shape.box(30, 5, 224, 225, "steel", 0, BACK + 4.2);
+  },
+};
+
+/** Tate Modern: Bankside power station, a long hall of brick with one chimney, and a beam of glass laid along its roof. The newer tower behind stays as mapped. */
+const tateModern: Landmark = {
+  name: "Tate Modern", at: [-1087, -684], heading: 4.4, height: 99,
+  clears: inCity([-1087, -684], 4.4, [[-60, -22], [60, -22], [60, 36], [-60, 36]]),
+  build(shape) {
+    const X = 82.4, N = 29.4, S = -25.9, HIGH = 25;
+    shape.box(2 * X, N - S, 0, HIGH, "brick", 0, (N + S) / 2, { roof: "granite" });
+    // The old switch house, up to the foot of the new tower.
+    shape.prism([[-75.6, -27.9], [-31.8, -43.6], [50, -43.8], [50, -25.9], [-75.6, -25.9]], 0, HIGH, "brick", { roof: "granite" });
+    // Brick piers with stepped heads; between them windows as tall as the hall.
+    const front = wall(shape, [X, N], [-X, N]), back = wall(shape, [-X, S], [X, S]), ends = [wall(shape, [X, S], [X, N]), wall(shape, [-X, N], [-X, S])];
+    front.block(0, front.length, 0, 1.6, 0.4, "granite");
+    for (const side of both) for (const [middle, count] of [[24.5, 5], [44, 5], [63.5, 5]] as const) {
+      const u = X + side * middle;
+      front.block(u - 8, u + 8, 2.4, 3.2, 0.5, "granite");
+      for (let i = 0; i < count; i++) { const at = u + (i - 2) * 3.1; front.panel([[at - 0.95, 3.2], [at + 0.95, 3.2], [at + 0.95, 21], [at - 0.95, 21]], "iron", 0.12); for (const z of [7.6, 12, 16.4]) front.panel([[at - 0.95, z], [at + 0.95, z], [at + 0.95, z + 0.3], [at - 0.95, z + 0.3]], "steel", 0.2); }
+      for (const d of [-9.4, 9.4]) front.block(u + d - 0.8, u + d + 0.8, 0, HIGH + 0.8, 0.7, "brick", true);
+    }
+    for (const side of both) front.block(X + side * 78 - 3, X + side * 78 + 3, 0, HIGH + 2, 0.8, "brick", true);
+    for (const face of [front, back, ...ends]) { face.block(0, face.length, HIGH - 0.2, HIGH + 1, 0.3, "limestone", true); face.block(0, face.length, 22.4, 22.9, 0.25, "limestone"); }
+    // The great doors down to the Turbine Hall, in the west end.
+    ends[1].panel([[18, 0], [33, 0], [33, 7], [18, 7]], "iron"); ends[1].panel([[21.5, 8.5], [29.5, 8.5], [29.5, 21.4], [21.5, 21.4]], "iron");
+    ends[0].panel([[24, 3], [32, 3], [32, 21], [24, 21]], "iron");
+    // The beam of glass, two storeys, lit from inside, and the Turbine Hall's long skylight.
+    shape.box(156.4, 17.6, HIGH, HIGH + 1, "steel", -4.3, 13.2).box(155.6, 16.8, HIGH + 1, HIGH + 4.4, "glaze", -4.3, 13.2, { roof: null }).box(156.4, 17.6, HIGH + 4.4, HIGH + 5, "white", -4.3, 13.2, { floor: true }).box(155.6, 16.8, HIGH + 5, HIGH + 8.2, "lamp", -4.3, 13.2, { roof: null }).box(156.4, 17.6, HIGH + 8.2, HIGH + 9, "steel", -4.3, 13.2, { floor: true });
+    for (let i = 0; i <= 26; i++) for (const y of [4.6, 21.8]) shape.box(0.35, 0.35, HIGH + 1, HIGH + 8.4, "steel", -82 + i * 155.4 / 26, y);
+    shape.box(150, 9, HIGH, HIGH + 1.4, "steel", 0, -9, { roof: null }).gable(150, 9, HIGH + 1.4, HIGH + 3.6, "glaze", "x", 0, -9, "steel");
+    // The chimney, in front of the wall: tall slots in each side, a paler head with openings.
+    const cx = -0.4, cy = 27.8, H = 5.8;
+    shape.box(25, 4.4, 0, 12, "brick", cx, 28.2, { roof: "granite" }).box(2 * H, 2 * H, 0, 96, "brick", cx, cy, { top: 0.93, roof: null });
+    for (const [z, grow] of [[34, 0.5], [88, 0.1]]) shape.box(2 * H + grow, 2 * H + grow, z, z + 0.9, "limestone", cx, cy, { floor: true });
+    const half = (z: number) => H * (1 - 0.07 * z / 96);
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2, c = Math.round(Math.cos(a)), s = Math.round(Math.sin(a)), put = (u: number, out: number, z: number): Point3 => [cx + u * c - out * s, cy + u * s + out * c, z];
+      const slot = (u: number, wide: number, low: number, high: number, surface: Surface, out: number) => shape.face([put(u + wide / 2, half(low) + out, low), put(u - wide / 2, half(low) + out, low), put(u - wide / 2, half(high) + out, high), put(u + wide / 2, half(high) + out, high)], surface);
+      if (i !== 2) { slot(0, 1.5, i ? 37 : 14, 84, "iron", 0.08); for (const u of [-3.1, 3.1]) slot(u, 0.6, 37, 84, "granite", 0.06); }
+      for (const u of [-3, -1, 1, 3]) slot(u, 0.8, 90, 94.6, "iron", 0.12);
+    }
+    shape.box(2 * half(96) + 0.6, 2 * half(96) + 0.6, 96, 97.6, "limestone", cx, cy, { floor: true }).box(8, 8, 97.6, 99, "brick", cx, cy, { roof: "iron" });
+    // The way in from the river, a glass bay on either side of the chimney.
+    for (const side of both) shape.box(13, 3.6, 5, 12, "glaze", cx + side * 12.6, 30.6, { roof: "steel", floor: true });
+  },
+};
+
+export const london: readonly Landmark[] = [towerBridge, shard, stPauls, gherkin, londonEye, elizabethTower, palace, walkieTalkie, whiteTower, cheesegrater, tateModern];
