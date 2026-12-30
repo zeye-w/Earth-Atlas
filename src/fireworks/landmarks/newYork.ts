@@ -419,4 +419,81 @@ const wallStreet: Landmark = {
   },
 };
 
-export const newYork: readonly Landmark[] = [oneWorldTrade, statueOfLiberty, brooklynBridge, manhattanBridge, woolworth, spruceStreet, wallStreet];
+/** 70 Pine Street: a block that climbs in steps to a slender tower, pale stone at the top, a glass lantern and a steel spire. */
+const pineStreet: Landmark = {
+  name: "70 Pine Street", at: [305.8, -118], heading: 37, height: 290,
+  clears: mapped([305.8, -118], 37, [[-46, -20], [37, -20], [37, 23], [-46, 23]]),
+  build(shape) {
+    shape.look = facadeLook("grid", 2);
+    // Setbacks of the block: [x0, x1, y0, y1, from, to].
+    const blocks: readonly (readonly [number, number, number, number, number, number])[] = [
+      [-43, 35, -18, 20, 0, 45], [-42.5, 32, -16, 18, 45, 60], [-42, 30, -14, 15.5, 60, 70], [-42, 27, -12, 13, 70, 80], [-42, 25, -9, 10.5, 80, 90], [-42, 22, -7, 8.5, 90, 100], [-42, 21, -5, 6, 100, 112],
+      [-19, 20, -8.5, 9.5, 80, 210], [-20, 21, -4, 4.4, 100, 220], [-12, 13.4, -12, 12, 80, 224], [-16, 17, -6.4, 7, 200, 234], [-17, 18, -4.4, 5.4, 200, 238], [-3.4, 4, -13, 13, 60, 238], [-11.4, 12, -10, 10, 200, 242],
+    ];
+    blocks.forEach(([x0, x1, y0, y1, low, high], i) => {
+      block(shape, [x0, x1, y0, y1], low, high - 1.4, "stoneWindows");
+      block(shape, [x0 - 0.3, x1 + 0.3, y0 - 0.3, y1 + 0.3], high - 1.4, high, i > 9 ? "marble" : "limestone");
+      // Upright piers, run past each edge.
+      const wide = Math.max(2, Math.round((x1 - x0) / 5)), deep = Math.max(1, Math.round((y1 - y0) / 5));
+      if (i < 7) {
+        for (let k = 0; k <= wide; k++) for (const y of [y0 - 0.2, y1 + 0.2]) shape.box(0.9, 0.5, low, high + 0.8, "limestone", x0 + 0.5 + (x1 - x0 - 1) * k / wide, y);
+        for (let k = 0; k <= deep; k++) shape.box(0.5, 0.9, low, high + 0.8, "limestone", x1 + 0.2, y0 + 0.5 + (y1 - y0 - 1) * k / deep);
+      }
+    });
+    for (const s of [1, -1]) {
+      for (const [x, y, high] of [[-11.4, 12, 225.5], [-6, 12, 225.5], [6.8, 12, 225.5], [12.8, 12, 225.5], [-18.4, 9, 211.5], [19.4, 9, 211.5], [-2.8, 13, 239.5], [0.3, 13, 239.5], [3.4, 13, 239.5]]) shape.box(0.9, 0.5, 80, high, "limestone", x, s * (y + 0.2) + (y === 9 && s > 0 ? 0.5 : 0));
+      for (const y of [-3.4, 0.2, 3.8]) shape.box(0.5, 0.9, 112, 221.5, "limestone", s > 0 ? 21.2 : -20.2, y);
+      for (const x of [-9, -5, 5.6, 9.6]) shape.box(1, 0.6, 224, 244, "marble", x, s * 10.2);
+      for (const y of [-7, 7]) shape.box(0.6, 1, 234, 244, "marble", s > 0 ? 12.2 : -11.6, y);
+    }
+    // The crown: white stone in shrinking eight-sided steps, then the observatory of glass and the needle.
+    const tier = (half: number, deep: number, cut: number, low: number, high: number, surface: Surface) => shape.prism([[-half + cut, -deep], [half - cut, -deep], [half, -deep + cut], [half, deep - cut], [half - cut, deep], [-half + cut, deep], [-half, deep - cut], [-half, -deep + cut]].map(([x, y]) => [x + 0.4, y] as const), low, high, surface, { floor: true });
+    tier(8.6, 7.4, 2, 242, 249, "stoneWindows"); tier(9, 7.8, 2.1, 249, 250.2, "marble"); tier(6.8, 6, 1.8, 250.2, 255, "marble"); tier(5.4, 4.9, 1.6, 255, 258.4, "marble");
+    for (const [x, y] of ringOutline(6.6, 8, 0.4, 0, 22.5)) shape.box(0.9, 0.9, 250.2, 257.6, "marble", x, y, { top: 0.6 });
+    tier(3.8, 3.8, 1.3, 258.4, 264.4, "glaze"); tier(4.2, 4.2, 1.4, 264.4, 265.2, "steel");
+    for (const [x, y] of ringOutline(4.05, 8, 0.4, 0, 22.5)) shape.box(0.4, 0.4, 258.4, 264.8, "steel", x, y);
+    shape.lathe([[3.4, 265.2], [2.6, 267.4], [1.7, 268.4], [1.5, 272], [1.7, 272.2], [1.1, 273.4], [0.7, 285], [0.9, 285.4], [0.9, 286.4], [0.3, 287], [0.1, 290]], 8, "steel", 0.4, 0, 22.5);
+    shape.box(1.5, 1.5, 270.4, 271.6, "lamp", 0.4, 0, { floor: true });
+    // The doorways on both streets, tall and framed in stone.
+    for (const s of [1, -1]) { const y = s > 0 ? 20.4 : -18.4; shape.box(8, 0.6, 0, 13, "limestone", 0.3, y).box(3.6, 0.8, 0, 9.6, "iron", 0.3, y + s * 0.1); }
+  },
+};
+
+/** The Oculus: white ribs on either side of a long skylight, each running on upwards and out into a wing. */
+const oculus: Landmark = {
+  name: "Oculus", at: [-10, 449], heading: 38, clears: 12, height: 48,
+  build(shape) {
+    const LONG = 54, COUNT = 27, at = (i: number) => (i / COUNT * 2 - 1) * (LONG - 2);
+    shape.prism(Array.from({ length: 28 }, (_, i): [number, number] => { const a = 2 * Math.PI * i / 28; return [(LONG + 1.4) * Math.cos(a), 17.6 * Math.sin(a)]; }), 0, 0.7, "marble");
+    /** A rib from its foot over the hall to the skylight, `x` metres from the middle. */
+    const inner = (x: number, side: number): Point3[] => {
+      const swell = Math.sqrt(1 - (x / LONG) ** 2), foot = 16.4 * swell, top = 9 + 20 * swell ** 1.3;
+      return [0, 0.22, 0.45, 0.66, 0.84, 1].map((t): Point3 => { const a = t * Math.PI / 2; return [x, side * (1.4 + (foot - 1.4) * Math.cos(a) ** 0.9), 0.7 + (top - 0.7) * Math.sin(a) ** 0.95]; });
+    };
+    /** The same rib's wing: it leaves the hall below the top and sweeps out, longest in the middle. */
+    const wing = (x: number, side: number): Point3[] => {
+      const swell = Math.sqrt(1 - (x / LONG) ** 2), foot = 16.4 * swell, top = 9 + 20 * swell ** 1.3, reach = 5 + 21 * swell, rise = 4 + 14.6 * swell;
+      return [0, 0.3, 0.62, 1].map((t): Point3 => [x * (1 + 0.1 * t), side * (1.4 + foot * 0.24 + reach * t), top - 1.2 + (rise + 0.6) * t ** 0.85]);
+    };
+    for (const side of [1, -1]) for (let i = 0; i <= COUNT; i++) {
+      const x = at(i), rib = inner(x, side), out = wing(x, side);
+      shape.cable(rib, 1.05, "white");
+      out.forEach((p, k) => { if (k + 1 < out.length) shape.beam(p, out[k + 1], 1.1 - 0.28 * k, "white", 0.82 - 0.28 * k); });
+      // The wing's root rests on the rib below.
+      shape.beam(rib[3], out[1], 0.6, "white", 0.4);
+      if (i === COUNT) continue;
+      const next = inner(at(i + 1), side);
+      for (let k = 0; k + 1 < rib.length; k++) {
+        const quad = side > 0 ? [next[k], rib[k], rib[k + 1], next[k + 1]] : [rib[k], next[k], next[k + 1], rib[k + 1]];
+        shape.face([quad[0], quad[1], quad[2]], "glaze").face([quad[0], quad[2], quad[3]], "glaze");
+      }
+      shape.beam(rib[5], next[5], 0.9, "white").beam(out[0], wing(at(i + 1), side)[0], 0.8, "white");
+    }
+    // The skylight along the spine.
+    for (let i = 0; i < COUNT; i++) { const [a, b] = [inner(at(i), 1)[5], inner(at(i + 1), 1)[5]]; shape.face([[a[0], -a[1], a[2]], [b[0], -b[1], b[2]], b, a], "glaze"); }
+    // Portals at both ends.
+    for (const s of [1, -1]) { shape.box(3, 6.4, 0, 9.4, "white", s * (LONG - 1.6), 0, { top: 0.6 }).box(3.4, 3.6, 0.7, 5, "iron", s * (LONG - 1.5), 0); }
+  },
+};
+
+export const newYork: readonly Landmark[] = [oneWorldTrade, statueOfLiberty, brooklynBridge, manhattanBridge, woolworth, spruceStreet, wallStreet, pineStreet, oculus];

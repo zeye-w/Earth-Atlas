@@ -302,4 +302,100 @@ const chaillot: Landmark = {
   },
 };
 
-export const paris: readonly Landmark[] = [arcDeTriomphe, invalides, montparnasse, grandPalais, chaillot];
+/** A winged horse held by a figure of Fame, in gilded bronze, walking towards +x. */
+function pegasus(): Shape {
+  const shape = new Shape();
+  shape.lathe([[0.1, -1.7], [0.75, -1.3], [0.85, -0.4], [0.72, 0.4], [0.85, 1.1], [0.3, 1.7]], 8, "gold");
+  // The body was turned upright; lay it along x.
+  const body = shape.faces.splice(0).map(({ points, surface, look }) => ({ surface, look, points: points.map(([x, y, z]): Point3 => [z, y, 2.6 - x + z * 0.12]) }));
+  shape.faces.push(...body);
+  shape.beam([1.3, 0, 3], [2.1, 0, 4.4], 0.95, "gold", 0.6); bar(shape, [1.9, 0, 4.5], [2.9, 0, 4], 0.6, "gold", 0.36); shape.cable([[-1.6, 0, 2.6], [-2.3, 0, 2.3], [-2.4, 0, 1]], 0.35, "gold");
+  for (const [x, y, forward] of [[1.1, 0.45, 0.9], [1.1, -0.45, -0.1], [-1.2, 0.45, -0.5], [-1.2, -0.45, 0.3]]) shape.beam([x, y, 2.4], [x + forward, y, forward > 0.5 ? 1.7 : 1.2], 0.5, "gold", 0.32).beam([x + forward, y, forward > 0.5 ? 1.7 : 1.2], [x + forward * 0.8, y, forward > 0.5 ? 0.8 : 0], 0.32, "gold", 0.26);
+  for (const side of [1, -1]) { const wing: Point3[] = [[0.7, side * 0.6, 3], [0.2, side * 1.5, 4.9], [-1.4, side * 2, 5.5], [-1.1, side * 0.9, 3.4]]; for (const t of [[0, 1, 2], [0, 2, 3]]) shape.sheet(t.map((i) => wing[i]), "gold"); }
+  // Fame at its shoulder, one arm raised with the trumpet.
+  shape.lathe([[0.7, 0], [0.5, 1.4], [0.42, 2.3], [0.2, 2.6], [0.32, 2.9], [0.05, 3.3]], 8, "gold", 0.9, -1.4);
+  shape.cable([[0.9, -1.4, 2.2], [1.4, -1.5, 3.4], [2.5, -1.5, 4]], 0.26, "gold");
+  return shape;
+}
+
+const alexandreAt: Flat = [1396.5, 584];
+/** Pont Alexandre III. In the scene its road lies at street level: what shows are the parapets with their lamps, and the four pylons with gilded horses. */
+const alexandre: Landmark = {
+  name: "Pont Alexandre III", at: alexandreAt, heading: 4.4, clears: area(alexandreAt, 4.4, -30, -74, 30, 74), height: 22.6,
+  build(shape) {
+    const HALF = 20, END = 60, horse = pegasus();
+    for (const side of [1, -1]) {
+      const x = side * HALF;
+      // Pavement, a cast-iron edge with gilded garlands, and the balustrade.
+      shape.box(8.6, 2 * END, 0, 0.35, "limestone", side * 15.7, 0).box(0.5, 2 * END, 0, 0.5, "steel", x + side * 0.2, 0);
+      shape.box(0.7, 2 * END, 0.35, 0.7, "limestone", x, 0).box(0.9, 2 * END, 1.3, 1.6, "limestone", x, 0, { floor: true });
+      for (let i = 0; i < 36; i++) shape.prism(ringOutline(0.26, 4, x, -END + 1.5 + i * (2 * END - 3) / 35), 0.7, 1.3, "limestone", { roof: null });
+      // Eight tall lamps a side, each with a ring of globes; children dance round the four at the ends.
+      for (let i = 0; i < 8; i++) {
+        const y = (i - 3.5) * 15.4;
+        shape.box(1.5, 1.7, 0.35, 2, "limestone", x, y).lathe([[0.6, 2], [0.34, 2.6], [0.2, 3.2], [0.17, 5.6], [0.4, 5.9], [0.1, 6.2]], 6, "iron", x, y);
+        for (const [a, b] of ringOutline(0.95, 5, x, y)) { shape.beam([x, y, 5], [a, b, 5.5], 0.14, "gold"); shape.lathe([[0.06, 5.5], [0.36, 5.95], [0.06, 6.4]], 6, "lamp", a, b); }
+        shape.lathe([[0.06, 6.2], [0.36, 6.6], [0.36, 6.9], [0.06, 7.2]], 6, "lamp", x, y);
+        if (i === 0 || i === 7) for (const [a, b] of ringOutline(0.8, 4, x, y, 45)) shape.lathe([[0.3, 2], [0.26, 2.7], [0.14, 2.9], [0.18, 3.1], [0.03, 3.3]], 6, "gold", a, b);
+      }
+      // The nymphs over the keystone.
+      shape.box(1.2, 5, 0, 1.9, "copper", x + side * 0.7, 0).lathe([[0.2, 0.6], [1, 1.1], [0.8, 1.9], [0.2, 2.6]], 8, "gold", x + side * 1.2, 0);
+    }
+    // The pylons, where the map has them: a column at each corner, a deep cornice, and the horses on top.
+    for (const [x, y] of [[-24.3, 63.3], [24.4, 68], [24.3, -63.3], [-24.4, -68]]) {
+      const stone = new Shape().box(6.6, 6.6, 0, 0.8, "granite").box(6, 6, 0.8, 3.6, "limestone").box(6.4, 6.4, 3.6, 4.1, "marble", 0, 0, { floor: true }).box(3.9, 3.9, 4.1, 13.2, "limestone", 0, 0, { roof: null });
+      for (const [a, b] of boxOutline(4.7, 4.7)) stone.lathe([[0.66, 4.1], [0.66, 4.5], [0.5, 4.6], [0.43, 12], [0.7, 12.9], [0.7, 13.2]], 10, "marble", a, b);
+      stone.box(6, 6, 13.2, 14.4, "limestone", 0, 0, { floor: true }).box(6.9, 6.9, 14.4, 15.2, "marble", 0, 0, { floor: true }).box(5.4, 5.4, 15.2, 17, "limestone").box(5.8, 5.8, 16.7, 17.1, "marble", 0, 0, { floor: true });
+      for (const turn of [0, 90, 180, 270]) stone.add(new Shape().add(plaque(arched(1.8, 5, 9.6), 0.12, "granite", false)).add(plaque(ringOutline(0.7, 8, 0, 11.9), 0.3, "gold")), -1.95 * Math.sin(turn * Math.PI / 180), 1.95 * Math.cos(turn * Math.PI / 180), 0, turn);
+      // A seated France at the foot, towards the road's end.
+      const out = Math.sign(y); stone.box(2.6, 1.8, 0, 2.6, "limestone", 0, out * 3.9).lathe([[1, 2.6], [0.9, 3.6], [0.6, 4.6], [0.25, 5.1], [0.36, 5.5], [0.05, 6]], 8, "marble", 0, out * 3.7);
+      shape.add(stone, x, y).add(horse, x, y, 17.1, x > 0 ? 180 : 0);
+    }
+  },
+};
+
+const militaireAt: Flat = [650.5, -648];
+/** École Militaire: the long front that closes the Champ de Mars, a portico and a square dome in its middle. The wings behind stay as mapped. */
+const ecoleMilitaire: Landmark = {
+  name: "École Militaire", at: militaireAt, heading: 315.5, clears: area(militaireAt, 315.5, -52, -22, 52, 16), height: 37,
+  build(shape) {
+    const FRONT = 10.6, BACK = -9.8;
+    const low = plaque(arched(1.7, 1.4, 4.4, 6), 0.12, "slate", false), high = plaque(oblong(1.6, 7.6, 11), 0.12, "slate", false).add(plaque(oblong(2.2, 11.2, 11.6), 0.4, "marble")), pier = plaque(oblong(0.8, 6.6, 13), 0.3, "limestone");
+    /** Two storeys of stone with a slate roof, on a rectangle [x0, x1, y0, y1]. */
+    const house = (x0: number, x1: number, y0: number, y1: number, eaves: number, ridge: number, bays: boolean) => {
+      const x = (x0 + x1) / 2, y = (y0 + y1) / 2, w = x1 - x0, d = y1 - y0;
+      shape.box(w + 0.4, d + 0.4, 0, 1, "granite", x, y).box(w, d, 1, eaves, "limestone", x, y, { roof: null }).box(w + 0.5, d + 0.5, 6, 6.5, "marble", x, y, { floor: true }).box(w + 1.2, d + 1.2, eaves, eaves + 0.7, "marble", x, y, { floor: true });
+      const eave = boxOutline(w, d, x, y), top = w > d ? boxOutline(w - d * 0.7, 0.8, x, y) : boxOutline(0.8, Math.max(0.8, d - w * 0.7), x, y);
+      shape.loft(eave.map(([a, b]): Point3 => [a, b, eaves + 0.7]), top.map(([a, b]): Point3 => [a, b, ridge]), "slate").face(top.map(([a, b]): Point3 => [a, b, ridge]), "slate");
+      if (bays) for (const [a, b] of [[[x1, y1], [x0, y1]], [[x0, y0], [x1, y0]]] as [Flat, Flat][]) { const count = Math.round(w / 3.6); along(shape, a, b, count, low); along(shape, a, b, count, high); along(shape, a, b, count, pier, true); }
+    };
+    house(-36, -8.6, BACK, FRONT, 13.4, 19, true); house(8.6, 36, BACK, FRONT, 13.4, 19, true);
+    // Pavilions at both ends, a little forward of the front.
+    for (const side of [1, -1]) {
+      house(side > 0 ? 35.8 : -50.2, side > 0 ? 50.2 : -35.8, -19, FRONT + 1, 13.8, 21.4, true);
+      for (const y of [-13, -5, 4]) for (const piece of [low, high]) shape.add(piece, side * 50.2, y, 0, side > 0 ? -90 : 90);
+      for (const x of [14, 20, 26, 32]) for (const s of [1, -1]) shape.box(1.6, 1.6, 14.1, 16.4, "limestone", side * x, 0.4 + s * 8.8).gable(2, 2.6, 16.4, 17.6, "slate", "y", side * x, 0.4 + s * 8.4);
+      for (const x of [16, 30]) shape.box(1.4, 2.6, 16, 21, "limestone", side * x, 0.4);
+    }
+    // The middle: eight giant columns before the wall, a pediment, and the attic under the dome.
+    const M = 8.8;
+    shape.box(2 * M + 0.6, 24.6, 0, 1.2, "granite", 0, 1.2).box(2 * M, 20.4, 1.2, 19.4, "limestone", 0, 0.6);
+    for (const [y, face] of [[12.6, 1], [-11.6, -1]]) {
+      const piece = (p: Shape, x: number, z = 0) => shape.add(p, x, face > 0 ? 10.8 : -9.6, z, face > 0 ? 0 : 180);
+      for (const x of [-6.2, 0, 6.2]) { piece(plaque(arched(2.1, 1.2, 5, 6), 0.12, "iron", false), x); piece(plaque(oblong(2, 8.4, 12.4), 0.12, "slate", false), x); }
+      for (const x of [-7.9, -3.9, 3.9, 7.9]) shape.box(1.8, 1.8, 1.2, 2, "marble", x, y).lathe([[0.82, 2], [0.78, 3], [0.68, 13.2], [1, 14.4], [1, 14.8]], 12, "marble", x, y);
+      shape.box(2 * M + 1, 3.4, 14.8, 16.4, "limestone", 0, y - face * 0.7, { floor: true }).box(2 * M + 2, 4.2, 16.4, 17.2, "marble", 0, y - face * 0.6, { floor: true });
+      shape.gable(2 * M + 1.6, 4, 17.2, 20.6, "marble", "y", 0, y - face * 0.6, "limestone");
+      shape.add(plaque([[-6, 17.8], [6, 17.8], [0, 19.8]], 0.2, "granite", false), 0, y + face * 1.4, 0, face > 0 ? 0 : 180);
+    }
+    shape.box(2 * M + 1, 21, 19.4, 20.2, "marble", 0, 0.6, { floor: true }).box(15.4, 15.4, 20.2, 23.2, "limestone", 0, 0.6).box(16.4, 16.4, 23.2, 24, "marble", 0, 0.6, { floor: true });
+    // Four curved sides of slate, ribbed at the edges, a round light in each, and the lantern.
+    const profile = Array.from({ length: 8 }, (_, i): Flat => { const a = i / 7 * 1.22; return [7.5 * Math.cos(a), 24 + 8.4 * Math.sin(a) / Math.sin(1.22)]; });
+    for (let i = 0; i + 1 < profile.length; i++) { const [a, z] = profile[i], [b, w] = profile[i + 1]; shape.loft(boxOutline(2 * a, 2 * a, 0, 0.6).map(([x, y]): Point3 => [x, y, z]), boxOutline(2 * b, 2 * b, 0, 0.6).map(([x, y]): Point3 => [x, y, w]), "slate"); }
+    for (const [sx, sy] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) shape.cable(profile.map(([r, z]): Point3 => [sx * r, 0.6 + sy * r, z + 0.1]), 0.5, "gold");
+    for (const turn of [0, 90, 180, 270]) { const a = turn * Math.PI / 180, dormer = new Shape().box(3, 2.2, 24, 27.4, "limestone", 0, -1).add(plaque(ringOutline(0.95, 12, 0, 26), 0.2, "marble"), 0, 0.1).add(plaque(ringOutline(0.7, 12, 0, 26), 0.25, "iron", false), 0, 0.1).gable(3.6, 2.6, 27.4, 28.6, "marble", "y", 0, -0.9); shape.add(dormer, -7.4 * Math.sin(a), 0.6 + 7.4 * Math.cos(a), 0, turn); }
+    shape.box(6.2, 6.2, 32.3, 33, "marble", 0, 0.6, { floor: true }).box(2.4, 2.4, 33, 34.8, "slate", 0, 0.6).lathe([[0.5, 34.8], [0.7, 35.3], [0.2, 35.8], [0.1, 37]], 8, "gold", 0, 0.6);
+  },
+};
+
+export const paris: readonly Landmark[] = [arcDeTriomphe, invalides, montparnasse, grandPalais, chaillot, alexandre, ecoleMilitaire];
