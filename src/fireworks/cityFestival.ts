@@ -1,5 +1,6 @@
 import { AreaGrid, roadCheck } from "./cityFurniture.ts";
-import { chaletRoof } from "./cityMesh.ts";
+import { styleOf } from "./cityStyle.ts";
+import { chaletRoof, gabledRoof } from "./cityMesh.ts";
 import { roadWidth, unpackLine, type CityPlan } from "./cityPlan.ts";
 import type { FestiveTowers } from "./festiveTowers.ts";
 import { footing, groundAt, type Terrain } from "./terrain.ts";
@@ -113,7 +114,8 @@ export function festivePlaces(plan: CityPlan, wished: readonly [number, number],
 
   // Garlands along houses: over the shops of a city, under a chalet's eaves.
   const garlands: Array<[number, number[]]> = [];
-  for (const [topUnits, base, kind, , , rings] of plan.buildings) {
+  const style = styleOf(plan);
+  for (const [index, [topUnits, base, kind, roof, , rings]] of plan.buildings.entries()) {
     const outer = unpackLine(rings[0], plan.unit), top = topUnits * plan.unit;
     if (base > 0 || top < 6 || away(outer[0], outer[1]) > STRINGS_REACH_M || chance(outer[0], outer[1]) > 0.62) continue;
     const add = (ax: number, ay: number, bx: number, by: number, z: number) => {
@@ -125,6 +127,8 @@ export function festivePlaces(plan: CityPlan, wished: readonly [number, number],
       for (const [a, b] of chalet?.faces.slice(0, 2) ?? []) add(a[0], a[1], b[0], b[1], low + a[2] - 0.35);
       continue;
     }
+    // Too low under the eaves.
+    if (!roof && (gabledRoof(style, outer, top, kind, index)?.eaves ?? top) < GARLAND_HEIGHT_M + 0.2) continue;
     let area = 0;
     for (let i = 0; i < outer.length; i += 2) { const j = (i + 2) % outer.length; area += outer[i] * outer[j + 1] - outer[j] * outer[i + 1]; }
     for (let i = 0; i < outer.length; i += 2) {

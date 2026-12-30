@@ -146,6 +146,20 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
       surface += vec3(2.2, 0.8, 0.7) * lamp * mix(0.15, 1.0, night);
       return mix(surface, pow(cityHaze(night), vec3(2.2)) * untint, cityHazeAmount(far));
     }
+    // Corrugated iron, painted: ribs down the slope from near, faded and rusty in places.
+    vec3 cityIronRoof(vec3 p, vec3 n, float far, vec3 tint, float number, float night, float march) {
+      vec3 untint = pow(1.0 / max(tint, vec3(0.2)), vec3(2.2));
+      float sunlit = night < 1.0 && march > 0.5 ? citySunlit(p, n) : 1.0;
+      vec3 light = mix(cityDaylight(n, sunlit, 1.0), vec3(0.034, 0.040, 0.062), night);
+      float along = dot(p.xy, normalize(vec2(-n.y, n.x) + 1e-5)), rib = along / 0.32;
+      float worn = 0.6 * cityNoise(p.xy * 0.55) + 0.4 * cityNoise(vec2(along * 3.0, p.z * 0.4));
+      vec3 surface = vec3(0.72 + 0.34 * cityHash(vec2(number, 41.0))) * (0.84 + 0.32 * worn);
+      surface *= 1.0 + 0.22 * sin(rib * 6.2831853) * (1.0 - smoothstep(0.18, 0.5, fwidth(rib)));
+      surface *= 1.0 - 0.10 * step(0.93, fract(along / 2.9)) * (1.0 - smoothstep(0.1, 0.4, fwidth(along)));
+      surface = mix(surface, vec3(0.34, 0.19, 0.12) * untint, 0.55 * smoothstep(0.70, 0.86, worn) * step(0.6, cityHash(vec2(number, 47.0))));
+      surface = mix(surface, vec3(0.80, 0.83, 0.88) * untint, smoothstep(0.35, 0.6, n.z) * u_season.w * (0.72 + 0.28 * smoothstep(0.35, 0.55, worn)));
+      return mix(surface * light, pow(cityHaze(night), vec3(2.2)) * untint, cityHazeAmount(far));
+    }
     // A room of size R seen through its window at "at" (metres from its lower left corner); d goes inwards along z.
     vec3 cityRoom(vec2 at, vec3 d, vec3 R, vec2 id, float curtain) {
       float a = cityHash(id), b = cityHash(id + 11.3);

@@ -13,6 +13,7 @@ import { roofLookup, type PlanWindow } from "./cityPlan.ts";
 import type { StreetNet } from "./cityTraffic.ts";
 import type { CityMap } from "./cityScenery.ts";
 import { skipBlending } from "./cityBlending.ts";
+import { AROUND, aroundUrl } from "./around.ts";
 import { MOUNTAINS, terrainUrl } from "./mountains.ts";
 import { CityLook } from "./cityLook.ts";
 import { StreetLook } from "./streetLook.ts";
@@ -142,7 +143,7 @@ const prepared = new Set<string>();
 export function prepareCity(id: string): void {
   if (prepared.has(id)) return;
   prepared.add(id);
-  for (const url of [planUrl(id), ...(MOUNTAINS[id] ? [terrainUrl(id)] : [])]) fetch(url).then((response) => response.arrayBuffer()).catch(() => prepared.delete(id));
+  for (const url of [planUrl(id), ...(MOUNTAINS[id] ? [terrainUrl(id)] : []), ...(AROUND[id] ? [aroundUrl(id)] : [])]) fetch(url).then((response) => response.arrayBuffer()).catch(() => prepared.delete(id));
 }
 
 /** 0 by day, 1 by night, in between at dusk; `rise` is the sine of the Sun's height. */
@@ -244,6 +245,7 @@ export class CityContext {
     const stillLife = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const scenery = this.scenery = new CityScenery(this.viewer, frame, {
       url: launch ? site.id && `/data/launch-sites/${site.id}.json` : planUrl(site.id), terrain: mountain && terrainUrl(site.id!), onTerrain: (ground) => { if (active()) camera.setGround(ground); },
+      around: site.id && AROUND[site.id] && !launch ? { url: aroundUrl(site.id), stride: small ? 2 : 1, aurora: AROUND[site.id].aurora } : undefined,
       trees: small ? (mountain ? 9_000 : 5_000) : mountain?.trees ?? 14_000, cars: mountain?.cars ?? Math.round((small ? 700 : 2_400) * (styleOf(site).cars ?? 1)), lamps: small ? 1_000 : 3_500, textureSize: small ? 2048 : 4096, detailSize: small ? 1536 : 3072, reach: CITY_RADIUS_M,
       onGround: (roofs) => {
         if (!active()) return;
