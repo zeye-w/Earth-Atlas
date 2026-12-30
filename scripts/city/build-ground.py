@@ -157,7 +157,7 @@ def build(name, lat0, lon0):
         elif tags.get("subtype") == "road" and kind is not None and tags.get("subclass") not in ("parking_aisle", "drive_through"):
             if "is_link" in flags:
                 kind = 4
-            if name in VIADUCTS and shape.geom_type == "LineString":
+            if name in VIADUCTS and kind < 5 and shape.geom_type == "LineString":
                 segments.append((tags, shape, kind, "is_link" in flags))
             else:
                 roads += [[kind, 0, pack(part.simplify(0.7).coords)] for part in lines(shape.intersection(FRAME))]

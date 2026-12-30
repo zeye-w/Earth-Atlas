@@ -102,17 +102,15 @@ def raise_roads(segments, rails, level_places=None):
               for i, road in enumerate(roads) if road for k in range(len(road["ts"]) - 1)]
     ground += [(rail, 0, -1, -1) for rail in rails]
     tree = STRtree([line for line, *_ in ground])
-    high, below = set(), set()
-    for i, k, level, a, b in spans:
-        span = LineString([place[a], place[b]])
-        for j in tree.query(span, predicate="intersects"):
+    number = {(i, k): s for s, (i, k, *_) in enumerate(spans)}
+    over = []  # (span, the span under it or None for the ground, the road's corners there)
+    for s, (i, k, level, a, b) in enumerate(spans):
+        for j in tree.query(LineString([place[a], place[b]]), predicate="intersects"):
             _, other, road, piece = ground[int(j)]
             # Joined to it, not under it.
             if other >= level or road == i or road >= 0 and {a, b} & set(roads[road]["nodes"][piece:piece + 2]):
                 continue
-            high.add(root(a))
-            if road >= 0 and other <= 0 and not bridge_at(roads[road]["tags"], (roads[road]["ts"][piece] + roads[road]["ts"][piece + 1]) / 2):
-                below.update(roads[road]["nodes"][piece:piece + 2])
+            over.append((s, number.get((road, piece)), roads[road]["nodes"][piece:piece + 2] if road >= 0 else []))
 
     def spread(start, step):
         best = dict(start)
@@ -120,33 +118,47 @@ def raise_roads(segments, rails, level_places=None):
         heapq.heapify(queue)
         while queue:
             cost, n = heapq.heappop(queue)
-            if cost > best[n] or cost > 400:
+            if cost > best[n] or cost > 600:
                 continue
             for other, d in edges[n]:
                 if cost + d * step < best.get(other, math.inf):
                     best[other] = cost + d * step
                     heapq.heappush(queue, (cost + d * step, other))
         return best
+
+    # On the ground for certain: where ordinary streets meet that are not all bridges, and what is to stay level.
+    bridged = defaultdict(set)
+    for i, k, _, a, b in spans:
+        bridged[a].add(i)
+        bridged[b].add(i)
+    firm = {}
+    for n, at in meets.items():
+        plain = [i for i in set(at) - bridged[n] if not roads[i]["link"] and roads[i]["kind"] >= 1]
+        if len(edges[n]) > 2 and any(0 < k < len(roads[i]["nodes"]) - 1 for i in plain for k in [roads[i]["nodes"].index(n)]) or len(edges[n]) > 2 and len(plain) > 1:
+            firm[n] = 0.0
+    if level_places is not None:
+        firm.update({n: 0.0 for n, point in enumerate(place) if level_places.contains(Point(point))})
+    # A bridge that has no room to rise before what it crosses stays level (over the quays of a river, say).
+    rise = spread(firm, 1)
+    high = {root(spans[s][3]) for s, _, _ in over if rise.get(spans[s][3], math.inf) * STEEPEST > STOREY_M * 0.8}
+    storeys = {s: 1 for s, span in enumerate(spans) if root(span[3]) in high}
+    for _ in range(3):
+        for s, under, _ in over:
+            if s in storeys and under in storeys:
+                storeys[s] = min(3, max(storeys[s], storeys[under] + 1))
+    for s, under, corners in over:
+        if s in storeys and under not in storeys:
+            firm.update({n: 0.0 for n in corners if not (n in parent and root(n) in high)})
+    rise = spread(firm, 1)
     lifted = defaultdict(float)
-    for i, k, level, a, b in spans:
-        if root(a) in high:
-            for n in (a, b):
-                if level_places is not None and level_places.contains(Point(place[n])):
-                    continue
-                lifted[n] = max(lifted[n], level * STOREY_M)
+    for s, storey in storeys.items():
+        for n in spans[s][3:]:
+            lifted[n] = max(lifted[n], storey * STOREY_M)
     if not lifted:
         return [[(road["points"], None)] if road else [] for road in roads]
     most = max(lifted.values())
     fall = spread({n: (most - h) / SLOPE for n, h in lifted.items()}, 1)
-    # On the ground for certain: what a bridge passes over, and where ordinary streets meet.
-    ordinary = lambda i: not roads[i]["link"] and roads[i]["kind"] >= 2
-    firm = {n: 0.0 for n in below if n not in lifted}
-    if level_places is not None:
-        firm.update({n: 0.0 for n, point in enumerate(place) if level_places.contains(Point(point))})
-    for n, at in meets.items():
-        if n not in lifted and len(edges[n]) > 2 and any(ordinary(i) for i in at):
-            firm[n] = 0.0
-    rise = spread(firm, 1)
+
     def height(n):
         h = min(most - fall.get(n, math.inf) * SLOPE, rise.get(n, math.inf) * STEEPEST)
         return h if h > 0.35 else 0.0
