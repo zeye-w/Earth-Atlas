@@ -2,7 +2,7 @@ import type { CityPlan } from "./fireworks/cityPlan.ts";
 
 /**
  * Towers whose outline is on the map but not their height, so that they would stand there as sheds:
- * middle of the outline (degrees), metres. The same list is in scripts/city/build-ground.py.
+ * middle of the outline (degrees), metres. For the city models and the global scene.
  * Beijing's CBD core, as reported when they were completed.
  */
 export const KNOWN_HEIGHTS: readonly (readonly [name: string, longitude: number, latitude: number, height: number])[] = [

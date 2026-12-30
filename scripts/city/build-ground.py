@@ -13,7 +13,7 @@ difference.
 import json, math, subprocess, sys, tempfile, time
 from pathlib import Path
 from shapely import STRtree, make_valid
-from shapely.geometry import Point, LineString, MultiPolygon, Polygon, box, shape as from_geojson
+from shapely.geometry import LineString, MultiPolygon, Polygon, box, shape as from_geojson
 from shapely.ops import transform, unary_union
 from viaducts import raise_roads
 
@@ -23,11 +23,6 @@ SITES = {
     "paris": (48.8584, 2.2945), "tokyo": (35.6812, 139.7671), "new-york": (40.7075, -74.0113), "zermatt": (46.0207, 7.7491),
     "sydney": (-33.8600, 151.2110), "dubai": (25.1960, 55.2760), "hong-kong": (22.2850, 114.1620), "reykjavik": (64.1460, -21.9330),
 }
-# Towers mapped without their height: longitude, latitude, metres. The same list is in src/knownHeights.ts.
-KNOWN_HEIGHTS = [
-    (116.45731, 39.91081, 243), (116.45702, 39.90986, 140), (116.45847, 39.90984, 140),
-    (116.45740, 39.90896, 160), (116.45853, 39.90893, 160), (116.46169, 39.90993, 220),
-]
 # Where roads that pass over others are built as viaducts (viaducts.py).
 VIADUCTS = {*SITES} - {"zermatt"}
 # Mirrors src/launchSites.ts, with the colour of bare ground there.
@@ -228,15 +223,9 @@ def build(name, lat0, lon0):
     known = lambda tags: tags.get("height") or (tags["num_floors"] * 3.3 if tags.get("num_floors") else None)
     measured = [(shape.centroid, known(tags)) for tags, shape in whole if known(tags) and shape.area > 60]
     near = STRtree([point for point, _ in measured]) if measured else None
-    towers = [(Point((lon - lon0) * east, (lat - lat0) * north), metres) for lon, lat, metres in KNOWN_HEIGHTS]
     buildings = []
     for tags, shape in chosen:
         height, low = known(tags), tags.get("min_height") or (tags.get("min_floor") or 0) * 3.3
-        if not height and shape.area > 600:
-            spot = [metres for point, metres in towers if point.distance(shape.centroid) < 15]
-            if spot:
-                height = spot[0]
-                tags.setdefault("class", "office")
         if not height:
             # Not recorded: like its neighbours (their median), low when small.
             around = sorted(measured[int(i)][1] for i in near.query(shape.centroid.buffer(180))) if near is not None else []

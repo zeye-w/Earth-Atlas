@@ -1,4 +1,5 @@
 import { festivePlaces, type FestivePlaces } from "./cityFestival.ts";
+import { withKnownHeights } from "../knownHeights.ts";
 import { festiveTowers } from "./festiveTowers.ts";
 import { styleOf } from "./cityStyle.ts";
 import { boatPlaces, lampPlaces } from "./cityFurniture.ts";
@@ -40,6 +41,8 @@ self.onmessage = async (event: MessageEvent<PlanRequest>) => {
         const response = await fetch(request.url);
         if (!response.ok) throw new Error("City plan HTTP " + response.status);
         plan = checkPlan(await response.json() as CityPlan);
+        const { longitude, latitude } = plan as CityPlan & { longitude?: number; latitude?: number };
+        if (longitude !== undefined && latitude !== undefined) withKnownHeights(plan, longitude, latitude);
         if (mountains) {
           const file = await mountains;
           if (!file.ok) throw new Error("Terrain HTTP " + file.status);
