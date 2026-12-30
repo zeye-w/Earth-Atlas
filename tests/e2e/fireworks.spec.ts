@@ -67,6 +67,16 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 812 
   test(`fireworks burst is visible inside the central ${viewport.width}px view`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: "no-preference" });
+    // On an ordinary day: the brims of the towers' Christmas hats pass for sparks.
+    await page.addInitScript(() => {
+      const Real = Date, ordinary = new Real(); ordinary.setUTCMonth(5, 15);
+      const shift = ordinary.getTime() - Real.now(), now = () => performance.timeOrigin + performance.now() + shift;
+      window.Date = new Proxy(Real, {
+        construct: (target, args, self) => Reflect.construct(target, args.length ? args : [now()], self === window.Date ? target : self),
+        apply: () => new Real(now()).toString(),
+        get: (target, key) => key === "now" ? now : Reflect.get(target, key),
+      });
+    });
     await mockNetwork(page);
     await page.goto(sceneUrl(116.4074, 39.9042, 2_000_000, {}));
     await waitForGlobe(page);
