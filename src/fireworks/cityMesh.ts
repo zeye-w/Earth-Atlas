@@ -402,8 +402,12 @@ export function buildMesh(plan: CityPlan, reach: number, details = false, terrai
     for (const { points, surface } of viaductFaces(plan, (x, y) => !onRoad(x, y, 0.9))) {
       const [x, y] = points[0], key = "viaduct " + (x < 0) + (y < 0);
       if (Math.hypot(x, y) > reach) continue;
-      let chunk = chunks.get(key);
-      if (!chunk) chunks.set(key, chunk = new ChunkBuilder(1 << 17));
+      // Lines and lamps are drawn from near only, as what stands on the roofs.
+      const small = surface === "marble" || surface === "steel" || surface === "lamp", builders = small ? fittings : chunks;
+      if (small && !details) continue;
+      const place = small ? Math.floor(x / FITTINGS_CHUNK_M) + "," + Math.floor(y / FITTINGS_CHUNK_M) : key;
+      let chunk = builders.get(place);
+      if (!chunk) builders.set(place, chunk = new ChunkBuilder(1 << 17));
       chunk.face(points, 0, surfaceTint(surface));
     }
   }
