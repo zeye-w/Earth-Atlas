@@ -6,7 +6,7 @@ road slopes down along the network until it is on the ground."""
 import heapq, math
 from collections import defaultdict
 from shapely import STRtree
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point
 
 STOREY_M, SLOPE, STEEPEST, STEP_M = 6.4, 0.042, 0.11, 12
 
@@ -27,8 +27,9 @@ def bridge_at(tags, t):
     return False
 
 
-def raise_roads(segments, rails):
-    """`segments`: (tags, LineString in metres, kind, is_link). For each a list of pieces: (points, heights or None on the ground)."""
+def raise_roads(segments, rails, level_places=None):
+    """`segments`: (tags, LineString in metres, kind, is_link). For each a list of pieces: (points, heights or None on the ground).
+    Within `level_places` everything stays on the ground: landmark bridges with a model of their own have their deck there."""
     roads = []
     for tags, line, kind, link in segments:
         long, cuts = line.length, {0.0, 1.0}
@@ -130,6 +131,8 @@ def raise_roads(segments, rails):
     for i, k, level, a, b in spans:
         if root(a) in high:
             for n in (a, b):
+                if level_places is not None and level_places.contains(Point(place[n])):
+                    continue
                 lifted[n] = max(lifted[n], level * STOREY_M)
     if not lifted:
         return [[(road["points"], None)] if road else [] for road in roads]
@@ -138,6 +141,8 @@ def raise_roads(segments, rails):
     # On the ground for certain: what a bridge passes over, and where ordinary streets meet.
     ordinary = lambda i: not roads[i]["link"] and roads[i]["kind"] >= 2
     firm = {n: 0.0 for n in below if n not in lifted}
+    if level_places is not None:
+        firm.update({n: 0.0 for n, point in enumerate(place) if level_places.contains(Point(point))})
     for n, at in meets.items():
         if n not in lifted and len(edges[n]) > 2 and any(ordinary(i) for i in at):
             firm[n] = 0.0

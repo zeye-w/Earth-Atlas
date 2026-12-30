@@ -25,6 +25,8 @@ SITES = {
 }
 # Where roads that pass over others are built as viaducts (viaducts.py).
 VIADUCTS = {*SITES} - {"zermatt"}
+# Landmark bridges (src/fireworks/landmarks): middle in metres east and north, heading, half the length.
+LANDMARK_BRIDGES = {"london": [(579, -922, 22.8, 190)], "new-york": [(1263, -202, 136.3, 1000), (1762, -59, 157.1, 1000)], "sydney": [(-30, 856, 27.5, 330)]}
 # Mirrors src/launchSites.ts, with the colour of bare ground there.
 SAND, DRY, GREEN = "#d2c19c", "#bfb48f", "#a3ad7f"
 LAUNCH_SITES = {
@@ -159,7 +161,9 @@ def build(name, lat0, lon0):
                 segments.append((tags, shape, kind, "is_link" in flags))
             else:
                 roads += [[kind, 0, pack(part.simplify(0.7).coords)] for part in lines(shape.intersection(FRAME))]
-    for (tags, _, kind, _), pieces in zip(segments, raise_roads(segments, tracks)):
+    spans = unary_union([LineString([(x - math.sin(math.radians(turn)) * long, y - math.cos(math.radians(turn)) * long), (x + math.sin(math.radians(turn)) * long, y + math.cos(math.radians(turn)) * long)]).buffer(45, cap_style=2)
+                         for x, y, turn, long in LANDMARK_BRIDGES.get(name, [])]) if name in LANDMARK_BRIDGES else None
+    for (tags, _, kind, _), pieces in zip(segments, raise_roads(segments, tracks, spans)):
         for points, heights in pieces:
             if heights is None:
                 roads += [[kind, 0, pack(part.simplify(0.7).coords)] for part in lines(LineString(points).intersection(FRAME))]
