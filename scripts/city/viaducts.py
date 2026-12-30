@@ -112,13 +112,13 @@ def raise_roads(segments, rails, level_places=None):
                 continue
             over.append((s, number.get((road, piece)), roads[road]["nodes"][piece:piece + 2] if road >= 0 else []))
 
-    def spread(start, step):
+    def spread(start, step, walls=()):
         best = dict(start)
         queue = [(cost, n) for n, cost in best.items()]
         heapq.heapify(queue)
         while queue:
             cost, n = heapq.heappop(queue)
-            if cost > best[n] or cost > 600:
+            if cost > best[n] or cost > 600 or n in walls:
                 continue
             for other, d in edges[n]:
                 if cost + d * step < best.get(other, math.inf):
@@ -157,7 +157,7 @@ def raise_roads(segments, rails, level_places=None):
     if not lifted:
         return [[(road["points"], None)] if road else [] for road in roads]
     most = max(lifted.values())
-    fall = spread({n: (most - h) / SLOPE for n, h in lifted.items()}, 1)
+    fall = spread({n: (most - h) / SLOPE for n, h in lifted.items() if n not in firm}, 1, firm)
 
     def height(n):
         h = min(most - fall.get(n, math.inf) * SLOPE, rise.get(n, math.inf) * STEEPEST)
