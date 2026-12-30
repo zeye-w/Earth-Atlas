@@ -210,6 +210,22 @@ test("the data job tries again when both feeds fail at once", async () => {
   assert.equal(calls, 2);
 });
 
+test("a failed data job passes quietly only while the published snapshot is recent", async () => {
+  const { publishedIsRecent } = await import("../worker/hazards.ts?recent");
+  const original = globalThis.fetch;
+  const at = (ms) => JSON.stringify({ v: 1, fetched: Date.now() - ms, events: [], storms: [] });
+  try {
+    globalThis.fetch = async () => new Response(at(40 * 60_000));
+    assert.equal(await publishedIsRecent(), true);
+    globalThis.fetch = async () => new Response(at(3 * 3_600_000));
+    assert.equal(await publishedIsRecent(), false);
+    globalThis.fetch = async () => new Response("Not Found", { status: 404 });
+    assert.equal(await publishedIsRecent(), false);
+    globalThis.fetch = async () => { throw new TypeError("fetch failed"); };
+    assert.equal(await publishedIsRecent(), false);
+  } finally { globalThis.fetch = original; }
+});
+
 test("the Worker relays the published snapshot after a text check, and builds one only as a last resort", async () => {
   const original = globalThis.fetch;
   const fresh = JSON.stringify({ v: 1, fetched: Date.now() - 60_000, events: [], storms: [] });

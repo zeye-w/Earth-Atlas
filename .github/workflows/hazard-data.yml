@@ -24,6 +24,8 @@ jobs:
           node-version: "22"
       - run: node --experimental-strip-types scripts/fetch-hazards.mjs hazards.json
       - name: Publish data asset without changing application branches
+        # No file when the feeds were down and the published snapshot is still recent.
+        if: hashFiles('hazards.json') != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
