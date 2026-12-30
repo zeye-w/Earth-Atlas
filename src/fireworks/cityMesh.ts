@@ -400,7 +400,7 @@ export function buildMesh(plan: CityPlan, reach: number, details = false, terrai
   if (plan.raised?.length) {
     const onRoad = roadCheck(plan, reach);
     for (const { points, surface } of viaductFaces(plan, (x, y) => !onRoad(x, y, 0.9))) {
-      const [x, y] = points[0], key = "viaduct " + Math.floor(x / CHUNK_M) + "," + Math.floor(y / CHUNK_M);
+      const [x, y] = points[0], key = "viaduct " + (x < 0) + (y < 0);
       if (Math.hypot(x, y) > reach) continue;
       let chunk = chunks.get(key);
       if (!chunk) chunks.set(key, chunk = new ChunkBuilder(1 << 17));

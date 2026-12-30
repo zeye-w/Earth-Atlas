@@ -12,6 +12,8 @@ const CHINESE: Readonly<Record<string, string>> = {
   "Tokyo Station, Marunouchi building": "东京站丸之内站房", "National Diet Building": "国会议事堂", "Tokyo International Forum, Glass Hall": "东京国际论坛大厦", "Kabuki-za": "歌舞伎座", "Wako clock building, Ginza": "银座和光钟楼",
   "HSBC Main Building": "汇丰总行大厦", "Clock Tower, Tsim Sha Tsui": "尖沙咀钟楼", "Jardine House": "怡和大厦",
   "Washington Monument": "华盛顿纪念碑", "United States Capitol": "国会大厦", "Lincoln Memorial": "林肯纪念堂", "Jefferson Memorial": "杰斐逊纪念堂", "White House": "白宫", "Church of St Mauritius": "圣毛里求斯教堂",
+  "70 Pine Street": "松树街 70 号", "Oculus": "世贸中心交通枢纽（Oculus）", "The Leadenhall Building": "利德贺大厦", "Tate Modern": "泰特现代美术馆", "École Militaire": "巴黎军事学校", "Pont Alexandre III": "亚历山大三世桥",
+  "Smithsonian Castle": "史密森尼城堡", "National Museum of African American History and Culture": "非裔美国人历史文化博物馆", "Queen Victoria Building": "维多利亚女王大厦", "Luna Park entrance": "月神公园入口", "Address Downtown": "迪拜市中心阿德里斯酒店", "Dubai Opera": "迪拜歌剧院",
 };
 /** Landmarks that the ground plans name instead of the list. */
 const NAMED: Readonly<Record<string, string>> = { "eiffel-tower": "Eiffel Tower", "oriental-pearl": "Oriental Pearl Tower" };
