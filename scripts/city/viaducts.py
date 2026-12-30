@@ -104,9 +104,10 @@ def raise_roads(segments, rails):
     high, below = set(), set()
     for i, k, level, a, b in spans:
         span = LineString([place[a], place[b]])
-        for j in tree.query(span, predicate="crosses"):
+        for j in tree.query(span, predicate="intersects"):
             _, other, road, piece = ground[int(j)]
-            if other >= level or road == i:
+            # Joined to it, not under it.
+            if other >= level or road == i or road >= 0 and {a, b} & set(roads[road]["nodes"][piece:piece + 2]):
                 continue
             high.add(root(a))
             if road >= 0 and other <= 0 and not bridge_at(roads[road]["tags"], (roads[road]["ts"][piece] + roads[road]["ts"][piece + 1]) / 2):
