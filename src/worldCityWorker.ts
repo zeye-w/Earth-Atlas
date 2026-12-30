@@ -5,6 +5,7 @@ import { landmarkChunks } from "./worldLandmarkMesh.ts";
 import { surfaceMesh, terrainGrid } from "./worldTerrain.ts";
 import type { Terrain } from "./fireworks/terrain.ts";
 import { decodeCity } from "./worldCityData.ts";
+import { withKnownHeights } from "./knownHeights.ts";
 import { tileCentre, type Tile } from "./worldBuildings.ts";
 import { buildMesh, type MeshChunk } from "./fireworks/cityMesh.ts";
 import { drawMap, drawHeights } from "./fireworks/cityPlan.ts";
@@ -24,8 +25,9 @@ self.onmessage = async ({data}: MessageEvent<{tile: Tile; bytes: ArrayBuffer; de
   }
   const {tile,bytes,detail} = data;
   try {
-    const {half} = tileCentre(tile);
+    const {half,lon,lat} = tileCentre(tile);
     const plan = decodeCity(bytes,half);
+    if (tile.z === 14) withKnownHeights(plan,lon,lat);
     let terrain: Terrain | undefined;
     if (data.dem) {
       try {
