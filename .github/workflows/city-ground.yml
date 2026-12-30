@@ -26,6 +26,10 @@ jobs:
       - run: python scripts/city/build-terrain.py $CITIES
         env:
           CITIES: ${{ inputs.cities }}
+      # Coast and mountains in the distance.
+      - run: python scripts/city/build-around.py $CITIES
+        env:
+          CITIES: ${{ inputs.cities }}
       - name: Commit changed plans
         env:
           BRANCH: ${{ github.ref_name }}
