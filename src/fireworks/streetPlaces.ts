@@ -99,7 +99,8 @@ export function streetSet(plan: CityPlan, reach: number, trees: ReadonlyArray<{ 
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const [u, v, r] of map.get((Math.floor(x / CELL) + a) + "," + (Math.floor(y / CELL) + b)) ?? []) if (Math.hypot(u - x, v - y) < r + more) return true;
       return false;
     };
-    const flow = drivesOnLeft(plan) ? -1 : 1;
+    const flow = drivesOnLeft(plan) ? -1 : 1, quiet = Math.min(1, 2 * (styleOf(plan).cars ?? 1));
+    let places = 0;
     for (const [kind, lanes, packed] of plan.roads) {
       if (kind < 1 || kind > 4) continue;
       const points = unpackLine(packed, unit), half = roadWidth(kind, lanes) / 2;
@@ -133,6 +134,9 @@ export function streetSet(plan: CityPlan, reach: number, trees: ReadonlyArray<{ 
           for (; park < long; park += 5.9 + (random() < 0.4 ? 6 * random() : 0)) {
             const [x, y] = at(park, half + 0.25);
             if (random() < 0.30 || close(corners, x, y, 9) || close(near, x, y, 4) || !free(x, y, 1.2) || [-2.3, 2.3].some((v) => { const [a, b] = at(park + v, half + 0.9); return taken.at(a, b) || onRoad(a, b, 0.1); })) continue;
+            // Some of the places stay empty in a quiet town.
+            if ((places += quiet) < 1) continue;
+            places -= 1;
             out.parked.push(x, y, heading + (side * flow > 0 ? 0 : Math.PI), 4.3 + 0.5 * random(), random());
           }
           park -= long;

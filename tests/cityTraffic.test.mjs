@@ -44,3 +44,10 @@ for (const [id, left] of [["tokyo", true], ["london", true], ["paris", false], [
     assert.ok(traffic.places.every(Number.isFinite));
   });
 }
+
+test("a small town has fewer cars on its streets than a great city", async () => {
+  const { styleOf } = await import("../src/fireworks/cityStyle.ts");
+  const share = (latitude, longitude) => styleOf({ latitude, longitude }).cars ?? 1;
+  assert.ok(share(64.146, -21.933) < 0.3);
+  for (const [lat, lon] of [[39.9087, 116.4605], [40.7075, -74.0113], [22.285, 114.162]]) assert.equal(share(lat, lon), 1);
+});
