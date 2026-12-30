@@ -298,4 +298,120 @@ const hsbc: Landmark = {
   },
 };
 
-export const shanghai: readonly Landmark[] = [shanghaiTower, financialCenter, jinMao, customHouse, hsbc];
+type Facet = { points: Point3[]; surface: Surface };
+/** What is left of a convex body below a plane (normal · p <= distance); the cut gets `surface`. */
+function cutOff(body: readonly Facet[], normal: Point3, distance: number, surface: Surface): Facet[] {
+  const over = (p: Point3) => p[0] * normal[0] + p[1] * normal[1] + p[2] * normal[2] - distance, left: Facet[] = [], rim: Point3[] = [];
+  for (const facet of body) {
+    const points: Point3[] = [];
+    facet.points.forEach((a, i) => {
+      const b = facet.points[(i + 1) % facet.points.length], u = over(a), v = over(b);
+      if (u <= 0) points.push(a);
+      if (u * v < 0) { const t = u / (u - v), p: Point3 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; points.push(p); if (!rim.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) < 0.05)) rim.push(p); }
+    });
+    if (points.length > 2) left.push({ ...facet, points });
+  }
+  if (rim.length < 3) return left;
+  // Counter-clockwise about the normal.
+  const m = [0, 1, 2].map((k) => rim.reduce((s, p) => s + p[k], 0) / rim.length), e = rim[0].map((v, k) => v - m[k]);
+  const f = [normal[1] * e[2] - normal[2] * e[1], normal[2] * e[0] - normal[0] * e[2], normal[0] * e[1] - normal[1] * e[0]], size = Math.hypot(...normal);
+  const angle = (p: Point3) => Math.atan2(p.reduce((s, v, k) => s + (v - m[k]) * f[k], 0) / size, p.reduce((s, v, k) => s + (v - m[k]) * e[k], 0));
+  rim.sort((p, q) => angle(p) - angle(q));
+  return [...left, { points: rim, surface }];
+}
+
+/** Shanghai IFC: glass crystals over a many-sided plan, their corners shaved off towards slanting tops. `cuts`: which way each cut faces (degrees counter-clockwise from east), its foot at the wall, and how steep it is. */
+const crystal = (shape: Shape, outline: Plan, top: number, cuts: readonly (readonly [turn: number, foot: number, slope: number])[]) => {
+  const wall = (z: number) => outline.map(([x, y]): Point3 => [x, y, z]), LOBBY = 12;
+  shape.look = facadeLook("fins", 2);
+  let body: Facet[] = outline.map((_, i) => { const j = (i + 1) % outline.length; return { points: [wall(LOBBY)[i], wall(LOBBY)[j], wall(top)[j], wall(top)[i]], surface: "glass" }; });
+  body.push({ points: wall(top), surface: "slate" });
+  for (const [turn, foot, slope] of cuts) {
+    const c = Math.cos(turn * Math.PI / 180), s = Math.sin(turn * Math.PI / 180), reach = Math.max(...outline.map(([x, y]) => x * c + y * s)), t = Math.tan(slope * Math.PI / 180);
+    body = cutOff(body, [c * t, s * t, 1], reach * t + foot, "glaze");
+  }
+  for (const { points, surface } of body) shape.face(points, surface);
+  shape.prism(outline.map(([x, y]) => [x * 0.95, y * 0.95]), 0, LOBBY, "glaze", { roof: null }).face(wall(LOBBY).reverse(), "steel");
+  // Bright edges: up the corners, and round every facet of the top.
+  for (const { points, surface } of body) points.forEach((a, i) => {
+    const b = points[(i + 1) % points.length], level = Math.abs(a[2] - b[2]) < 0.1;
+    if (surface === "glass" ? !level && b[2] > a[2] : Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > 2) shape.beam(a, b, surface === "glass" ? 0.9 : 1, "white");
+  });
+  // Upright fins on the walls, up to where the glass is cut.
+  for (const { points, surface } of body) if (surface === "glass") {
+    const [a, b] = points, long = Math.hypot(b[0] - a[0], b[1] - a[1]), n: Point3 = [(b[1] - a[1]) / long, (a[0] - b[0]) / long, 0], count = Math.round(long / 4.5);
+    for (let i = 1; i < count; i++) {
+      const x = a[0] + (b[0] - a[0]) * i / count, y = a[1] + (b[1] - a[1]) * i / count, along = (p: Point3) => ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / long / long;
+      let high = 0;
+      points.forEach((p, k) => { const q = points[(k + 1) % points.length], u = along(p), v = along(q), t = (i / count - u) / (v - u); if (Math.abs(u - v) > 1e-6 && t >= 0 && t <= 1) high = Math.max(high, p[2] + (q[2] - p[2]) * t); });
+      if (high > LOBBY + 5) shape.beam([x + n[0] * 0.2, y + n[1] * 0.2, LOBBY], [x + n[0] * 0.2, y + n[1] * 0.2, high], 0.5, "steel");
+    }
+  }
+  // Floors show through the slanting glass, lit at night.
+  for (const { points, surface } of body) if (surface === "glaze") {
+    const heights = points.map((p) => p[2]), high = Math.max(...heights);
+    for (let z = Math.min(...heights) + 5; z < high - 2; z += 7) {
+      const ends: Point3[] = [];
+      points.forEach((p, k) => { const q = points[(k + 1) % points.length]; if ((p[2] - z) * (q[2] - z) < 0) { const t = (z - p[2]) / (q[2] - p[2]); ends.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, z]); } });
+      if (ends.length === 2) shape.beam(ends[0], ends[1], 0.6, "lamp");
+    }
+  }
+};
+const ifcNorth: Landmark = {
+  name: "Shanghai IFC, north tower", at: [-304, 232.5], heading: 0, clears: 12, height: 260,
+  build(shape) {
+    crystal(shape, [[-30.5, -8.5], [-19, -18.5], [2.5, -29.5], [17.5, -24], [29.5, 5], [10, 22.5], [-6.5, 29.5], [-17.5, 23], [-26.5, 5.5]], 260, [[-28, 214, 58], [152, 234, 50], [62, 178, 80], [-118, 150, 81]]);
+  },
+};
+const ifcSouth: Landmark = {
+  name: "Shanghai IFC, south tower", at: [-398, 176], heading: 0, clears: 12, height: 250,
+  build(shape) {
+    crystal(shape, [[0, -25], [16.5, -24], [23, -8], [22, 11], [4, 25], [-15.5, 24.5], [-23, 14.5], [-21.5, -18.5]], 250, [[152, 206, 58], [-28, 225, 50], [62, 146, 81], [-118, 170, 80]]);
+  },
+};
+
+/** Sassoon House, now the Peace Hotel: two wings that part like an A, a stepped front to the Bund, and a steep pyramid of green copper. */
+const peaceHotel: Landmark = {
+  name: "Peace Hotel (Sassoon House)", at: [-1508, 457], heading: 87.8, clears: [[-1580, 440], [-1560, 440], [-1560, 460], [-1580, 460]], height: 77,
+  build(shape) {
+    // The mapped block in the model's own axes: the front to the Bund at +y, Dianchi Road at -x.
+    const EAVES = 38, MIDDLE = 48;
+    const range = (outline: Plan, top: number, storeys = 4) => {
+      shape.prism(outline, 0, 7, "granite", { roof: null }).prism(outline, 7, top - 1.6, "stoneWindows", { roof: null }).prism(outline, top - 1.6, top, "limestone", { roof: "granite" });
+      // Piers up the walls, ledges across them.
+      outline.forEach(([ax, ay], i) => {
+        const [bx, by] = outline[(i + 1) % outline.length], long = Math.hypot(bx - ax, by - ay), out: [number, number] = [(by - ay) / long, (ax - bx) / long], count = Math.max(1, Math.round(long / 4.6));
+        for (let k = 0; k <= count; k++) { const t = k / count, p: [number, number] = [ax + (bx - ax) * t, ay + (by - ay) * t]; fin(shape, [0.02, top + (k % 4 ? 0 : 1.4)].map((z) => ({ p: [...p, z] as Point3, out })), k % 4 ? 0.8 : 1.4, 0.5, "limestone"); }
+        for (let k = 0; k < storeys; k++) { const z = [7, 11.5, top - 9, top - 1.6][k]; shape.beam([ax + out[0] * 0.2, ay + out[1] * 0.2, z], [bx + out[0] * 0.2, by + out[1] * 0.2, z], 0.9, "limestone"); }
+      });
+    };
+    shape.look = facadeLook("grid", 6);
+    range([[18.4, -118], [35.6, -120], [13.4, 8], [-1.4, 8]], EAVES);
+    range([[-1, 8], [-15.4, 8], [-38, -134], [-19, -128]], EAVES);
+    range([[-17, -62], [16, -62], [14, -46], [-15, -46]], EAVES - 4);
+    range([[13.6, -16], [13.6, 10], [9, 14.2], [-9.5, 14.2], [-15.5, 9], [-15.5, -16]], MIDDLE);
+    // The front steps in twice under the roof.
+    const TOWER = 56, cx = -0.8, cy = 1.4;
+    shape.box(21, 21, MIDDLE, TOWER - 1, "stoneWindows", cx, cy, { roof: null }).box(22.4, 22.4, TOWER - 1, TOWER, "limestone", cx, cy, { floor: true });
+    for (const [sx, sy] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) shape.box(3, 3, MIDDLE, TOWER + 2.4, "limestone", cx + sx * 9.8, cy + sy * 9.8, { roof: null }).box(3, 3, TOWER + 2.4, TOWER + 4, "copper", cx + sx * 9.8, cy + sy * 9.8, { top: 0.3 });
+    const square = (half: number, z: number): Point3[] => [[cx - half, cy - half, z], [cx + half, cy - half, z], [cx + half, cy + half, z], [cx - half, cy + half, z]];
+    shape.loft(square(9.6, TOWER), square(9.2, TOWER + 1.6), "copper").loft(square(9.2, TOWER + 1.6), square(1.1, 73.4), "copper").face(square(1.1, 73.4), "copper");
+    for (let k = 0; k < 4; k++) shape.beam(square(9.2, TOWER + 1.6)[k], square(1.1, 73.4)[k], 0.6, "slate");
+    shape.lathe([[1.2, 73.4], [1.2, 74.4], [0.5, 74.6], [0.4, 76], [0.02, 77]], 8, "copper", cx, cy);
+    for (let side = 0; side < 4; side++) {
+      const part = new Shape();
+      // Tall windows, and a crest of dormers at the foot of the pyramid.
+      for (const x of [-6, -2, 2, 6]) part.box(1.7, 0.3, MIDDLE + 1, TOWER - 2, "iron", x, 10.6, { roof: null });
+      for (const [x, h] of [[-4.6, 3], [0, 5], [4.6, 3]]) part.box(2.4, 3.4, TOWER, TOWER + h, "limestone", x, 8.6, { roof: null }).gable(3, 4, TOWER + h, TOWER + h + 1.8, "copper", "y", x, 8.4).box(1.1, 0.2, TOWER + 0.7, TOWER + h - 0.5, "iron", x, 10.4, { roof: null });
+      for (const z of [60, 64, 68]) { const half = 9.2 - 8.1 * (z - TOWER - 1.6) / (73.4 - TOWER - 1.6); part.box(2 * half, 0.4, z, z + 0.3, "slate", 0, half, { floor: true }); }
+      shape.add(part, cx, cy, 0, side * 90);
+    }
+    // The door to the Bund, and arches along the ground floor.
+    for (const x of [-6, 0, 6]) { onFront(shape, arch(x, 3.6, 0.1, 3.4), 14.8, "limestone"); onFront(shape, arch(x, 2.7, 0.1, 3.4), 15, "iron"); }
+    for (const x of row(5, 3.6)) onFront(shape, pane(x, 1.5, MIDDLE - 8, MIDDLE - 3), 14.35, "iron");
+    // Roof houses.
+    for (const [x, y] of [[-20, -80], [21, -76], [-24, -112], [25, -108]]) shape.box(7, 9, EAVES, EAVES + 4, "limestone", x, y, { roof: "slate" });
+  },
+};
+
+export const shanghai: readonly Landmark[] = [shanghaiTower, financialCenter, jinMao, customHouse, hsbc, ifcNorth, ifcSouth, peaceHotel];

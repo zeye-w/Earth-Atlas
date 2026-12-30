@@ -1,5 +1,5 @@
 import type { Point3 } from "../cityMesh.ts";
-import { facadeLook, type Landmark, type Shape, type Surface } from "./shape.ts";
+import { facadeLook, Shape, type Landmark, type Surface } from "./shape.ts";
 
 type Plan = [number, number][];
 type Edge = { at: [number, number]; out: [number, number] };
@@ -189,4 +189,95 @@ const chinaWorld: Landmark = {
   },
 };
 
-export const beijing: readonly Landmark[] = [citic, cctv, chinaWorld];
+/** After a cong, the ritual jade tube, square outside and round within: tiers of glass that lean out, each stepping back over the last, blocks at the corners, and the round core on top. */
+const taikang: Landmark = {
+  name: "Taikang Group Tower", at: [101.8, 137], heading: 0, clears: 15, height: 220,
+  build(shape) {
+    const LOBBY = 14, EAVES = 206, TIERS = 10, TIER = (EAVES - LOBBY) / TIERS, HX = 26, HY = 30, NOTCH = 5.4;
+    // Half the size at a height, as a share of that at the top.
+    const size = (z: number) => 0.92 + 0.07 * z / EAVES;
+    /** The square with a shallow bay down the middle of each side. */
+    const corner = (sx: number, sy: number, k: number, z: number): Point3[] => {
+      const x0 = NOTCH, x1 = HX * k, y0 = NOTCH, y1 = HY * k, loop: Plan = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+      return (sx * sy > 0 ? loop : loop.reverse()).map(([x, y]) => [sx * x, sy * y, z]);
+    };
+    const core = (k: number, z: number): Point3[] => ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as Plan).map(([x, y]) => [x * (HX * k - 2.4), y * (HY * k - 2.4), z]);
+    shape.look = facadeLook("bands", 1);
+    shape.loft(core(0.9, 0), core(0.9, LOBBY), "glaze").loft(core(0.92, LOBBY), core(1, EAVES), "glass").face(core(1, EAVES), "slate");
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      for (const [x, y] of [[HX * 0.9, HY * 0.9], [HX * 0.9, 9], [8, HY * 0.9]]) shape.box(2, 2, 0, LOBBY, "steel", sx * x, sy * y, { roof: null });
+      shape.face(corner(sx, sy, size(LOBBY), LOBBY).reverse(), "steel");
+      for (let i = 0; i < TIERS; i++) {
+        const low = LOBBY + i * TIER, high = low + TIER, lip = high - 2.6, k = size(low), wide = size(high) + 0.022;
+        const at = (z: number) => k + (wide - k) * (z - low) / (lip - low);
+        shape.loft(corner(sx, sy, k, low), corner(sx, sy, wide, lip), "paleGlass");
+        // Level grooves between the tiers and thin ledges across them.
+        shape.loft(corner(sx, sy, wide, lip), corner(sx, sy, wide, lip + 1), "white").face(corner(sx, sy, wide, lip + 1), "steel").loft(corner(sx, sy, k - 0.012, lip + 1), corner(sx, sy, size(high), high), "slate");
+        for (const t of [0.25, 0.5, 0.75]) { const z = low + (lip - low) * t; shape.loft(corner(sx, sy, at(z), z), corner(sx, sy, at(z) + 0.012, z + 0.7), "steel").face(corner(sx, sy, at(z) + 0.012, z + 0.7), "steel"); }
+      }
+      shape.face(corner(sx, sy, size(EAVES), EAVES), "slate");
+    }
+    // Bars across the bays, a strip of light at every tier.
+    for (let i = 1; i <= TIERS; i++) for (const [x, y, w, d] of [[0, 1, 2 * NOTCH, 1.2], [0, -1, 2 * NOTCH, 1.2], [1, 0, 1.2, 2 * NOTCH], [-1, 0, 1.2, 2 * NOTCH]]) {
+      const z = LOBBY + i * TIER, k = size(z); shape.box(w, d, z - 2.6, z - 1.4, "lamp", x * (HX * k - 1.9), y * (HY * k - 1.9), { floor: true });
+    }
+    // The round core.
+    shape.lathe([[21.5, EAVES], [21.5, 208]], 32, "steel").lathe([[20.6, 208], [21.4, 216.5]], 32, "paleGlass").lathe([[21.8, 216.5], [21.8, 218], [19.8, 218], [19.8, 216]], 32, "white").lathe([[20.9, 208], [21, 209]], 32, "lamp");
+    shape.box(17, 13, 217, 220, "steel");
+  },
+};
+
+/** Three square towers on two long halls: the middle one ends in a lantern of glass behind a lattice, the pair behind it in open frames. */
+const yintai: Landmark = {
+  name: "Beijing Yintai Centre", at: [-638, -279.3], heading: 0, height: 250,
+  clears: [[-722, -340], [-548, -340], [-548, -328], [-612, -326], [-612, -272], [-646, -272], [-646, -326], [-722, -328]],
+  build(shape) {
+    /** A shaft with cut-in corners, its walls a grid of stone bars: `bays` to a side. */
+    const shaft = (half: number, top: number, bays: number, storey: number): Shape => {
+      const tower = new Shape(), CUT = 2.4, inner = half - CUT;
+      tower.look = facadeLook("grid", 4);
+      tower.box(2 * inner, 2 * inner, 0, top, "glass", 0, 0, { roof: "slate" });
+      for (let turn = 0; turn < 4; turn++) {
+        const side = new Shape(), W = 2 * (half - CUT - 0.6); side.look = tower.look;
+        side.box(W, CUT, 12, top, "glass", 0, inner + CUT / 2 - 0.3, { floor: true, roof: "granite" }).box(W, CUT - 1.4, 0, 12, "glaze", 0, inner + (CUT - 1.4) / 2, { roof: null });
+        for (let i = 0; i <= bays; i++) side.box(i % 2 ? 0.7 : 1.2, 0.9, 0, top, "limestone", W * (i / bays - 0.5), half - 0.25);
+        for (let z = 12; z < top - 2; z += storey) side.box(W, 0.6, z, z + 1.1, "limestone", 0, half - 0.2, { floor: true });
+        tower.add(side, 0, 0, 0, turn * 90);
+      }
+      return tower;
+    };
+    shape.add(shaft(19, 208, 8, 8.4));
+    // The lantern: a collar, a glowing box, the lattice before it, a flat lid.
+    shape.box(35, 35, 208, 212, "slate").box(39.6, 39.6, 212, 213.6, "limestone", 0, 0, { floor: true }).box(32, 32, 213.6, 243, "lamp", 0, 0, { roof: "slate" });
+    for (let turn = 0; turn < 4; turn++) {
+      const side = new Shape();
+      for (let i = 0; i <= 6; i++) side.box(i % 3 ? 0.7 : 1.5, i % 3 ? 0.7 : 1.5, 213.6, 244, "iron", 36 * (i / 6 - 0.5), 18);
+      for (let z = 218.6; z < 243; z += 5) side.box(36, 0.7, z, z + 0.8, "iron", 0, 18, { floor: true });
+      for (const i of [0, 1, 2, 3, 4, 5]) side.box(3, 0.4, 226, 231, "gold", 36 * ((i + 0.5) / 6 - 0.5), 17.8, { floor: true });
+      shape.add(side, 0, 0, 0, turn * 90);
+    }
+    shape.box(39.6, 39.6, 244, 245.6, "limestone", 0, 0, { floor: true }).box(30, 30, 245.6, 248, "slate").box(14, 14, 248, 250, "steel");
+    for (const x of [-77.5, 83.5]) {
+      const pair = shaft(21, 174, 8, 7.4);
+      // Open frames round the roof.
+      pair.box(30, 30, 174, 180, "slate").box(18, 18, 180, 183, "steel");
+      for (let turn = 0; turn < 4; turn++) {
+        const side = new Shape();
+        for (let i = 0; i < 6; i++) side.box(1.3, 1.3, 174, 184.4, "limestone", 40 * (i / 5 - 0.5), 20);
+        side.box(41.6, 1.6, 184.4, 186, "limestone", 0, 20, { floor: true }).box(39, 0.5, 175, 176, "lamp", 0, 19.4);
+        pair.add(side, 0, 0, 0, turn * 90);
+      }
+      shape.add(pair, x, -55.5);
+    }
+    // The halls between them, with roofs of glass.
+    for (const [x0, x1, y0, y1] of [[-54.5, -20, -19.5, 19], [20, 91.5, -19.5, 19], [-56, 62, -76, -34.5]]) {
+      const x = (x0 + x1) / 2, y = (y0 + y1) / 2, w = x1 - x0, d = y1 - y0;
+      shape.look = facadeLook("grid", 1);
+      shape.box(w, d, 0, 24, "stoneWindows", x, y, { roof: null }).box(w + 0.8, d + 0.8, 24, 25.4, "limestone", x, y, { floor: true, roof: "granite" }).box(w + 0.6, d + 0.6, 6, 7, "limestone", x, y, { floor: true });
+      shape.gable(w * 0.7, d * 0.4, 25.4, 29, "glaze", "x", x, y, "steel");
+    }
+    shape.box(26, 9, 7, 8, "steel", 0, 24, { floor: true }).columns([-11, 27], [11, 27], 4, 0, 7, 0.5, "steel");
+  },
+};
+
+export const beijing: readonly Landmark[] = [citic, cctv, chinaWorld, taikang, yintai];
