@@ -96,12 +96,12 @@ def place_landmark(name, data):
 def download(kind, bounds):
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "out.geojson"
-        for attempt in range(4):
+        for attempt in range(10):
             done = subprocess.run(["overturemaps", "download", "--bbox=" + bounds, "-f", "geojson", "--type=" + kind, "-o", str(path)], capture_output=True, text=True)
             if done.returncode == 0:
                 return json.loads(path.read_text(encoding="utf-8"))["features"]
             print("  retry:", kind, done.stderr[-300:], flush=True)
-            time.sleep(15 * (attempt + 1))
+            time.sleep(min(120, 20 * (attempt + 1)))
     raise SystemExit("Overture unavailable: " + kind)
 
 

@@ -591,9 +591,9 @@ export class StreetLife {
     shade.count = 0;
     for (const name of ["saloon", "suv", "van", "saloonFar", "suvFar", "vanFar", "bus", "brolly"]) crowds[name].count = 0;
     this.avatars?.clear();
-    const car = (x: number, y: number, sin: number, cos: number, wide: number, long: number, high: number, paint: number, moving: number) => {
+    const car = (x: number, y: number, sin: number, cos: number, wide: number, long: number, high: number, paint: number, moving: number, lifted = 0, climb = 0) => {
       const kind = high > 2.6 ? "bus" : high > 1.9 ? "van" : long * 97 % 1 > 0.58 ? "suv" : "saloon", [w, l, h] = kind === "bus" ? [2.5, 11, 3.1] : kind === "van" ? [2.0, 5.4, 2.3] : kind === "suv" ? [1.9, 4.6, 1.48] : [1.85, 4.6, 1.45];
-      let z = 0, slope = 0;
+      let z = lifted, slope = Math.max(-0.9, Math.min(0.9, climb));
       if (ground) { const a = ground(x + sin * 3, y + cos * 3), b = ground(x - sin * 3, y - cos * 3); z = (a + b) / 2 + 0.05; slope = Math.max(-0.9, Math.min(0.9, (a - b) / 6)); }
       const away = Math.hypot(x - east, y - north);
       this.add(crowds[kind !== "bus" && away > FINE_CARS_M ? kind + "Far" : kind], x, y, sin, cos, wide / w, long / l, high / h, paint, z, 0, moving, slope - 2);
@@ -606,7 +606,7 @@ export class StreetLife {
       traffic.walker = this.walker; traffic.crowd = people;
       if (people) people.cars = traffic;
       const { places, bodies } = traffic;
-      for (let i = 0; i < traffic.count; i++) { const x = places[i * 4], y = places[i * 4 + 1]; if (Math.abs(x - east) < NEAR_CARS_M && Math.abs(y - north) < NEAR_CARS_M && Math.hypot(x - east, y - north) < NEAR_CARS_M) car(x, y, places[i * 4 + 2], places[i * 4 + 3], bodies[i * 4], bodies[i * 4 + 1], bodies[i * 4 + 2], bodies[i * 4 + 3], 1); }
+      for (let i = 0; i < traffic.count; i++) { const x = places[i * 4], y = places[i * 4 + 1]; if (Math.abs(x - east) < NEAR_CARS_M && Math.abs(y - north) < NEAR_CARS_M && Math.hypot(x - east, y - north) < NEAR_CARS_M) car(x, y, places[i * 4 + 2], places[i * 4 + 3], bodies[i * 4], bodies[i * 4 + 1], bodies[i * 4 + 2], bodies[i * 4 + 3], 1, traffic.lifts?.[i * 2], traffic.lifts?.[i * 2 + 1]); }
     }
     const { avatars } = this;
     if (people && avatars) {

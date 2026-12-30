@@ -61,7 +61,7 @@ self.onmessage = async (event: MessageEvent<PlanRequest>) => {
       trees = plantTrees(plan, request.trees, request.reach);
       post({ type: "plan", half: plan.half, base: plan.ground ?? null, ground, heights, outpost: outpostOf(plan, request.reach), trees, roofs }, [ground, heights, roofs.buffer as ArrayBuffer]);
       if (!plan.ground) {
-        const things = { net: buildNet(plan, STREETS_REACH_M), lamps: lampPlaces(plan, request.lamps, LAMPS_REACH_M), boats: boatPlaces(plan, 40, request.reach) };
+        const things = { net: buildNet(plan, STREETS_REACH_M, true), ...(plan.raised?.length ? { paths: buildNet(plan, STREETS_REACH_M) } : {}), lamps: lampPlaces(plan, request.lamps, LAMPS_REACH_M), boats: boatPlaces(plan, 40, request.reach) };
         post({ type: "streets", things }, [things.lamps.buffer as ArrayBuffer, things.boats.buffer as ArrayBuffer]);
       }
     } else if (request.type === "festival") {

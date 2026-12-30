@@ -1,3 +1,4 @@
+import { decksOver, raisedRoads } from "./viaducts.ts";
 import { roadWidth, unpackLine, type CityPlan } from "./cityPlan.ts";
 
 /**
@@ -90,7 +91,9 @@ export function lampPlaces(plan: CityPlan, limit: number, reach: number): Float3
   for (const rings of plan.water) taken.fill(rings.map((ring) => unpackLine(ring, plan.unit)));
   for (const [, base, , , , rings] of plan.buildings) if (base < 16) taken.fill([unpackLine(rings[0], plan.unit)]);
   const lamps: Array<[number, number, number, number]> = [], cells = new Map<string, Array<[number, number]>>();
+  const under = decksOver(raisedRoads(plan));
   const crowded = (x: number, y: number) => {
+    if (under(x, y, 2).length) return true;
     for (const dx of [-14, 0, 14]) for (const dy of [-14, 0, 14]) for (const [a, b] of cells.get(Math.floor((x + dx) / 14) + "," + Math.floor((y + dy) / 14)) ?? []) if (Math.hypot(a - x, b - y) < 14) return true;
     return false;
   };

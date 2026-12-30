@@ -1,3 +1,5 @@
+import { roadCheck } from "./cityFurniture.ts";
+import { viaductFaces } from "./viaducts.ts";
 import { eiffelTower } from "./eiffelTower.ts";
 import { orientalPearl } from "./orientalPearl.ts";
 import earcut from "earcut";
@@ -395,6 +397,16 @@ export function buildMesh(plan: CityPlan, reach: number, details = false, terrai
     for (const { points, surface, look } of placed(landmark)) model.face(points, look, surfaceTint(surface));
     chunks.set("landmark-" + i, model);
   });
+  if (plan.raised?.length) {
+    const onRoad = roadCheck(plan, reach);
+    for (const { points, surface } of viaductFaces(plan, (x, y) => !onRoad(x, y, 0.9))) {
+      const [x, y] = points[0], key = "viaduct " + Math.floor(x / CHUNK_M) + "," + Math.floor(y / CHUNK_M);
+      if (Math.hypot(x, y) > reach) continue;
+      let chunk = chunks.get(key);
+      if (!chunk) chunks.set(key, chunk = new ChunkBuilder(1 << 17));
+      chunk.face(points, 0, surfaceTint(surface));
+    }
+  }
   const finish = (builders: Map<string, ChunkBuilder>) => [...builders.values()].filter((chunk) => chunk.indices.length > 0).map((chunk) => chunk.finish());
   return [...finish(chunks), ...finish(fittings).map((chunk) => ({ ...chunk, reach: FITTINGS_SEEN_M }))];
 }

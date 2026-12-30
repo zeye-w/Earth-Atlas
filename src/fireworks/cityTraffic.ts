@@ -1,3 +1,4 @@
+import { raisedRoads } from "./viaducts.ts";
 import { drivesOnLeft, roadWidth, unpackLine, type CityPlan } from "./cityPlan.ts";
 
 /**
@@ -13,11 +14,13 @@ export interface StreetNet {
   linkStarts: Uint32Array; linkStreets: Uint32Array; linkCorners: Uint32Array;
   /** Which side is driven on: 1 right, -1 left. */
   side: number;
+  /** Height of every corner, metres, where some streets stand on viaducts. */
+  heights?: Float32Array;
 }
 
-/** Streets of kinds 0 to 4 within `reach`, joined where they share a corner. */
-export function buildNet(plan: CityPlan, reach: number): StreetNet {
-  const streets: { kind: number; width: number; points: number[]; keys: string[] }[] = [];
+/** Streets of kinds 0 to 4 within `reach`, joined where they share a corner; `aloft` with those on viaducts, after the others. */
+export function buildNet(plan: CityPlan, reach: number, aloft = false): StreetNet {
+  const streets: { kind: number; width: number; points: number[]; keys: string[]; heights?: number[] }[] = [];
   const rules: (number|undefined)[]=[];
   for (const [index,[kind,lanes,line]] of (plan.ground ? [] : plan.roads).entries()) {
     const rule=plan.trafficRules?.[index];
@@ -29,6 +32,13 @@ export function buildNet(plan: CityPlan, reach: number): StreetNet {
     const keys: string[] = [];
     for (let i = 0; i < points.length; i += 2) keys.push(Math.round(points[i]*100) + "," + Math.round(points[i + 1]*100));
     streets.push({ kind, width: roadWidth(kind, lanes), points, keys });
+  }
+  const below = streets.length;
+  if (aloft) for (const { kind, width, points, heights } of raisedRoads(plan)) {
+    if (kind > 4 || points.length < 4 || Math.hypot(points[0], points[1]) > reach || Math.hypot(points.at(-2)!, points.at(-1)!) > reach) continue;
+    rules.push(undefined);
+    // Those that only cross above one another do not meet.
+    streets.push({ kind, width, points, heights, keys: heights.map((h, i) => Math.round(points[i * 2] * 100) + "," + Math.round(points[i * 2 + 1] * 100) + (h < 0.5 ? "" : "," + Math.round(h))) });
   }
   const starts = new Uint32Array(streets.length + 1);
   streets.forEach(({ keys }, i) => { starts[i + 1] = starts[i] + keys.length; });
@@ -44,10 +54,13 @@ export function buildNet(plan: CityPlan, reach: number): StreetNet {
   }));
   const oneWay=rules.every(r=>r!==undefined) ? new Uint8Array(rules.length) : carriageways(streets);
   rules.forEach((rule,i)=>{ if (rule!==undefined) oneWay[i]=rule; });
+  // Slip roads and their bridges are driven one way, as they are drawn.
+  streets.forEach(({ kind, heights }, i) => { if (heights && kind === 4) oneWay[i] = 1; });
   return {
     points, starts, kinds: Uint8Array.from(streets, ({ kind }) => kind), widths: Float32Array.from(streets, ({ width }) => width), oneWay,
     linkStarts, linkStreets: Uint32Array.from(linkStreets), linkCorners: Uint32Array.from(linkCorners),
     side: drivesOnLeft(plan) ? -1 : 1,
+    ...(streets.length > below ? { heights: Float32Array.from(streets.flatMap(({ keys, heights }) => heights ?? keys.map(() => 0))) } : {}),
   };
 }
 
@@ -92,6 +105,8 @@ export class Traffic {
   /** Per car: east, north, and its direction's sine and cosine (clockwise from north). */
   readonly places: Float32Array;
   readonly bodies: Float32Array;
+  /** Per car, where some streets stand on viaducts: how high its road is there, and how much it climbs per metre ahead. */
+  readonly lifts: Float32Array | null;
   private readonly net: StreetNet;
   private readonly street: Uint32Array;
   private readonly corner: Uint32Array;
@@ -121,6 +136,7 @@ export class Traffic {
     this.count = Math.min(limit, Math.floor(all / 22));
     this.places = new Float32Array(this.count * 4);
     this.bodies = new Float32Array(this.count * BODY);
+    this.lifts = net.heights ? new Float32Array(this.count * 2) : null;
     this.street = new Uint32Array(this.count); this.corner = new Uint32Array(this.count); this.forward = new Int8Array(this.count);
     this.pace = new Float32Array(this.count).fill(1);
     this.done = new Float32Array(this.count); this.lane = new Float32Array(this.count);
@@ -168,6 +184,13 @@ export class Traffic {
     if (Math.hypot(x - places[at], y - places[at + 1]) > 30) share = 1;
     places[at] += (x - places[at]) * share;
     places[at + 1] += (y - places[at + 1]) * share;
+    const { heights } = this.net, { lifts } = this;
+    if (heights && lifts) {
+      const [low, high] = forward > 0 ? [heights[k], heights[k + 1]] : [heights[k + 1], heights[k]], z = low + (high - low) * Math.min(1, this.done[car] / length);
+      const near = Math.abs(z - lifts[car * 2]) > 3 ? 1 : share;
+      lifts[car * 2] += (z - lifts[car * 2]) * near;
+      lifts[car * 2 + 1] += ((high - low) / length - lifts[car * 2 + 1]) * near;
+    }
     // Turned by angle: between opposite directions there is no in-between to scale up.
     const cross = places[at + 3] * dx - places[at + 2] * dy, dot = places[at + 2] * dx + places[at + 3] * dy;
     const heading = share === 1 ? Math.atan2(dx, dy) : Math.atan2(places[at + 2], places[at + 3]) + Math.atan2(cross, dot) * share;
@@ -201,7 +224,7 @@ export class Traffic {
 
   private watch(seconds: number): void {
     const { walker, places, bodies, pace, crowd } = this, near: number[] = [];
-    for (let car = 0; car < this.count; car++) if (walker && Math.abs(places[car * 4] - walker.east) < 140 && Math.abs(places[car * 4 + 1] - walker.north) < 140) near.push(car); else pace[car] = 1;
+    for (let car = 0; car < this.count; car++) if (walker && !(this.lifts && this.lifts[car * 2] > 2.2) && Math.abs(places[car * 4] - walker.east) < 140 && Math.abs(places[car * 4 + 1] - walker.north) < 140) near.push(car); else pace[car] = 1;
     this.near = near;
     const afoot: number[] = [];
     if (walker && crowd) for (let i = 0; i < crowd.count; i++) if (crowd.crossing[i]) afoot.push(i);
