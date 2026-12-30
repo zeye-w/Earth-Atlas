@@ -8,6 +8,7 @@ import { bestLook, CITY_START, CityCamera, orbitPose, type CityOrbit } from "./c
 import { blockedLookup, CityWalk, freePlace, openHeading, roomFor, type Blocked, type Walker } from "./cityWalk.ts";
 import type { StreetSet } from "./streetPlaces.ts";
 import { WALK_REACH_M } from "./walkGrid.ts";
+import { styleOf } from "./cityStyle.ts";
 import { roofLookup, type PlanWindow } from "./cityPlan.ts";
 import type { StreetNet } from "./cityTraffic.ts";
 import type { CityMap } from "./cityScenery.ts";
@@ -243,7 +244,7 @@ export class CityContext {
     const stillLife = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const scenery = this.scenery = new CityScenery(this.viewer, frame, {
       url: launch ? site.id && `/data/launch-sites/${site.id}.json` : planUrl(site.id), terrain: mountain && terrainUrl(site.id!), onTerrain: (ground) => { if (active()) camera.setGround(ground); },
-      trees: small ? (mountain ? 9_000 : 5_000) : mountain?.trees ?? 14_000, cars: mountain?.cars ?? (small ? 700 : 2_400), lamps: small ? 1_000 : 3_500, textureSize: small ? 2048 : 4096, detailSize: small ? 1536 : 3072, reach: CITY_RADIUS_M,
+      trees: small ? (mountain ? 9_000 : 5_000) : mountain?.trees ?? 14_000, cars: mountain?.cars ?? Math.round((small ? 700 : 2_400) * (styleOf(site).cars ?? 1)), lamps: small ? 1_000 : 3_500, textureSize: small ? 2048 : 4096, detailSize: small ? 1536 : 3072, reach: CITY_RADIUS_M,
       onGround: (roofs) => {
         if (!active()) return;
         grounded = true;

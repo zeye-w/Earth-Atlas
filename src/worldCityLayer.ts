@@ -14,6 +14,7 @@ import { Texture } from "./fireworks/cityTerrain";
 import { currentRenderQuality } from "./performance";
 import { cityBudget, cityLight, cityTiles, tileCentre, type Tile } from "./worldBuildings";
 import { lifeBudget, peopleAbout } from "./worldStreetLife";
+import { styleOf } from "./fireworks/cityStyle";
 import { busyAt, localHour } from "./fireworks/streetCrowd";
 import { CLEAR } from "./fireworks/cityWeather";
 import { cityAtCamera } from "./cityViews";
@@ -116,7 +117,7 @@ function mount(viewer: Viewer, packet: CityPacket, detailed:Set<string>) {
           const poles=lights ? things.lamps?.subarray(0,detail.lamps*3) : undefined;
           people=(walks?.length??0)/5+(crossings?.length??0)/6;
           lamps=(poles?.length??0)/3;
-          streets=new CityStreets({walks,crossings,lamps:poles,net:cars ? things.net : undefined,trees:foliage},b.cars,frame,
+          streets=new CityStreets({walks,crossings,lamps:poles,net:cars ? things.net : undefined,trees:foliage},Math.round(b.cars*(styleOf({latitude:lat*180/Math.PI,longitude:lon*180/Math.PI}).cars??1)),frame,
             terrain ? (x,y)=>groundAt(terrain,x,y) : null);
           streets.streamed=true;
           streets.lifeReach=detail.reach;
