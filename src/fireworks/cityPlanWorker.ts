@@ -1,4 +1,5 @@
 import { festivePlaces, type FestivePlaces } from "./cityFestival.ts";
+import { withKnownHeights } from "../knownHeights.ts";
 import { festiveTowers } from "./festiveTowers.ts";
 import { styleOf } from "./cityStyle.ts";
 import { boatPlaces, lampPlaces } from "./cityFurniture.ts";
@@ -40,6 +41,8 @@ self.onmessage = async (event: MessageEvent<PlanRequest>) => {
         const response = await fetch(request.url);
         if (!response.ok) throw new Error("City plan HTTP " + response.status);
         plan = checkPlan(await response.json() as CityPlan);
+        const { longitude, latitude } = plan as CityPlan & { longitude?: number; latitude?: number };
+        if (longitude !== undefined && latitude !== undefined) withKnownHeights(plan, longitude, latitude);
         if (mountains) {
           const file = await mountains;
           if (!file.ok) throw new Error("Terrain HTTP " + file.status);
@@ -58,7 +61,7 @@ self.onmessage = async (event: MessageEvent<PlanRequest>) => {
       trees = plantTrees(plan, request.trees, request.reach);
       post({ type: "plan", half: plan.half, base: plan.ground ?? null, ground, heights, outpost: outpostOf(plan, request.reach), trees, roofs }, [ground, heights, roofs.buffer as ArrayBuffer]);
       if (!plan.ground) {
-        const things = { net: buildNet(plan, STREETS_REACH_M), lamps: lampPlaces(plan, request.lamps, LAMPS_REACH_M), boats: boatPlaces(plan, 40, request.reach) };
+        const things = { net: buildNet(plan, STREETS_REACH_M, true), ...(plan.raised?.length ? { paths: buildNet(plan, STREETS_REACH_M) } : {}), lamps: lampPlaces(plan, request.lamps, LAMPS_REACH_M), boats: boatPlaces(plan, 40, request.reach) };
         post({ type: "streets", things }, [things.lamps.buffer as ArrayBuffer, things.boats.buffer as ArrayBuffer]);
       }
     } else if (request.type === "festival") {

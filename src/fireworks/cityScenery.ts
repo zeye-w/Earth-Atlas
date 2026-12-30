@@ -379,7 +379,7 @@ export class CityScenery {
         this.streets = this.viewer.scene.primitives.add(new CityStreets(reply.things, this.options.cars, this.frame, this.standing)) as CityStreets;
         this.streets.show = this.visible;
         this.lamps = reply.things.lamps ?? null;
-        this.net = reply.things.net ?? null;
+        this.net = reply.things.paths ?? reply.things.net ?? null;
         this.behind();
       } else if (reply.type === "terrain") {
         const { terrain } = reply;

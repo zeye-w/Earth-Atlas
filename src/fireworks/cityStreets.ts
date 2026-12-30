@@ -7,7 +7,7 @@ import { StopLines, HALF_CYCLE, AMBER, TURN, peopleAbout } from "../worldStreetL
 import { BODY, Traffic, type StreetNet } from "./cityTraffic.ts";
 
 /** What stands and moves in the streets, from the worker: lamps as x, y, heading; boats as x, y, heading, length. */
-export interface StreetThings { walks?:Float32Array; crossings?:Float32Array; net?: StreetNet; lamps?: Float32Array; boats?: Float32Array; /** x, y, height, tone from 0 to 1. */ trees?: Float32Array }
+export interface StreetThings { /** The streets on the ground only, for those on foot, where `net` has viaducts too. */ paths?: StreetNet; walks?:Float32Array; crossings?:Float32Array; net?: StreetNet; lamps?: Float32Array; boats?: Float32Array; /** x, y, height, tone from 0 to 1. */ trees?: Float32Array }
 
 /** Surfaces, told apart in the shader. */
 const PAINT = 0, WINDOW = 1, WHITE_LIGHT = 2, RED_LIGHT = 3, METAL = 4, LAMP = 5, SHADE = 6, LEAVES = 7, BARK = 8, NEEDLES = 9;
@@ -449,6 +449,7 @@ export class CityStreets {
   /** How high each thing stands, and for those that drive how steep the way ahead is. */
   private lift(places: Float32Array, out: Float32Array, slopes = true): Float32Array {
     const { ground } = this;
+    if (!ground && this.traffic?.lifts && places === this.traffic.places) { out.set(this.traffic.lifts); return out; }
     if (ground) for (let i = 0; i < places.length / 4; i++) {
       const [x, y, sin, cos] = [places[i * 4], places[i * 4 + 1], places[i * 4 + 2], places[i * 4 + 3]];
       if (slopes) { const ahead = ground(x + sin * 3, y + cos * 3), behind = ground(x - sin * 3, y - cos * 3); out[i * 2] = (ahead + behind) / 2 + 0.12; out[i * 2 + 1] = (ahead - behind) / 6; }
@@ -467,7 +468,7 @@ export class CityStreets {
       const indexBuffer = Buffer.createIndexBuffer({ context, typedArray: Uint32Array.from(model.indices), usage: BufferUsage.STATIC_DRAW, indexDatatype: IndexDatatype.UNSIGNED_INT });
       const float = { componentDatatype: ComponentDatatype.FLOAT }, vertex = { ...float, vertexBuffer: shape, strideInBytes: 36 }, instance = { ...float, componentsPerAttribute: 4, strideInBytes: 16, offsetInBytes: 0, instanceDivisor: 1 };
       const lifts = this.lift(places, new Float32Array(places.length / 2), slope || usage === BufferUsage.STREAM_DRAW), raised = Buffer.createVertexBuffer({ context, typedArray: lifts, usage });
-      if (this.ground && usage === BufferUsage.STREAM_DRAW) this.lifts = { data: lifts, buffer: raised as Moving };
+      if ((this.ground || this.traffic?.lifts) && usage === BufferUsage.STREAM_DRAW) this.lifts = { data: lifts, buffer: raised as Moving };
       const renderState = RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }), uniformMap = { u_clock:()=>this.clock, u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_gap: () => this.onFoot ? 4 : 130, u_strung: () => this.strung, u_sunLocal: () => this.sunLocal, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1 };
       const middle = Matrix4.getTranslation(this.frame, new Cartesian3());
       const all = (groves ?? [null]).map((grove) => {

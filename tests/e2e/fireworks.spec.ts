@@ -29,7 +29,7 @@ function centralSparkPixels(png: Buffer): number {
       row[i] = (raw[start + 1 + i] + prediction) & 255;
     }
     // The sky only: warm street lamps below the skyline pass for sparks.
-    if (y > height * 0.12 && y < height * 0.44) for (let x = Math.ceil(width * 0.3); x < width * 0.7; x++) {
+    if (y > height * 0.12 && y < height * 0.39) for (let x = Math.ceil(width * 0.3); x < width * 0.7; x++) {
       const i = x * channels, r = row[i], g = row[i + 1], b = row[i + 2];
       if (r > 180 && b > 100 && r > g * 1.15) count++;
     }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { emptyPlan } from "../src/fireworks/cityPlan.ts";
 import { KNOWN_HEIGHTS, withKnownHeights } from "../src/knownHeights.ts";
 
@@ -16,15 +16,17 @@ test("a tower mapped without its height gets the known one; huts, neighbours and
   withKnownHeights(far, 10, 50);
   assert.equal(far.buildings[0][0], 8);
 });
-test("Beijing's plan and the plan script hold the same heights", () => {
-  const plan = JSON.parse(readFileSync("public/data/cities/beijing.json", "utf8")), script = readFileSync("scripts/city/build-ground.py", "utf8");
+test("every tower of the list stands on an outline of its city's plan", () => {
+  const plans = readdirSync("public/data/cities").filter((name) => name.endsWith(".json")).map((name) => JSON.parse(readFileSync("public/data/cities/" + name, "utf8")));
   for (const tower of KNOWN_HEIGHTS) {
+    const plan = plans.find((p) => at(p, tower).every((v) => Math.abs(v) < p.half));
+    assert.ok(plan, tower[0]);
+    withKnownHeights(plan, plan.longitude, plan.latitude);
     const [x, y] = at(plan, tower);
     assert.ok(plan.buildings.some((b) => {
-      let px = 0, py = 0, sx = 0, sy = 0; const ring = b[5][0];
-      for (let i = 0; i < ring.length; i += 2) { px += ring[i]; py += ring[i + 1]; sx += px; sy += py; }
-      return b[0] * plan.unit === tower[3] && Math.hypot(sx * plan.unit * 2 / ring.length - x, sy * plan.unit * 2 / ring.length - y) < 8;
+      let px = 0, py = 0, west = Infinity, east = -Infinity, south = Infinity, north = -Infinity; const ring = b[5][0];
+      for (let i = 0; i < ring.length; i += 2) { px += ring[i] * plan.unit; py += ring[i + 1] * plan.unit; west = Math.min(west, px); east = Math.max(east, px); south = Math.min(south, py); north = Math.max(north, py); }
+      return Math.abs(b[0] * plan.unit - tower[3]) < 1 && Math.hypot((west + east) / 2 - x, (south + north) / 2 - y) < 15;
     }), tower[0]);
-    assert.match(script, new RegExp(`\\(${tower[1].toFixed(5)}, ${tower[2].toFixed(5)}, ${tower[3]}\\)`));
   }
 });

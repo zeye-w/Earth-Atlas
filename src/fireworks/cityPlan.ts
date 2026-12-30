@@ -1,3 +1,4 @@
+import { deckBlocks, decksOver, raisedRoads } from "./viaducts.ts";
 import { styleOf } from "./cityStyle.ts";
 /**
  * The ground of the 3D city: a plan drawn from OpenStreetMap roads, water and
@@ -21,6 +22,8 @@ export interface CityPlan {
   /** Indexed with roads. 1 is one way, 0 two way, -1 excludes motor traffic. */
   trafficRules?: (number | undefined)[];
   footways?: number[][];
+  /** Roads that stand above the ground (viaducts.ts), as `roads`, with the height of every corner (units). They are not among `roads`. */
+  raised?: [number, number, number[], number[]][];
   rails: number[][];
   /** Mapped trees, as one packed line. */
   trees?: number[];
@@ -116,6 +119,14 @@ function strokeRoads(context: Canvas2D, plan: CityPlan, kinds: readonly number[]
     context.stroke();
   }
   context.setLineDash([]);
+}
+
+function strokeRaised(context: Canvas2D, plan: CityPlan, style: (kind: number) => string, window: PlanWindow, wide: (width: number) => number) {
+  for (const { kind, width, points } of raisedRoads(plan)) {
+    context.strokeStyle = style(kind); context.lineWidth = wide(width);
+    if (!inWindow(points, window, context.lineWidth)) continue;
+    context.beginPath(); trace(context, points, false); context.stroke();
+  }
 }
 
 /** No trees this near a launch pad (metres). */
@@ -391,6 +402,8 @@ export function drawPlan(plan: CityPlan, size: number, window = wholePlan(plan))
     if (!inWindow(points, window, 4)) continue;
     context.beginPath(); trace(context, points, false); context.stroke();
   }
+  // Bare ground under the viaducts.
+  strokeRaised(context, plan, () => "#85847f", window, (width) => width + 3);
   // Pavements first, all of them, so that crossings stay open.
   strokeRoads(context, plan, [5], "#8b8b88", window, roadWidth);
   // A kerb, then the pavement inside it.
@@ -424,6 +437,7 @@ export function drawMap(plan: CityPlan, size: number, window = wholePlan(plan), 
   strokeRoads(context, plan, [5], "#4c5661", window, wide(0));
   strokeRoads(context, plan, [4, 3], "#78838f", window, wide(0));
   strokeRoads(context, plan, [2, 1, 0], "#a9b3bd", window, wide(0));
+  strokeRaised(context, plan, (kind) => kind > 2 ? "#78838f" : "#a9b3bd", window, (width) => Math.max(width * 1.15, least));
   return canvas;
 }
 
@@ -438,11 +452,12 @@ export function drawLight(plan: CityPlan, size: number, shadow: readonly [number
   strokeRoads(context, plan, [4, 3, 2, 1, 0], "rgb(0,0,26)", window, (kind, lanes) => roadWidth(kind, lanes) * 3.2);
   strokeRoads(context, plan, [4, 3], "rgb(0,0,60)", window, roadWidth);
   strokeRoads(context, plan, [2, 1, 0], "rgb(0,0,125)", window, roadWidth);
-  const outlines = plan.buildings.map((building) => unpackLine(building[5][0], plan.unit));
+  // The decks of viaducts cast shadows as buildings do.
+  const solids = [...plan.buildings, ...deckBlocks(plan)], outlines = solids.map((building) => unpackLine(building[5][0], plan.unit));
   for (const [width, level] of [[16, 45], [7, 70]]) {
     context.strokeStyle = `rgb(0,${level},0)`; context.lineWidth = width;
     // One path each: a single path of them all takes minutes to stroke.
-    outlines.forEach((outline, index) => { if (plan.buildings[index][1] < 6 && inWindow(outline, window, 16)) { context.beginPath(); trace(context, outline, true); context.stroke(); } });
+    outlines.forEach((outline, index) => { if (solids[index][1] < 6 && inWindow(outline, window, 16)) { context.beginPath(); trace(context, outline, true); context.stroke(); } });
   }
   // The dim ground under a tree, and its shadow.
   for (const { x, y, height } of trees) {
@@ -455,7 +470,7 @@ export function drawLight(plan: CityPlan, size: number, shadow: readonly [number
     context.fillStyle = "rgb(255,0,0)";
     outlines.forEach((ground, index) => {
       // From where the underside's shadow falls to where the top's does.
-      const [top, base] = plan.buildings[index], reach = (top - base) * plan.unit, dx = shadow[0] * reach, dy = shadow[1] * reach;
+      const [top, base] = solids[index], reach = (top - base) * plan.unit, dx = shadow[0] * reach, dy = shadow[1] * reach;
       if (!inWindow(ground, window, Math.hypot(...shadow) * top * plan.unit)) return;
       const outline = base ? ground.map((value, i) => value + shadow[i % 2] * base * plan.unit) : ground;
       context.beginPath();
@@ -543,6 +558,8 @@ export function plantTrees(plan: CityPlan, limit: number, reach: number, streame
   context.fillStyle = "#f00";
   for (const [, base, , , , rings] of plan.buildings) if (base < 6) { context.beginPath(); trace(context, unpackLine(rings[0], plan.unit), true); context.fill(); }
   strokeRoads(context, plan, [5, 4, 3, 2, 1, 0], "#f00", wholePlan(plan), roadWidth);
+  // Nor under a viaduct, or with its crown through the deck.
+  strokeRaised(context, plan, () => "#f00", wholePlan(plan), (width) => width + 7);
   const mask = context.getImageData(0, 0, size, size).data;
   const at = (x: number, y: number, channel: number) => {
     const column = Math.floor((x + plan.half) * scale), row = Math.floor((y + plan.half) * scale);
@@ -552,8 +569,8 @@ export function plantTrees(plan: CityPlan, limit: number, reach: number, streame
   // Launch pads stand clear, and roads in open country are not avenues.
   const inside = (x: number, y: number) => { const away = Math.hypot(x, y); return away < reach && (!plan.ground || away > PAD_OPEN_M); };
   const street: Tree[] = [], park: Tree[] = [];
-  const mapped = unpackLine(plan.trees ?? [], plan.unit);
-  for (let i = 0; i < mapped.length; i += 2) if (inside(mapped[i], mapped[i + 1]) && (!streamed || at(mapped[i],mapped[i+1],0)<125)) street.push({ x: mapped[i], y: mapped[i + 1], height: 7 + random() * 6, tone: random() });
+  const under = decksOver(raisedRoads(plan)), mapped = unpackLine(plan.trees ?? [], plan.unit);
+  for (let i = 0; i < mapped.length; i += 2) if (inside(mapped[i], mapped[i + 1]) && !under(mapped[i], mapped[i + 1], 2.5).length && (!streamed || at(mapped[i],mapped[i+1],0)<125)) street.push({ x: mapped[i], y: mapped[i + 1], height: 7 + random() * 6, tone: random() });
   const mappedCount=street.length;
   const sample=(trees:Tree[],count:number)=>Array.from({length:Math.min(count,trees.length)},(_,i)=>trees[Math.floor(i*trees.length/Math.min(count,trees.length))]);
   if (streamed && mappedCount>=limit) return sample(street,limit);
