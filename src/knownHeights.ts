@@ -3,7 +3,7 @@ import type { CityPlan } from "./fireworks/cityPlan.ts";
 /**
  * Towers whose outline is on the map but not their height, so that they would stand there as sheds:
  * middle of the outline (degrees), metres. For the city models and the global scene.
- * Beijing's CBD core, as reported when they were completed.
+ * Beijing's CBD core, as reported when they were completed; Tokyo's as published, over the whole of its block.
  */
 export const KNOWN_HEIGHTS: readonly (readonly [name: string, longitude: number, latitude: number, height: number])[] = [
   ["Sunshine Financial Center (Z2a)", 116.45731, 39.91081, 243],
@@ -12,6 +12,7 @@ export const KNOWN_HEIGHTS: readonly (readonly [name: string, longitude: number,
   ["Dajia Future Center (Z5)", 116.45740, 39.90896, 160],
   ["Vision Place (Z6)", 116.45853, 39.90893, 160],
   ["Taikang Group Tower (Z12)", 116.46169, 39.90993, 220],
+  ["Tokyo Midtown Yaesu", 139.76907, 35.67925, 240],
 ];
 /** As tall as a map without heights makes a building at most, metres; and how far its middle may lie from ours. */
 const UNTOLD_M = 30, NEAR_M = 15;

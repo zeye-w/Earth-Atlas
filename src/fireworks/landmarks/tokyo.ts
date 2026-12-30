@@ -220,4 +220,137 @@ const dietBuilding: Landmark = {
   },
 };
 
-export const tokyo: readonly Landmark[] = [tokyoTower, tokyoStation, dietBuilding];
+/** The glass hall: a ship's hull of glass 208 m long and barely 32 m wide, pointed at both ends, under a roof ribbed like a keel. The four theatres beside it stay as mapped. */
+const internationalForum: Landmark = {
+  name: "Tokyo International Forum, Glass Hall", at: [-259, -508.3], heading: 33.6, clears: 24, height: 60,
+  build(shape) {
+    const HALF = 104, WIDE = 16.6, PARTS = 26, WALL = 50, EDGE = 54;
+    const w = (t: number) => WIDE * (1 - t * t) + 0.25;
+    /** One loop around the hall; `grow` widens it. */
+    const loop = (z: number, grow = 1): Point3[] => [
+      ...Array.from({ length: PARTS + 1 }, (_, i): Point3 => { const t = 2 * i / PARTS - 1; return [w(t) * grow, t * HALF * (0.99 + grow * 0.01), z]; }),
+      ...Array.from({ length: PARTS + 1 }, (_, i): Point3 => { const t = 1 - 2 * i / PARTS; return [-w(t) * grow, t * HALF * (0.99 + grow * 0.01), z]; })];
+    shape.look = facadeLook("grid", 7);
+    shape.loft(loop(0), loop(3.5), "granite").loft(loop(3.5), loop(WALL), "paleGlass").loft(loop(WALL), loop(EDGE, 1.1), "white").loft(loop(EDGE, 1.1), loop(EDGE + 1.2, 1.1), "steel");
+    // Uprights and rails on the glass.
+    const foot = loop(0.1, 1.012), head = loop(WALL, 1.012);
+    foot.forEach((p, i) => { if (i % (PARTS + 1) !== PARTS) shape.beam(p, head[i], 0.6, "white"); });
+    for (const z of [3.5, 13, 22.5, 32, 41]) { const rail = loop(z, 1.012); shape.cable([...rail, rail[0]], z < 4 ? 0.8 : 0.45, "white"); }
+    // The roof: glass between ribs that rise to a spine.
+    const crest = (t: number) => EDGE + 1.2 + 4.3 * (1 - t * t), at = (i: number) => 2 * i / PARTS - 1;
+    for (let i = 0; i < PARTS; i++) for (const side of [1, -1]) {
+      const [a, b] = [at(i), at(i + 1)], half = (t: number) => side * w(t) * 1.1, tri = (points: Point3[]) => shape.face(side > 0 ? points : points.reverse(), "glaze");
+      tri([[0, a * HALF, crest(a)], [half(a), a * HALF, EDGE + 1.2], [half(b), b * HALF, EDGE + 1.2]]); tri([[0, a * HALF, crest(a)], [half(b), b * HALF, EDGE + 1.2], [0, b * HALF, crest(b)]]);
+      shape.beam([half(a), a * HALF, EDGE + 1.4], [0, a * HALF, crest(a) + 0.2], 0.7, "white");
+      if (i % 2) shape.beam([half(a), a * HALF, EDGE + 1.4], [0, b * HALF, crest(b) + 0.2], 0.35, "steel");
+    }
+    shape.cable(Array.from({ length: PARTS + 1 }, (_, i): Point3 => [0, at(i) * HALF, crest(at(i)) + 0.2]), 1.1, "white");
+    // Lamps along the edge.
+    for (const side of [1, -1]) shape.cable(Array.from({ length: PARTS + 1 }, (_, i): Point3 => [side * w(at(i)) * 1.06, at(i) * HALF, WALL + 1.6]), 0.5, "lamp");
+  },
+};
+
+/** A tiled roof as on temples and castles: eaves that flatten outwards on all four sides, a gable above them. */
+function tiledRoof(shape: Shape, wide: number, deep: number, eaves: number, ridge: number, along: "x" | "y", x = 0, y = 0): void {
+  const rect = (w: number, d: number, z: number) => boxOutline(w, d, x, y).map(([px, py]): Point3 => [px, py, z]), rise = ridge - eaves;
+  const inset = Math.min(wide, deep), low = rect(wide, deep, eaves + 0.5), mid = rect(wide - inset * 0.24, deep - inset * 0.24, eaves + 0.5 + rise * 0.17), high = rect(wide - inset * 0.42, deep - inset * 0.42, eaves + 0.5 + rise * 0.36);
+  shape.box(wide, deep, eaves, eaves + 0.5, "white", x, y, { floor: true, roof: null }).loft(low, mid, "slate").loft(mid, high, "slate");
+  const w = wide - inset * 0.42, d = deep - inset * 0.42, foot = high[0][2];
+  shape.gable(w, d, foot, ridge, "slate", along, x, y, "white");
+  // The ridge with its end tiles, bargeboards on the gables, courses of tiles down the slopes.
+  const long = along === "x" ? w : d, across = along === "x" ? d : w, p = (u: number, v: number, z: number): Point3 => along === "x" ? [x + u, y + v, z] : [x + v, y + u, z];
+  shape.beam(p(-long / 2 - 0.5, 0, ridge + 0.2), p(long / 2 + 0.5, 0, ridge + 0.2), 0.9, "iron");
+  for (const end of [-1, 1]) {
+    shape.beam(p(end * (long / 2 + 0.2), 0, ridge + 0.1), p(end * (long / 2 + 0.2), 0, ridge + 1.7), 0.9, "iron", 0.4);
+    for (const side of [-1, 1]) shape.beam(p(end * (long / 2 + 0.15), 0, ridge - 0.1), p(end * (long / 2 + 0.15), side * across / 2, foot + 0.1), 0.6, "slate");
+  }
+  const count = Math.round(long / 2.2);
+  for (let i = 1; i < count; i++) for (const side of [-1, 1]) shape.beam(p(long * (i / count - 0.5), 0, ridge), p(long * (i / count - 0.5), side * across / 2, foot), 0.28, "iron");
+}
+
+/** The Kabuki theatre in front of its office tower (as mapped): white walls, a great curved gable over the door, a pointed one above, and two wings with roofs of their own. */
+const kabukiza: Landmark = {
+  name: "Kabuki-za", at: [70.6, -1300.5], heading: 228.7, clears: [[100, -1309], [115, -1309], [115, -1295], [100, -1295]], height: 28,
+  build(shape) {
+    /** White walls on granite, dark posts, rows of lattice windows. */
+    const hall = (wide: number, deep: number, top: number, x: number, y: number, bays: number, rows: readonly number[]) => {
+      shape.box(wide, deep, 0, 1.6, "granite", x, y).box(wide - 0.3, deep - 0.3, 1.6, top, "white", x, y, { roof: null });
+      for (let i = 0; i <= bays; i++) shape.box(0.6, 0.35, 1.6, top, "granite", x + (wide - 0.6) * (i / bays - 0.5), y + deep / 2, { roof: null });
+      for (const z of rows) for (let i = 0; i < bays; i++) shape.box(wide / bays * 0.62, 0.25, z, z + 2.1, "iron", x + wide * ((i + 0.5) / bays - 0.5), y + deep / 2).box(wide / bays * 0.62 + 0.5, 0.4, z - 0.4, z, "granite", x + wide * ((i + 0.5) / bays - 0.5), y + deep / 2, { floor: true });
+      shape.box(wide + 0.3, deep + 0.3, top - 0.9, top - 0.4, "granite", x, y, { floor: true });
+    };
+    // The house itself under a broad roof, a side wing along the lane.
+    hall(58, 20, 16, 0, -2, 14, [10, 13]); tiledRoof(shape, 62, 24, 16, 26.3, "x", 0, -2);
+    hall(11, 56, 11, -25, -40, 2, []); tiledRoof(shape, 13.4, 59, 11, 16.5, "y", -25, -40);
+    for (let y = -64; y < -14; y += 5) shape.box(0.3, 2.4, 5, 8.4, "iron", -30.5, y);
+    // The wings at either end stand forward, their gables to the street.
+    for (const x of [-23.4, 23.4]) { hall(13, 14, 13, x, 4, 4, [3, 6.4, 9.4]); tiledRoof(shape, 16.4, 17, 13, 21.6, "y", x, 4); }
+    // Lean-to eaves along the front between them.
+    shape.box(34, 7, 0, 7.6, "white", 0, 9.4, { roof: null });
+    const lean = (y0: number, y1: number, low: number, high: number, wide: number) => shape.face([[wide / 2, y1, low], [-wide / 2, y1, low], [-wide / 2, y0, high], [wide / 2, y0, high]], "slate").box(wide, 0.4, low - 0.5, low, "white", 0, y1 - 0.2, { floor: true });
+    lean(8, 15.2, 7.8, 10.2, 34);
+    // The pointed gable in the middle of the great roof.
+    shape.box(18, 6, 10, 17.4, "white", 0, 8, { roof: null }); for (const x of [-7.5, -4.5, -1.5, 1.5, 4.5, 7.5]) shape.box(1.9, 0.25, 12, 15.6, "iron", x, 11.1);
+    shape.box(21, 9, 17.4, 17.9, "white", 0, 7.8, { floor: true, roof: null }).gable(21, 9, 17.9, 24.4, "slate", "y", 0, 7.8, "white").beam([0, 0, 24.5], [0, 12.6, 24.5], 0.9, "iron");
+    for (const side of [-1, 1]) shape.beam([0, 12.4, 24.5], [side * 10.8, 12.4, 17.7], 0.9, "slate");
+    shape.beam([0, 12.5, 24.4], [0, 12.5, 26.2], 0.9, "iron", 0.4);
+    shape.face(ringOutline(1.1, 12).map(([a, z]): Point3 => [-a, 12.42, 20.4 + z]), "gold");
+    // The way in: posts, lanterns, a purple-dark curtain, and the gable that swells and curls out at the ends.
+    shape.box(17, 0.4, 0.6, 6.4, "iron", 0, 13.1).box(17, 0.3, 5, 6.6, "orange", 0, 17.4);
+    shape.columns([-9, 17.6], [9, 17.6], 4, 0, 7.4, 0.45, "granite").columns([-9, 13.4], [9, 13.4], 4, 0, 7.4, 0.45, "granite");
+    for (const x of [-7.4, -5.6, -3.8, 3.8, 5.6, 7.4]) shape.lathe([[0.3, 3.2], [0.55, 3.6], [0.55, 4.6], [0.3, 5]], 8, "lamp", x, 17.9);
+    const curve = Array.from({ length: 17 }, (_, i): [number, number] => { const u = i / 8 - 1; return [u * 11.6, 7.6 + 3.9 * Math.cos(u * Math.PI / 2) ** 2 * (1 + 0.15 * u * u) + 0.5 * Math.max(0, Math.abs(u) - 0.8) * 5]; });
+    curve.slice(0, -1).forEach(([a, z], i) => {
+      const [b, y] = curve[i + 1], [back, front] = [9, 19.2];
+      shape.face([[a, back, z], [b, back, y], [b, front, y], [a, front, z]], "copper").face([[b, front, y - 0.7], [b, back, y - 0.7], [a, back, z - 0.7], [a, front, z - 0.7]], "white");
+      shape.face([[b, front, y - 0.7], [a, front, z - 0.7], [a, front, z], [b, front, y]], "gold").face([[b, front - 0.5, 7], [a, front - 0.5, 7], [a, front - 0.5, z - 0.7], [b, front - 0.5, y - 0.7]], "white");
+    });
+    for (const side of [0, 16]) { const [x, z] = curve[side]; shape.box(0.3, 10.2, z - 0.7, z, "gold", x, 14.1); }
+    shape.beam([0, 9, 11.7], [0, 19.4, 11.7], 0.8, "iron").box(1.8, 0.3, 8.4, 9.8, "gold", 0, 18.9);
+    // Red lanterns under the lean-to, posters by the doors.
+    for (const x of [-15.5, -13, 13, 15.5]) shape.box(1.7, 0.2, 1.8, 5, "gold", x, 13.05);
+    shape.cable([[-16.8, 14.6, 6.9], [16.8, 14.6, 6.9]], 0.5, "lamp");
+  },
+};
+
+/** The clock house on the Ginza crossing: a granite front bent round the corner, tall windows between piers, and the clock on its own little tower. */
+const wako: Landmark = {
+  name: "Wako clock building, Ginza", at: [-186.5, -1062], heading: 180, clears: [[-190, -1075], [-182, -1075], [-182, -1063], [-190, -1063]], height: 41,
+  build(shape) {
+    // From the back round to the street corner at +y, which is rounded.
+    const outline: [number, number][] = [[-20.5, -0.5], [4, -22.5], [23, -1.5], [9.5, 11.2], [6.6, 13.1], [3, 14.2], [-0.8, 14.5], [-4.6, 13.9], [-7.8, 12.4], [-10, 10.4]];
+    const EAVES = 25.5, TOP = 30;
+    shape.look = facadeLook("grid", 3);
+    const grown = (by: number) => outline.map(([x, y]): [number, number] => [x * by, y * by]);
+    shape.prism(outline, 0, 6.6, "limestone", { roof: null }).prism(outline, 6.6, EAVES, "limestone", { roof: null });
+    shape.prism(grown(1.02), 6.2, 7.2, "limestone", { floor: true }).prism(grown(1.045), EAVES - 0.4, EAVES + 0.8, "limestone", { floor: true }).prism(grown(1.02), EAVES - 1.6, EAVES - 0.8, "marble", { floor: true }).prism(grown(0.95), EAVES + 0.8, TOP - 0.6, "limestone", { roof: null }).prism(grown(0.97), TOP - 0.6, TOP, "marble", { floor: true, roof: "granite" });
+    outline.forEach(([ax, ay], i) => {
+      const [bx, by] = outline[(i + 1) % outline.length], long = Math.hypot(bx - ax, by - ay), nx = (by - ay) / long, ny = (ax - bx) / long, count = Math.max(1, Math.round(long / 3.9)), pier = long / count;
+      const flat = (u: number, half: number, low: number, high: number, out: number, surface: Surface) => { const p = (v: number, z: number): Point3 => [ax + (bx - ax) * v / long + nx * out, ay + (by - ay) * v / long + ny * out, z]; shape.face([p(u - half, low), p(u + half, low), p(u + half, high), p(u - half, high)], surface); };
+      for (let k = 0; k < count; k++) {
+        const u = pier * (k + 0.5);
+        // A shop window, then two storeys of tall lights, a row of small ones, the attic.
+        flat(u, pier * 0.38, 0.8, 5.4, 0.12, "marble"); flat(u, pier * 0.32, 1, 5.1, 0.24, i > 1 ? "lamp" : "iron");
+        flat(u, pier * 0.3, 8, 20.6, 0.14, "iron");
+        for (const z of [12, 16.2]) flat(u, pier * 0.3, z, z + 0.9, 0.26, "copper");
+        flat(u, pier * 0.24, 21.6, 23.4, 0.14, "iron");
+        for (const v of [pier * k + 0.35, pier * (k + 1) - 0.35]) { const x = ax + (bx - ax) * v / long, y = ay + (by - ay) * v / long; shape.beam([x + nx * 0.15, y + ny * 0.15, 7.2], [x + nx * 0.15, y + ny * 0.15, EAVES - 1.6], 0.65, "limestone"); }
+      }
+    });
+    // The clock tower over the corner.
+    const cx = -0.6, cy = 6.8;
+    shape.box(11.4, 11.4, TOP, TOP + 1.4, "marble", cx, cy).box(9.4, 9.4, TOP + 1.4, TOP + 2.4, "limestone", cx, cy).box(7.2, 7.2, TOP + 2.4, 37.2, "limestone", cx, cy).box(8.2, 8.2, 37.2, 37.9, "marble", cx, cy, { floor: true });
+    for (const [x, y] of boxOutline(6.8, 6.8, cx, cy)) shape.box(1.3, 1.3, TOP + 2.4, 37.2, "limestone", x, y, { roof: null }).box(0.9, 0.9, 37.9, 39, "marble", x, y, { top: 0.3 });
+    shape.lathe([[3, 37.9], [2.9, 38.6], [2.1, 39.4], [1.4, 39.7], [1.3, 40], [0.3, 40.2], [0.1, 41]], 12, "copper", cx, cy);
+    for (let side = 0; side < 4; side++) {
+      const part = new Shape(), disc = (r: number, y: number, surface: Surface) => part.face(ringOutline(r, 20).map(([a, z]): Point3 => [-a, y, 34.9 + z]), surface);
+      disc(2.05, 3.7, "copper"); disc(1.8, 3.8, "lamp");
+      for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6, c = Math.cos(a), s = Math.sin(a); part.beam([1.4 * c, 3.82, 34.9 + 1.4 * s], [1.68 * c, 3.82, 34.9 + 1.68 * s], 0.13, "iron"); }
+      // Ten past ten.
+      part.beam([0, 3.88, 34.9], [0.8, 3.88, 35.4], 0.2, "iron").beam([0, 3.9, 34.9], [-1.25, 3.9, 35.6], 0.15, "iron");
+      shape.add(part, cx, cy, 0, side * 90);
+    }
+  },
+};
+
+export const tokyo: readonly Landmark[] = [tokyoTower, tokyoStation, dietBuilding, internationalForum, kabukiza, wako];
