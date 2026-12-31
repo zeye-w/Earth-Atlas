@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { DEFAULT_ON, LAYER_INFO, LAYER_TABS, openedCounts, openedLayers } from "../src/panels/layerTabs.ts";
+import { COMMON_LAYERS, DEFAULT_ON, LAYER_INFO, LAYER_TABS, PANEL_TABS, openedCounts, openedInMore, openedLayers } from "../src/panels/layerTabs.ts";
 import { ENGLISH } from "../src/locales/en.ts";
 
 test("every layer toggle has a tab and an English chip label", () => {
@@ -34,4 +34,15 @@ test("satellites sit under Human activity, rocket launches under Experiences", (
   const layers = Object.fromEntries(Object.keys(LAYER_INFO).map((k) => [k, DEFAULT_ON.has(k)]));
   Object.assign(layers, { starlink: true, launches: true });
   assert.deepEqual(openedCounts(layers), { earth: 0, space: 0, human: 1, play: 1 });
+});
+
+test("every tab has a few common layers, and opened layers under More are counted there", () => {
+  for (const tab of PANEL_TABS) {
+    const common = [...COMMON_LAYERS].filter((key) => LAYER_INFO[key].tab === tab && key !== "paths");
+    assert.ok(common.length >= 3 && common.length <= 4, tab);
+  }
+  const layers = Object.fromEntries(Object.keys(LAYER_INFO).map((k) => [k, DEFAULT_ON.has(k)]));
+  Object.assign(layers, { quakes: true, volcanoes: true, plates: true, moon: true });
+  assert.equal(openedInMore(layers, "earth"), 2);
+  assert.equal(openedInMore(layers, "space"), 0);
 });

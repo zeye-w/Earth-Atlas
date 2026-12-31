@@ -60,6 +60,9 @@ export const LAYER_INFO: Record<LayerKey, { tab: LayerTab; label: string }> = {
 /** On in the default view; turning these on is not "opening" a layer. */
 export const DEFAULT_ON: ReadonlySet<LayerKey> = new Set(["dayNight", "atmosphere", "lights", "aurora", "geoLabels", "cities", "satellites", "realSky"]);
 
+/** The layers most visitors look for, listed first on their tab; the rest are under "More layers". */
+export const COMMON_LAYERS: ReadonlySet<LayerKey> = new Set(["clouds", "temperature", "quakes", "storms", "solarSystem", "moon", "eclipses", "flights", "satellites", "paths", "starlink", "cables"]);
+
 /** Layers the visitor has turned on beyond the default view, in panel order. */
 export function openedLayers(layers: LayerToggles): LayerKey[] {
   return (Object.keys(LAYER_INFO) as LayerKey[]).filter((key) => layers[key] && !DEFAULT_ON.has(key)
@@ -73,6 +76,10 @@ export function openedCounts(layers: LayerToggles): Record<LayerTab, number> {
   for (const key of openedLayers(layers)) counts[LAYER_INFO[key].tab]++;
   return counts;
 }
+
+/** How many of a tab's opened layers are under "More layers". */
+export const openedInMore = (layers: LayerToggles, tab: LayerTab): number =>
+  openedLayers(layers).filter((key) => LAYER_INFO[key].tab === tab && !COMMON_LAYERS.has(key)).length;
 
 const STORAGE_KEY = "terrascope.layerTab";
 

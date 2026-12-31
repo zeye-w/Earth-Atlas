@@ -35,13 +35,13 @@ interface Props {
   starlink: ConstellationStatus;
 }
 
-export function SatellitesGroup({ layers, setLayer, options, setOption, status, catalog, selectedId, timeline, records, selectedPoint, onSelectPass, trackedId, onTrack, onStopTracking, location, onLocate, starlink }: Props) {
+export function SatellitesLayer({ layers, setLayer, options, setOption, status, catalog, selectedId, timeline, records, selectedPoint, onSelectPass, trackedId, onTrack, onStopTracking, location, onLocate }: Omit<Props, "starlink">) {
   const live = useTimeSelector(timeline, (state) => state.live);
   return (
-    <LayerGroup title="SATELLITES" subtitle={t("在轨卫星")}>
+    <>
       <ToggleRow icon={<Satellite {...ICON} />} title={t("真实卫星轨道")} caption={t("公开 GP 根数 · SGP4 轨道预测")} checked={layers.satellites} onChange={(v) => setLayer("satellites", v)} />
       {layers.satellites && (
-        <div className="satellite-controls">
+        <LayerGroup title="SATELLITES" subtitle={t("跟踪与过境预测")}><div className="satellite-controls">
           <label className="satellite-path-toggle">
             <input type="checkbox" checked={layers.paths} onChange={(event) => setLayer("paths", event.target.checked)} />
             <span>{t("显示前后约 45 分钟预测轨迹")}</span>
@@ -73,8 +73,15 @@ export function SatellitesGroup({ layers, setLayer, options, setOption, status, 
           )}
           {status === "ready" && records.length > 0 && <PassPredictions records={records} selectedPoint={selectedPoint} onSelectPass={onSelectPass} location={location} onLocate={onLocate} />}
           <p className="satellite-disclaimer">{t("数据：CelesTrak GP / SGP4。位置为轨道推算，并非实时遥测；轨迹表示地固坐标系下的预测路径。")}</p>
-        </div>
+        </div></LayerGroup>
       )}
+    </>
+  );
+}
+
+export function StarlinkLayer({ layers, setLayer, starlink }: Pick<Props, "layers" | "setLayer" | "starlink">) {
+  return (
+    <>
       <ToggleRow icon={<Network {...ICON} />} title={t("星链星座")} caption={t("Starlink · CelesTrak 全部在轨根数 · SGP4")} checked={layers.starlink} onChange={(v) => setLayer("starlink", v)} />
       {layers.starlink && starlink.state !== "idle" && (
         <div className="layer-extra">
@@ -94,6 +101,6 @@ export function SatellitesGroup({ layers, setLayer, options, setOption, status, 
           )}
         </div>
       )}
-    </LayerGroup>
+    </>
   );
 }

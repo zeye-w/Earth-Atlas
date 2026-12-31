@@ -218,7 +218,7 @@ The OVATION grid covers both hemispheres. `ovalProfile(grid, "north" | "south")`
 
 **User location** comes from the browser's geolocation only when the user presses *My location* (or *Use my location* in pass predictions); if the site already has permission it is shown on load without a prompt. A blue dot (with the accuracy circle when between 200 m and 100 km) marks it. It is not sent anywhere.
 
-**Layer groups** in the left panel all start collapsed.
+**Layers** in the left panel: each tab lists its common layers (`COMMON_LAYERS` in `src/panels/layerTabs.ts`) first; the rest are grouped under *More layers*, which starts folded.
 
 ## Starlink constellation
 

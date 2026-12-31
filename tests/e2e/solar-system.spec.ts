@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mockNetwork, sceneUrl, waitForGlobe, showLayerGroup } from "./mocks";
+import { mockNetwork, sceneUrl, waitForGlobe, showLayerTab } from "./mocks";
 
 const layerPanel = (page: Page) => page.locator("#earth-layer-panel");
 
@@ -9,9 +9,7 @@ test("the solar system lists the planets, flies out to them and fast-forwards", 
   await mockNetwork(page);
   await page.goto(sceneUrl(116, 30, 20_000_000, { solarSystem: true }));
   await waitForGlobe(page);
-  await showLayerGroup(page, "SOLAR SYSTEM");
-  const details = layerPanel(page).locator("details", { has: page.locator("summary", { hasText: "SOLAR SYSTEM" }) });
-  if (!(await details.evaluate((el) => (el as HTMLDetailsElement).open))) await details.locator(":scope > summary").click();
+  await showLayerTab(page, "space");
   const list = layerPanel(page).locator(".space-list.planets li");
   await expect(list).toHaveCount(9, { timeout: 30_000 });
   await expect(list.filter({ hasText: "木星" })).toContainText(/离太阳 5\.\d+ 天文单位/);
@@ -36,9 +34,7 @@ test("in the solar system view the camera turns around the Sun, and reset gives 
   await mockNetwork(page);
   await page.goto(sceneUrl(116, 30, 20_000_000, { solarSystem: true }));
   await waitForGlobe(page);
-  await showLayerGroup(page, "SOLAR SYSTEM");
-  const details = layerPanel(page).locator("details", { has: page.locator("summary", { hasText: "SOLAR SYSTEM" }) });
-  if (!(await details.evaluate((el) => (el as HTMLDetailsElement).open))) await details.locator(":scope > summary").click();
+  await showLayerTab(page, "space");
   await layerPanel(page).getByRole("button", { name: "内太阳系" }).click();
   const sun = page.locator(".solar-labels span", { hasText: "太阳" }).first();
   const mars = page.locator(".solar-labels span", { hasText: "木星" });
@@ -70,9 +66,7 @@ test("flying to a planet shows its mapped disc, its moons and its facts; maps lo
   await mockNetwork(page);
   await page.goto(sceneUrl(116, 30, 20_000_000, { solarSystem: true }));
   await waitForGlobe(page);
-  await showLayerGroup(page, "SOLAR SYSTEM");
-  const details = layerPanel(page).locator("details", { has: page.locator("summary", { hasText: "SOLAR SYSTEM" }) });
-  if (!(await details.evaluate((el) => (el as HTMLDetailsElement).open))) await details.locator(":scope > summary").click();
+  await showLayerTab(page, "space");
   await layerPanel(page).getByRole("button", { name: "外太阳系" }).click();
   await expect(page.locator(".solar-labels span", { hasText: "海王星" })).toBeVisible({ timeout: 20_000 });
   // From out here every planet is a point: no maps fetched.
@@ -104,9 +98,7 @@ test("Pluto, Charon and the large moons are mapped spheres one can fly to; Uranu
   await mockNetwork(page);
   await page.goto(sceneUrl(116, 30, 20_000_000, { solarSystem: true }));
   await waitForGlobe(page);
-  await showLayerGroup(page, "SOLAR SYSTEM");
-  const details = layerPanel(page).locator("details", { has: page.locator("summary", { hasText: "SOLAR SYSTEM" }) });
-  if (!(await details.evaluate((el) => (el as HTMLDetailsElement).open))) await details.locator(":scope > summary").click();
+  await showLayerTab(page, "space");
   const facts = layerPanel(page).locator(".planet-facts");
   // Pluto: now a mapped sphere, with Charon over its prime meridian.
   await layerPanel(page).getByRole("button", { name: /^冥王星/ }).click();
@@ -158,9 +150,7 @@ test("the Moon can be visited from the solar system with its surface map and LOL
   await mockNetwork(page);
   await page.goto(sceneUrl(116, 30, 20_000_000, { solarSystem: true, moon: true }));
   await waitForGlobe(page);
-  await showLayerGroup(page, "SOLAR SYSTEM");
-  const details = layerPanel(page).locator("details", { has: page.locator("summary", { hasText: "SOLAR SYSTEM" }) });
-  if (!(await details.evaluate((el) => (el as HTMLDetailsElement).open))) await details.locator(":scope > summary").click();
+  await showLayerTab(page, "space");
   await layerPanel(page).getByRole("button", { name: /^\u6708\u7403/ }).click();
   const label = page.locator(".solar-labels span", { hasText: /^\u6708\u7403$/ });
   await expect(label).toBeVisible({ timeout: 30_000 });

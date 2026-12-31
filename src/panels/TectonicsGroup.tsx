@@ -20,10 +20,10 @@ interface Props {
   plateStatus: "idle" | "loading" | "ready" | "error";
 }
 
-export function TectonicsGroup({ layers, setLayer, options, setOption, quakes, quakeList, timeline, volcanoes, plateStatus }: Props) {
+export function QuakesLayer({ layers, setLayer, options, setOption, quakes, quakeList, timeline }: Omit<Props, "volcanoes" | "plateStatus">) {
   const live = useTimeSelector(timeline, (state) => state.live);
   return (
-    <LayerGroup title="TECTONICS" subtitle={t("地震与板块")}>
+    <>
       <ToggleRow icon={<Activity {...ICON} />} title={t("实时地震")} caption={t("USGS · M" + QUAKE_FEEDS[options.quakeRange].minMagnitude + "+ · 每 5 分钟更新")} checked={layers.quakes} onChange={(v) => setLayer("quakes", v)} />
       {layers.quakes && (
         <div className="layer-extra">
@@ -39,6 +39,13 @@ export function TectonicsGroup({ layers, setLayer, options, setOption, quakes, q
           <p className="layer-note">{t("圆点越大震级越高，白色描边为 24 小时内发生；点击圆点查看详情。用底部时间轴可按时间回放。")}</p>
         </div>
       )}
+    </>
+  );
+}
+
+export function TectonicsGroup({ layers, setLayer, volcanoes, plateStatus }: Pick<Props, "layers" | "setLayer" | "volcanoes" | "plateStatus">) {
+  return (
+    <LayerGroup title="TECTONICS" subtitle={t("火山与板块")}>
       <ToggleRow icon={<Triangle {...ICON} />} title={t("火山")} caption={t("Smithsonian GVP 全新世火山名录")} checked={layers.volcanoes} onChange={(v) => setLayer("volcanoes", v)} />
       {layers.volcanoes && volcanoes.status !== "idle" && (
         <div className="layer-extra">

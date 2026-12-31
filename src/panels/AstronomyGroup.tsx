@@ -55,17 +55,28 @@ interface Props {
   reveal: unknown;
 }
 
-export function AstronomyGroup(props: Props) {
+const loadingText = (failed: boolean) => (failed ? t("天文计算模块加载失败，请刷新页面重试。") : t("正在加载天文计算…"));
+
+export function MoonLayers(props: Pick<Props, "layers" | "setLayer" | "module" | "failed" | "timeline" | "selectedEclipse" | "onSelectEclipse">) {
   const { layers, setLayer, module, failed } = props;
-  const loading = failed ? t("天文计算模块加载失败，请刷新页面重试。") : t("正在加载天文计算…");
+  const loading = loadingText(failed);
   return (
-    <LayerGroup title="ASTRONOMY" subtitle={t("天文 · 月亮、日月食与流星雨")} reveal={props.reveal}>
+    <>
       <ToggleRow icon={<Moon {...ICON} />} title={t("月亮")} caption={t("月下点、能看到月亮的半球与月相 · 跟随时间轴")}
         checked={layers.moon} onChange={(v) => setLayer("moon", v)} />
       {layers.moon && <div className="layer-extra astro-section">{module ? <MoonSection module={module} timeline={props.timeline} /> : <p className="layer-status">{loading}</p>}</div>}
       <ToggleRow icon={<SunMoon {...ICON} />} title={t("日食与月食")} caption={t("未来{0}年 · 日食路径与月影动画", ECLIPSE_YEARS)}
         checked={layers.eclipses} onChange={(v) => setLayer("eclipses", v)} />
       {layers.eclipses && <div className="layer-extra astro-section">{module ? <EclipseList module={module} selected={props.selectedEclipse} onSelect={props.onSelectEclipse} /> : <p className="layer-status">{loading}</p>}</div>}
+    </>
+  );
+}
+
+export function AstronomyGroup(props: Omit<Props, "selectedEclipse" | "onSelectEclipse">) {
+  const { layers, setLayer, module, failed } = props;
+  const loading = loadingText(failed);
+  return (
+    <LayerGroup title="ASTRONOMY" subtitle={t("流星雨与今晚的天空")} reveal={props.reveal}>
       <ToggleRow icon={<Sparkle {...ICON} />} title={t("流星雨")} caption={t("十大流星雨日历 · 此刻哪里能看到")}
         checked={layers.meteors} onChange={(v) => setLayer("meteors", v)} />
       {layers.meteors && <div className="layer-extra astro-section">{module ? <ShowerList module={module} selected={props.shower} onSelect={props.onSelectShower} timeline={props.timeline} /> : <p className="layer-status">{loading}</p>}</div>}
@@ -163,7 +174,7 @@ function ShowerList({ module, selected, onSelect, timeline }: { module: Astronom
 
 type Source = { latitude: number; longitude: number; label: string };
 
-function TonightSection({ module, selectedPoint, location, onLocate, onWantModule }: Props) {
+function TonightSection({ module, selectedPoint, location, onLocate, onWantModule }: Pick<Props, "module" | "selectedPoint" | "location" | "onLocate" | "onWantModule">) {
   const [source, setSource] = useState<Source | null>(null);
   const [result, setResult] = useState<{ source: Source; at: number; tonight: Tonight } | null>(null);
   useEffect(() => {

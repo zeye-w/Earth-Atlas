@@ -82,17 +82,13 @@ function Legend() {
   </section>;
 }
 
-export function InternetGroup({ layers, setLayer, internet, live, onCableYear }: Props) {
-  const { data, datasets, dns } = internet;
+export function CablesLayer({ layers, setLayer, internet, onCableYear }: Omit<Props, "live">) {
+  const { data, datasets } = internet;
   const cableCount = data.cables?.cables.length ?? 0;
   const unnamedCables = data.cables?.cables.filter((c) => c.name.startsWith("Unnamed OSM")).length ?? 0;
   const yearsUsable = cableCount > 0 && internet.datedCables / cableCount >= MIN_DATED_SHARE;
-  const cityPositions = data.ixps?.ixps.filter((ixp) => ixp.positionSource === "city").length ?? 0;
-  const unknownPositions = data.ixps?.ixps.filter((ixp) => ixp.positionSource === null).length ?? 0;
-  const letters = new Set(internet.measuredRoots.map((r) => r.instance.letter)).size;
   return (
-    <LayerGroup title="INTERNET" subtitle={t("互联网基础设施")}>
-      <Legend />
+    <>
       <ToggleRow icon={<Cable {...ICON} />} title={t("海底光缆")} caption={t("OpenStreetMap 志愿者标注 · 覆盖不完整")} checked={layers.cables} onChange={(v) => setLayer("cables", v)} />
       {layers.cables && (
         <div className="layer-extra">
@@ -102,6 +98,18 @@ export function InternetGroup({ layers, setLayer, internet, live, onCableYear }:
             : <p className="layer-note">{t("只有{0}段标注了投产年份，暂不提供按年份浏览。OpenStreetMap 里的海底光缆由志愿者逐段标注，并不完整；白色亮点沿光缆流动，表示这是通信线路，不代表实际流量。", t(count(internet.datedCables)))}</p>)}
         </div>
       )}
+    </>
+  );
+}
+
+export function InternetGroup({ layers, setLayer, internet, live }: Omit<Props, "onCableYear">) {
+  const { data, datasets, dns } = internet;
+  const cityPositions = data.ixps?.ixps.filter((ixp) => ixp.positionSource === "city").length ?? 0;
+  const unknownPositions = data.ixps?.ixps.filter((ixp) => ixp.positionSource === null).length ?? 0;
+  const letters = new Set(internet.measuredRoots.map((r) => r.instance.letter)).size;
+  return (
+    <LayerGroup title="INTERNET" subtitle={t("互联网基础设施")}>
+      <Legend />
       <ToggleRow icon={<Network {...ICON} />} title={t("互联网交换中心")} caption={t("Wikidata 收录 · 远少于实际数量")} checked={layers.ixps} onChange={(v) => setLayer("ixps", v)} />
       {layers.ixps && <p className="layer-status" role="status">{t(status(datasets.ixps, count(data.ixps?.ixps.length ?? 0) + " 个交换中心（其中 " + count(cityPositions) + " 个位置按城市推算）"))}</p>}
       {layers.ixps && datasets.ixps === "ready" && <p className="internet-position-key"><span>{t("● 条目坐标")}</span><span>{t("○ 城市推算{0}", t(count(cityPositions)))}</span>{unknownPositions > 0 && <span>{t("来源未说明{0}", t(count(unknownPositions)))}</span>}</p>}

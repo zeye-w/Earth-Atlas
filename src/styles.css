@@ -383,6 +383,22 @@ h1.compact { margin:0 0 4px; font-size:17px; line-height:1.5; letter-spacing:-.0
 .layer-group > summary:focus-visible { outline:2px solid var(--focus); outline-offset:4px; border-radius:6px; }
 .layer-group .toggle-row:first-of-type { margin-top:14px; }
 
+/* A tab's common layers, and the fold with the rest */
+.common-layers .layer-group { margin:0 0 14px 52px; padding:10px 11px; border:1px solid var(--line); border-radius:12px; background:var(--fill); }
+.common-layers .satellite-controls { margin:11px 0 0; padding:0; border:0; background:none; }
+.more-layers { margin-top:20px; }
+.more-toggle { display:flex; align-items:center; gap:10px; width:100%; padding:11px 13px; border:1px solid var(--line); border-radius:12px; background:var(--fill); color:var(--text); text-align:left; cursor:pointer; transition:background-color .2s; }
+.more-toggle:hover { background:var(--fill-hover); }
+.more-toggle:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+.more-toggle > span { display:flex; flex:1; flex-direction:column; gap:2px; min-width:0; }
+.more-toggle strong { font-size:12px; font-weight:600; }
+.more-toggle small { font-size:10px; line-height:1.5; color:var(--text-3); }
+.more-toggle b { min-width:15px; padding:0 4px; border-radius:999px; font-size:9.5px; font-weight:600; line-height:15px; text-align:center; color:#0b0c0f; background:#8fe3ff; }
+.more-toggle svg { flex:0 0 auto; color:var(--text-3); transition:transform .2s; }
+.more-toggle[aria-expanded="false"] svg { transform:rotate(-90deg); }
+.more-layers > div[hidden] { display:none; }
+.more-layers .layer-group:first-child { border-top:0; margin-top:8px; }
+
 /* Experiences: the same groups drawn as cards, and two that start at once. */
 .experience-card { display:block; width:100%; margin-top:10px; padding:0; border:1px solid var(--line); border-radius:14px; background:var(--fill); color:var(--text); text-align:left; }
 .lead + .tab-pane { margin-top:16px; }

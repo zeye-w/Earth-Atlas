@@ -15,6 +15,7 @@ interface Props {
   setLayer: (key: keyof LayerToggles, value: boolean) => void;
   options: LayerOptions;
   setOption: <K extends keyof LayerOptions>(key: K, value: LayerOptions[K]) => void;
+  /** For CloudsLayer. */
   clouds: { status: string; time: string | null; fallbackSensors?: string[] };
   aurora: AuroraStatus;
   geomagnetic: Polled<GeomagneticState>;
@@ -25,7 +26,7 @@ interface Props {
   onViewMagnetosphere: () => void;
 }
 
-export function EarthViewGroup({ layers, setLayer, options, setOption, clouds, aurora, geomagnetic, live, trueColor, solarWind, onViewMagnetosphere }: Props) {
+export function EarthViewGroup({ layers, setLayer, options, setOption, aurora, geomagnetic, live, trueColor, solarWind, onViewMagnetosphere }: Omit<Props, "clouds">) {
   return (
     <LayerGroup title="EARTH VIEW" subtitle={t("地球视图")}>
       <ToggleRow icon={<SunMoon {...ICON} />} title={t("实时昼夜光照")} caption={t("按当前 UTC 时间计算太阳位置")} checked={layers.dayNight} onChange={(v) => setLayer("dayNight", v)} />
@@ -50,18 +51,6 @@ export function EarthViewGroup({ layers, setLayer, options, setOption, clouds, a
           <p className="layer-note">{t("极轨卫星一天内多次过境拼接而成，云是各地卫星过境时刻的云；轨道间的缝隙和极夜区域显示下方底图。当天影像仍在补全，因此\"实时\"时显示前一天。")}</p>
         </div>
       )}
-      <ToggleRow icon={<Cloud {...ICON} />} title={t("卫星云图（红外）")} caption={t("SSEC 全球合成 · NASA 区域红外备用")} checked={layers.clouds} onChange={(v) => setLayer("clouds", v)} />
-      {layers.clouds && <div className="cloud-controls">
-        <p className="thematic-note" role="status">{t(clouds.status === "fallback" ? "SSEC 全球合成暂不可用。当前显示 NASA GIBS 区域红外影像（" + (clouds.fallbackSensors?.join("、") ?? "地球静止卫星") + "）；非全球覆盖、各卫星观测时间可能不同，历史回看不使用该备用图层。" :
-          clouds.status === "loading" ? (clouds.time ? "正在更新云图 · 当前显示 " + clouds.time : "正在尝试卫星云图数据源…") :
-          clouds.status === "error" ? (clouds.time ? "云图更新失败 · 保留观测 " + clouds.time : "卫星云图数据源暂不可用；未显示模拟云图。关闭再开启可重试。") :
-          clouds.status === "nodata" ? (live ? "暂无 6 小时内的全球红外云图观测，备用图层可能仅覆盖部分区域。" : "这一时刻没有云图：SSEC 只保留最近约 30 天观测，备用区域卫星图不用于历史回看。") :
-          "观测时间 " + (clouds.time ?? "—") + (live ? "" : " · 跟随时间轴"))}</p>
-        <label className="opacity-head" htmlFor="cloud-opacity"><span>{t("云图不透明度")}</span><span>{options.cloudOpacity}%</span></label>
-        <input id="cloud-opacity" type="range" min="10" max="100" step="5" value={options.cloudOpacity} onChange={(event) => setOption("cloudOpacity", Number(event.target.value))} />
-        <p className="thematic-note">{t("亮白通常表示较冷云顶；包含地表信号，并非精确云掩膜。SSEC 为全球合成，备用 NASA GOES/Himawari 为非全球覆盖的原始红外图层，可能出现覆盖缺口与拼接边界。")}</p>
-        <a href={clouds.status === "fallback" ? "https://gibs.earthdata.nasa.gov/" : "https://www.ssec.wisc.edu/realearth/"} target="_blank" rel="noreferrer">{t(clouds.status === "fallback" ? "数据：NASA GIBS / GOES / Himawari" : "数据：SSEC / UW–Madison")}</a>
-      </div>}
       <ToggleRow icon={<Lightbulb {...ICON} />} title={t("城市夜光")} caption={t(layers.dayNight ? "NASA Black Marble 卫星夜光 · 仅夜侧" : "需开启实时昼夜光照")} checked={layers.lights} onChange={(v) => setLayer("lights", v)} />
       <ToggleRow icon={<Sparkles {...ICON} />} title={t("极光")} caption={t("NOAA OVATION 实时预报 · 南北半球 · 夜侧可见")} checked={layers.aurora} onChange={(v) => setLayer("aurora", v)} />
       {layers.aurora && !live && <p className="layer-status" role="status">{t("极光预报与 Kp 指数只有实时数据，回看其他时刻时暂不显示。")}</p>}
@@ -79,6 +68,25 @@ export function EarthViewGroup({ layers, setLayer, options, setOption, clouds, a
       <ToggleRow icon={<Mountain {...ICON} />} title={t("地理标注")} caption={t("海洋、山脉、沙漠、平原、盆地与河流 · 自动避让")} checked={layers.geoLabels} onChange={(v) => setLayer("geoLabels", v)} />
       <ToggleRow icon={<MapPin {...ICON} />} title={t("全球主要城市")} caption={t("远景自动隐藏次要城市")} checked={layers.cities} onChange={(v) => setLayer("cities", v)} />
     </LayerGroup>
+  );
+}
+
+export function CloudsLayer({ layers, setLayer, options, setOption, clouds, live }: Pick<Props, "layers" | "setLayer" | "options" | "setOption" | "clouds" | "live">) {
+  return (
+    <>
+      <ToggleRow icon={<Cloud {...ICON} />} title={t("卫星云图（红外）")} caption={t("SSEC 全球合成 · NASA 区域红外备用")} checked={layers.clouds} onChange={(v) => setLayer("clouds", v)} />
+      {layers.clouds && <div className="cloud-controls">
+        <p className="thematic-note" role="status">{t(clouds.status === "fallback" ? "SSEC 全球合成暂不可用。当前显示 NASA GIBS 区域红外影像（" + (clouds.fallbackSensors?.join("、") ?? "地球静止卫星") + "）；非全球覆盖、各卫星观测时间可能不同，历史回看不使用该备用图层。" :
+          clouds.status === "loading" ? (clouds.time ? "正在更新云图 · 当前显示 " + clouds.time : "正在尝试卫星云图数据源…") :
+          clouds.status === "error" ? (clouds.time ? "云图更新失败 · 保留观测 " + clouds.time : "卫星云图数据源暂不可用；未显示模拟云图。关闭再开启可重试。") :
+          clouds.status === "nodata" ? (live ? "暂无 6 小时内的全球红外云图观测，备用图层可能仅覆盖部分区域。" : "这一时刻没有云图：SSEC 只保留最近约 30 天观测，备用区域卫星图不用于历史回看。") :
+          "观测时间 " + (clouds.time ?? "—") + (live ? "" : " · 跟随时间轴"))}</p>
+        <label className="opacity-head" htmlFor="cloud-opacity"><span>{t("云图不透明度")}</span><span>{options.cloudOpacity}%</span></label>
+        <input id="cloud-opacity" type="range" min="10" max="100" step="5" value={options.cloudOpacity} onChange={(event) => setOption("cloudOpacity", Number(event.target.value))} />
+        <p className="thematic-note">{t("亮白通常表示较冷云顶；包含地表信号，并非精确云掩膜。SSEC 为全球合成，备用 NASA GOES/Himawari 为非全球覆盖的原始红外图层，可能出现覆盖缺口与拼接边界。")}</p>
+        <a href={clouds.status === "fallback" ? "https://gibs.earthdata.nasa.gov/" : "https://www.ssec.wisc.edu/realearth/"} target="_blank" rel="noreferrer">{t(clouds.status === "fallback" ? "数据：NASA GIBS / GOES / Himawari" : "数据：SSEC / UW–Madison")}</a>
+      </div>}
+    </>
   );
 }
 
