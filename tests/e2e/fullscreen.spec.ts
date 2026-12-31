@@ -11,7 +11,7 @@ test("a phone browser without full screen gets the bare picture instead, and the
   await mockNetwork(page);
   await page.goto("/");
   await waitForGlobe(page);
-  await page.getByRole("button", { name: "显示设置" }).click();
+  await page.getByRole("button", { name: "更多", exact: true }).click();
   await page.getByRole("button", { name: "全屏浏览" }).click();
   const back = page.getByRole("button", { name: "退出全屏" });
   await expect(back).toBeVisible();

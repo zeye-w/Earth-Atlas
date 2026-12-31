@@ -37,6 +37,7 @@ test("weather stays lazy, renders, shares and hides during history", async ({
   await expect
     .poll(() => page.evaluate(() => (window as any).__terrascope.idle(1000)))
     .toBe(true);
+  await page.getByRole("button", { name: "更多", exact: true }).click();
   await page.getByRole("button", { name: "分享当前场景", exact: true }).click();
   const shared = new URL(await page.locator("#scene-share-url").inputValue());
   const scene = JSON.parse(

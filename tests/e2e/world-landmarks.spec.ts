@@ -19,12 +19,12 @@ test("world landmarks stay lazy, recover from a failed GLB and release credits",
   });
   await page.goto("/");
   await waitForGlobe(page);
-  await page.locator("#layer-tab-button-human").click();
-  const group=page.locator("details.layer-group",{has:page.locator("summary",{hasText:"CITIES"})});
+  await page.locator("#layer-tab-button-play").click();
+  const group=page.locator("details.layer-group",{has:page.locator("summary",{hasText:"三维城市"})});
   await group.locator(":scope > summary").click();
   await group.getByRole("radio",{name:"全球三维"}).click();
   const list=group.getByRole("combobox",{name:"世界地标"});
-  await expect(list.locator("option")).toHaveCount(32);
+  await expect(list.locator("option")).toHaveCount(45);
   expect(models).toEqual([]);
   await group.getByRole("button",{name:"飞往地标"}).click();
   await expect(group.getByRole("alert")).toContainText("地标模型加载失败",{timeout:75000});

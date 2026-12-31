@@ -7,7 +7,7 @@ import { useState, useSyncExternalStore } from "react";
 import { ArrowUpRight, Building2, LocateFixed, Rotate3d } from "lucide-react";
 import { CITY_VIEWS, REGIONS, type CityView, type Region } from "../cityViews";
 import { getCityStatus, prepareCity, subscribeCityStatus } from "../fireworks/cityContext";
-import { LayerGroup, Segmented } from "../ui/controls";
+import { ICON, LayerGroup, Segmented } from "../ui/controls";
 
 const VIEW_LABELS: Record<CityView, string> = { overview: "区域俯瞰", world: "全球三维", model: "城市模型" };
 
@@ -41,7 +41,7 @@ export function CitiesGroup({ view, onView, onFlyTo, onLandmark, onCircle }: Pro
   const model = view === "model";
   const Mark = view !== "overview" ? Building2 : LocateFixed;
   return (
-    <LayerGroup title="CITIES" subtitle={t("城市快速定位")}>
+    <LayerGroup title="三维城市" subtitle="进入城市、街头漫步，或飞往世界地标" icon={<Building2 {...ICON} />}>
       <div className="city-view"><Segmented label={t("城市视图")} options={CITY_VIEWS} value={view} onChange={onView} format={(v) => VIEW_LABELS[v]} /></div>
       {view === "world" && <p className="city-view-note" role="status">{t(messages[world])}<br/>{t("建筑来自 OpenStreetMap，覆盖与高度精度因地区而异，材质和灯光为模拟效果")}</p>}
       {view==="world" && <div className="world-streets">

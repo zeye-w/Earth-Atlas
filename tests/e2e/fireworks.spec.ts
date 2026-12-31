@@ -45,8 +45,8 @@ test("fireworks can be launched and stopped without changing scientific layers",
   await page.goto("/");
   await waitForGlobe(page);
   const panel = page.locator("#earth-layer-panel");
-  await showLayerGroup(page, "EXPERIENCES");
-  const group = panel.locator("details.layer-group", { has: page.locator("summary", { hasText: "EXPERIENCES" }) });
+  await showLayerGroup(page, "烟花与太空观演");
+  const group = panel.locator("details.layer-group", { has: page.locator("summary", { hasText: "烟花与太空观演" }) });
   await group.locator(":scope > summary").click();
   await expect(group).toContainText("烟花表演");
   await group.getByRole("radio", { name: "环形" }).click();
@@ -82,8 +82,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 812 
     await waitForGlobe(page);
     const panel = page.locator("#earth-layer-panel");
     if (!(await panel.isVisible())) await page.getByRole("button", { name: "图层", exact: true }).click();
-    await showLayerGroup(page, "EXPERIENCES");
-    const group = panel.locator("details.layer-group", { has: page.locator("summary", { hasText: "EXPERIENCES" }) });
+    await showLayerGroup(page, "烟花与太空观演");
+    const group = panel.locator("details.layer-group", { has: page.locator("summary", { hasText: "烟花与太空观演" }) });
     await group.locator(":scope > summary").click();
     await group.getByRole("button", { name: "开始烟花表演" }).click();
     if (viewport.width > 760) await panel.getByRole("button", { name: "收起图层面板" }).click();
@@ -121,8 +121,8 @@ for (const mode of ["rocket", "space"] as const) {
     await page.goto("/");
     await waitForGlobe(page);
     const panel = page.locator("#earth-layer-panel");
-    await showLayerGroup(page, mode === "rocket" ? "LAUNCHES" : "EXPERIENCES");
-    const group = panel.locator("details.layer-group", { has: page.locator("summary", { hasText: mode === "rocket" ? "LAUNCHES" : "EXPERIENCES" }) });
+    await showLayerGroup(page, mode === "rocket" ? "火箭发射" : "烟花与太空观演");
+    const group = panel.locator("details.layer-group", { has: page.locator("summary", { hasText: mode === "rocket" ? "火箭发射" : "烟花与太空观演" }) });
     await group.locator(":scope > summary").click();
     if (mode === "rocket") {
       await group.getByRole("radio", { name: "发射场" }).click();

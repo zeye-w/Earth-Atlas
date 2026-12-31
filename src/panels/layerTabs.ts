@@ -7,7 +7,9 @@ import type { LayerToggles } from "../hooks/useLayerSettings";
 
 export type LayerTab = "earth" | "space" | "human" | "play";
 export const LAYER_TABS: readonly LayerTab[] = ["earth", "space", "human", "play"];
-export const TAB_LABELS: Record<LayerTab, string> = { earth: "地球", space: "太空", human: "人类活动", play: "互动" };
+/** The tabs of the layer view; "play" is shown by the top bar's Experiences button instead. */
+export const PANEL_TABS: readonly LayerTab[] = ["earth", "space", "human"];
+export const TAB_LABELS: Record<LayerTab, string> = { earth: "地球", space: "太空", human: "人类活动", play: "体验" };
 
 type LayerKey = keyof LayerToggles;
 
@@ -77,7 +79,7 @@ const STORAGE_KEY = "terrascope.layerTab";
 export function savedTab(): LayerTab {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved && (LAYER_TABS as readonly string[]).includes(saved)) return saved as LayerTab;
+    if (saved && (PANEL_TABS as readonly string[]).includes(saved)) return saved as LayerTab;
   } catch { /* storage blocked */ }
   return "earth";
 }

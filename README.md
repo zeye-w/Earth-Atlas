@@ -69,11 +69,11 @@ English · [简体中文](README.zh-CN.md)
 
 ## In depth
 
-Layers sit under four tabs: Earth, Space, Human activity and Interactive. Active layers appear as chips that can be switched off one by one or all at once.
+The top bar has Search, Layers, Explore and More. Layers sit under three tabs: Earth, Space and Human activity; the 3D cities, the shows, cinema mode and the terminator tour are under Explore. Active layers appear as chips that can be switched off one by one or all at once.
 
 ### 3D cities
 
-The CITIES group offers three views: the region from above, **Global 3D** and **City model**.
+The 3D cities card under Explore offers three views: the region from above, **Global 3D** and **City model**.
 
 **City models.** Fifteen places open as a scene of their own: Beijing, Shanghai, Hong Kong, Tokyo, Dubai, London, Manchester, Paris, Reykjavík, Zermatt, New York, Washington, Cape Town, Sydney and Tahiti (Papeete).
 
@@ -97,7 +97,7 @@ The CITIES group offers three views: the region from above, **Global 3D** and **
 
 - **Fireworks.** A short multi-burst show in the night sky of any of the fifteen city models, with sphere, ring and golden-willow effects and a coordinated finale. The bursts light the walls and the water, and the camera turns freely.
 - **Virtual rocket launch.** Choose one of 14 real launch sites or an upcoming mission from the launch calendar. The rocket stands on a launch complex with a service tower and swing arms, runs a T−10 sequence, lifts off and is followed through booster separation and the clouds, by day or by night. Coast, roads and greenery within about 12 km come from OpenStreetMap.
-- **Cinema mode.** One button in the top bar plays the site as a full-screen film: the Earth, temperature, storms, earthquakes, geology, flights, cables, a 3D city, a launch, satellites, the aurora, the magnetosphere, the Moon, a planet, the solar system, and home again to fireworks. Each round shows other places, and scenes without data are left out. → skips a scene; Esc leaves and puts the page back as it was.
+- **Cinema mode.** One button under Explore plays the site as a full-screen film: the Earth, temperature, storms, earthquakes, geology, flights, cables, a 3D city, a launch, satellites, the aurora, the magnetosphere, the Moon, a planet, the solar system, and home again to fireworks. Each round shows other places, and scenes without data are left out. → skips a scene; Esc leaves and puts the page back as it was.
 - **Terminator tour.** A guided flight along the sunrise or sunset line, following the scene's time.
 
 Fireworks and launches are visual simulations, not real events, telemetry or physically modelled trajectories.
