@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ETNA, QUAKE_POINT, mockNetwork, sceneUrl, waitForGlobe, showLayerGroup } from "./mocks";
+import { ETNA, QUAKE_POINT, mockNetwork, sceneUrl, waitForGlobe, showLayerGroup, showLayerTab } from "./mocks";
 
 let pageErrors: string[] = [];
 
@@ -137,12 +137,30 @@ test("Layers and Experiences are two views of the left card, and each button clo
   await expect(groupSummary(page, "三维城市")).toBeVisible();
 });
 
-test("layer groups start collapsed", async ({ page }) => {
+test("each tab lists its common layers at once and the rest under More layers", async ({ page }) => {
   await page.goto("/");
   await waitForGlobe(page);
-  const groups = layerPanel(page).locator("details.layer-group");
-  expect(await groups.count()).toBeGreaterThan(3);
-  expect(await groups.evaluateAll((all) => all.filter((el) => (el as HTMLDetailsElement).open).length)).toBe(0);
+  const panel = layerPanel(page), toggle = (name: string) => panel.getByRole("checkbox", { name, exact: true });
+  const more = panel.getByRole("button", { name: /更多图层/ });
+  for (const [tab, common, other] of [
+    ["earth", ["卫星云图（红外）", "全球气温", "实时地震", "台风路径"], "火山"],
+    ["space", ["太阳系", "月亮", "日食与月食"], "流星雨"],
+    ["human", ["实时航班", "真实卫星轨道", "星链星座", "海底光缆"], "数据中心"],
+  ] as const) {
+    await showLayerTab(page, tab);
+    for (const name of common) await expect(toggle(name)).toHaveCount(1);
+    await expect(toggle(other)).toHaveCount(0); // folded away, so not reachable
+    await more.click();
+    await expect(toggle(other)).toHaveCount(1); // one click shows every group's layers
+    await more.click();
+    await expect(toggle(other)).toHaveCount(0);
+  }
+  // A layer turned on under the fold is counted on it.
+  await showLayerTab(page, "earth");
+  await more.click();
+  await toggle("板块边界").check({ force: true });
+  await more.click();
+  await expect(more.getByLabel("已打开 1 个")).toBeVisible();
 });
 
 test("tracking a satellite shows live telemetry next to it, including from my location", async ({ page }) => {
@@ -179,7 +197,7 @@ test("clouds follow the timeline and say when a moment has no frame", async ({ p
 test("the Starlink constellation loads and follows the timeline", async ({ page }) => {
   await page.goto(sceneUrl(0, 0, 17_000_000, { starlink: true }));
   await waitForGlobe(page);
-  await openGroup(page, "SATELLITES");
+  await showLayerTab(page, "human");
   const status = layerPanel(page).locator(".layer-extra .layer-status").first();
   await expect(status).toContainText("240 颗卫星");
   await expect(layerPanel(page)).toContainText("53° 120 颗");
@@ -193,7 +211,7 @@ test("the Starlink constellation loads and follows the timeline", async ({ page 
 test("live flights load, describe a clicked aircraft and hide away from live", async ({ page }) => {
   await page.goto(sceneUrl(0, 0, 8_000_000, { flights: true }));
   await waitForGlobe(page);
-  await openGroup(page, "AVIATION");
+  await showLayerTab(page, "human");
   const status = layerPanel(page).getByRole("status").filter({ hasText: "航空器" });
   await expect(status).toContainText("42 架航空器 · 空中 41 架");
   await expect(layerPanel(page)).toContainText("来源：adsb.lol（ODbL）");

@@ -31,7 +31,6 @@ test("weather stays lazy, renders, shares and hides during history", async ({
     .poll(() => page.evaluate(() => !!(window as any).__terrascope))
     .toBe(true);
   expect(requests).toBe(0);
-  await page.locator("summary").filter({ hasText: "全球气温" }).click();
   await page.getByRole("checkbox", { name: "全球气温", exact: true }).check();
   await expect(page.getByText(/有效时间：/)).toBeVisible();
   await expect
@@ -77,6 +76,5 @@ test("expired weather shows an explanation instead of drawing", async ({
   );
   await page.goto(sceneUrl(0, 0, 18_000_000, { temperature: true }));
   await waitForGlobe(page);
-  await page.locator("summary").filter({ hasText: "全球气温" }).click();
   await expect(page.getByText("气象数据已过期，等待下一次更新")).toBeVisible();
 });

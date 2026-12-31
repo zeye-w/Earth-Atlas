@@ -3,7 +3,7 @@ import { Plane } from "lucide-react";
 import { BAND_COLORS } from "../flightOverlay";
 import type { FlightState } from "../layers/useFlights";
 import type { LayerToggles } from "../hooks/useLayerSettings";
-import { ICON, LayerGroup, ToggleRow } from "../ui/controls";
+import { ICON, ToggleRow } from "../ui/controls";
 
 const SOURCES = { "adsb.lol": "adsb.lol（ODbL）", opensky: "OpenSky Network" } as const;
 
@@ -14,9 +14,9 @@ interface Props {
   live: boolean;
 }
 
-export function FlightsGroup({ layers, setLayer, flights, live }: Props) {
+export function FlightsLayer({ layers, setLayer, flights, live }: Props) {
   return (
-    <LayerGroup title="AVIATION" subtitle={t("实时航班")}>
+    <>
       <ToggleRow icon={<Plane {...ICON} />} title={t("实时航班")} caption={t("ADS-B 位置 · OpenSky Network · 约每 15 分钟更新")} checked={layers.flights} onChange={(v) => setLayer("flights", v)} />
       {layers.flights && (
         <div className="layer-extra">
@@ -39,6 +39,6 @@ export function FlightsGroup({ layers, setLayer, flights, live }: Props) {
           )}
         </div>
       )}
-    </LayerGroup>
+    </>
   );
 }

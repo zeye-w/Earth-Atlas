@@ -178,6 +178,14 @@ export async function showLayerGroup(page: Page, name: string): Promise<void> {
     const id = (await pane.getAttribute("id"))!.replace("layer-tab-", "layer-tab-button-");
     await page.locator("#" + id).click();
   }
+  // Less common groups are folded under "More layers".
+  const more = pane.locator(".more-layers", { has: page.locator("summary", { hasText: name }) }).locator(".more-toggle");
+  if ((await more.count()) && (await more.getAttribute("aria-expanded")) === "false") await more.click();
+}
+
+/** Switches the layer panel to a tab, whose common layers show at once. */
+export async function showLayerTab(page: Page, tab: "earth" | "space" | "human"): Promise<void> {
+  await page.locator("#layer-tab-button-" + tab).click();
 }
 
 /** Synthetic /api/space (not real objects): one asteroid passing at 0.8 lunar distances tomorrow, JWST and Voyager 1. */

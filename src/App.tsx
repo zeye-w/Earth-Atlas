@@ -25,19 +25,19 @@ import { useTrueColor } from "./layers/useTrueColor";
 import { useConstellation } from "./layers/useConstellation";
 import { useSolarWind } from "./layers/useSolarWind";
 import { useWeather } from "./layers/useWeather";
-import { WeatherGroup } from "./panels/WeatherGroup";
+import { TemperatureLayer } from "./panels/WeatherGroup";
 import { FireworksGroup } from "./panels/FireworksGroup";
 import { LaunchesGroup } from "./panels/LaunchesGroup";
-import { HazardsGroup } from "./panels/HazardsGroup";
+import { HazardsGroup, StormsLayer } from "./panels/HazardsGroup";
 import { HazardCard, type HazardSelection } from "./panels/HazardCard";
 import { useHazards } from "./layers/useHazards";
 import { useHighlights } from "./layers/useHighlights";
 import { HighlightsCard } from "./panels/HighlightsCard";
-import { AstronomyGroup } from "./panels/AstronomyGroup";
+import { AstronomyGroup, MoonLayers } from "./panels/AstronomyGroup";
 import { SkyGroup } from "./panels/SkyGroup";
 import { DeepSpaceGroup } from "./panels/DeepSpaceGroup";
 import { NearEarthGroup } from "./panels/NearEarthGroup";
-import { SolarSystemGroup, type SolarLapse } from "./panels/SolarSystemGroup";
+import { SolarSystemLayer, type SolarLapse } from "./panels/SolarSystemGroup";
 import { useSolarSystem, type SolarBody } from "./layers/useSolarSystem";
 import { useNearEarth } from "./layers/useNearEarth";
 import { altitudeCamera, sideViewCamera } from "./nearEarthOverlay";
@@ -84,14 +84,14 @@ import { framing, initialGrade, type WorldLandmark } from "./worldLandmarks";
 import { streamBuildings, worldSurface } from "./worldCityLayer";
 import { orbiting, startOrbit, stopOrbit } from "./landmarkOrbit";
 import { cityAtCamera, OVERVIEW_HEIGHT_M, type CityView, type Region } from "./cityViews";
-import { savedTab, saveTab, type LayerTab } from "./panels/layerTabs";
-import { EarthViewGroup } from "./panels/EarthViewGroup";
-import { TectonicsGroup } from "./panels/TectonicsGroup";
-import { SatellitesGroup } from "./panels/SatellitesGroup";
+import { openedInMore, savedTab, saveTab, type LayerTab } from "./panels/layerTabs";
+import { CloudsLayer, EarthViewGroup } from "./panels/EarthViewGroup";
+import { QuakesLayer, TectonicsGroup } from "./panels/TectonicsGroup";
+import { SatellitesLayer, StarlinkLayer } from "./panels/SatellitesGroup";
 import { CitiesGroup } from "./panels/CitiesGroup";
-import { ActionCard, ICON } from "./ui/controls";
-import { FlightsGroup } from "./panels/FlightsGroup";
-import { InternetGroup } from "./panels/InternetGroup";
+import { ActionCard, ICON, MoreLayers } from "./ui/controls";
+import { FlightsLayer } from "./panels/FlightsGroup";
+import { CablesLayer, InternetGroup } from "./panels/InternetGroup";
 import { InternetCard } from "./panels/InternetCard";
 import { GeologyGroup } from "./panels/GeologyGroup";
 import { Inspector } from "./panels/Inspector";
@@ -557,7 +557,7 @@ function App() {
         setTrackedSatelliteId("iss");
         break;
       case "eclipse":
-        setAstronomyReveal((n) => (n ?? 0) + 1);
+        setPanelTab("space");
         void selectEclipse(item.eclipse);
         break;
       case "asteroid":
@@ -847,6 +847,7 @@ function App() {
   // Layer switches in the panels count as feature use; tour and scene changes do not.
   const setPanelLayer: typeof setLayer = (key, value) => { if (value) track("layer", key); setLayer(key, value); };
   const groupProps = { layers, setLayer: setPanelLayer, options, setOption };
+  const selectedHazardId = hazardSelection ? hazardSelection.kind + ":" + (hazardSelection.kind === "event" ? hazardSelection.event.id : hazardSelection.storm.id) : null;
 
   return (
     <div ref={shellRef} className={"app-shell quality-" + render.quality + (inCinema ? " in-cinema" : "") + (immersive ? " immersive" : "") + (onFoot ? " on-foot foot-" + onFoot : "") + (RECORDING ? " recording record-ui-" + recordUi : "")}>
@@ -886,35 +887,52 @@ function App() {
       <main className="workspace">
         <LayerPanel open={controlsOpen} onClose={() => setControlsOpen(false)} tab={panelTab} onTab={choosePanelTab} layers={layers} setLayer={setPanelLayer}>
           <TabPane tab="earth" current={panelTab}>
-          <EarthViewGroup {...groupProps} clouds={clouds} aurora={aurora.status} geomagnetic={aurora.geomagnetic} live={live} trueColor={trueColor} solarWind={solarWind} onViewMagnetosphere={viewMagnetosphere} />
-          <WeatherGroup layers={layers} setLayer={setPanelLayer} weather={weather} />
-          <TectonicsGroup {...groupProps} quakes={quakes.status} quakeList={quakes.list} timeline={timeline} volcanoes={volcanoes} plateStatus={plateStatus} />
-          <GeologyGroup {...groupProps} vectorState={vectorState} />
-          <HazardsGroup layers={layers} setLayer={setPanelLayer} hazards={hazards} timeline={timeline} categories={hazardCategories}
-            onToggleCategory={(category) => setHazardCategories((current) => { const next = new Set(current); if (!next.delete(category)) next.add(category); return next; })}
-            reveal={hazardReveal} selectedId={hazardSelection ? hazardSelection.kind + ":" + (hazardSelection.kind === "event" ? hazardSelection.event.id : hazardSelection.storm.id) : null}
-            onSelectEvent={selectHazardEvent} onSelectStorm={selectStorm} />
+            <div className="common-layers">
+              <CloudsLayer {...groupProps} clouds={clouds} live={live} />
+              <TemperatureLayer layers={layers} setLayer={setPanelLayer} weather={weather} />
+              <QuakesLayer {...groupProps} quakes={quakes.status} quakeList={quakes.list} timeline={timeline} />
+              <StormsLayer layers={layers} setLayer={setPanelLayer} hazards={hazards} timeline={timeline} selectedId={selectedHazardId} onSelectStorm={selectStorm} />
+            </div>
+            <MoreLayers hint="昼夜、夜光、极光、火山、地质等" opened={openedInMore(layers, "earth")} reveal={hazardSelection?.kind === "event" ? hazardReveal : null}>
+              <EarthViewGroup {...groupProps} aurora={aurora.status} geomagnetic={aurora.geomagnetic} live={live} trueColor={trueColor} solarWind={solarWind} onViewMagnetosphere={viewMagnetosphere} />
+              <TectonicsGroup layers={layers} setLayer={setPanelLayer} volcanoes={volcanoes} plateStatus={plateStatus} />
+              <GeologyGroup {...groupProps} vectorState={vectorState} />
+              <HazardsGroup layers={layers} setLayer={setPanelLayer} hazards={hazards} timeline={timeline} categories={hazardCategories}
+                onToggleCategory={(category) => setHazardCategories((current) => { const next = new Set(current); if (!next.delete(category)) next.add(category); return next; })}
+                reveal={hazardReveal} selectedId={selectedHazardId} onSelectEvent={selectHazardEvent} />
+            </MoreLayers>
           </TabPane>
           <TabPane tab="space" current={panelTab}>
-          <SkyGroup layers={layers} setLayer={setPanelLayer} reveal={skyReveal} />
-          <SolarSystemGroup layers={layers} setLayer={setPanelLayer} module={astronomy.module} failed={astronomy.failed} lapse={solarLapse} onLapse={setSolarLapse}
-            onView={(scale) => void viewSolarSystem(scale)} selected={selectedPlanet}
-            onSelectPlanet={(key) => { setSelectedPlanet(key); void viewSolarSystem(key); }} onViewMoon={(key) => void viewMoon(key)} />
-          <NearEarthGroup layers={layers} setLayer={setPanelLayer} geoStatus={geoSats.status} onSideView={viewSide} onRulerItem={showRulerItem} />
-          <DeepSpaceGroup layers={layers} setLayer={setPanelLayer} space={space} selected={selectedAsteroid} onSelectAsteroid={selectAsteroid} onViewCislunar={viewCislunar} reveal={spaceReveal} />
-          <AstronomyGroup layers={layers} setLayer={setPanelLayer} module={astronomy.module} failed={astronomy.failed} timeline={timeline}
-            selectedEclipse={eclipseView?.eclipse.id ?? null} onSelectEclipse={(eclipse) => void selectEclipse(eclipse)}
-            shower={shower?.code ?? null} onSelectShower={(s) => setShowerCode(s.code)}
-            selectedPoint={geology.coordinates} location={userLocation.state} onLocate={userLocation.locate}
-            onWantModule={() => setAstronomyWanted(true)} reveal={astronomyReveal} />
+            <div className="common-layers">
+              <SolarSystemLayer layers={layers} setLayer={setPanelLayer} module={astronomy.module} failed={astronomy.failed} lapse={solarLapse} onLapse={setSolarLapse}
+                onView={(scale) => void viewSolarSystem(scale)} selected={selectedPlanet}
+                onSelectPlanet={(key) => { setSelectedPlanet(key); void viewSolarSystem(key); }} onViewMoon={(key) => void viewMoon(key)} />
+              <MoonLayers layers={layers} setLayer={setPanelLayer} module={astronomy.module} failed={astronomy.failed} timeline={timeline}
+                selectedEclipse={eclipseView?.eclipse.id ?? null} onSelectEclipse={(eclipse) => void selectEclipse(eclipse)} />
+            </div>
+            <MoreLayers hint="星空、流星雨、小行星、探测器等" opened={openedInMore(layers, "space")} reveal={(astronomyReveal ?? 0) + (skyReveal ?? 0) + (spaceReveal ?? 0) || null}>
+              <SkyGroup layers={layers} setLayer={setPanelLayer} reveal={skyReveal} />
+              <AstronomyGroup layers={layers} setLayer={setPanelLayer} module={astronomy.module} failed={astronomy.failed} timeline={timeline}
+                shower={shower?.code ?? null} onSelectShower={(s) => setShowerCode(s.code)}
+                selectedPoint={geology.coordinates} location={userLocation.state} onLocate={userLocation.locate}
+                onWantModule={() => setAstronomyWanted(true)} reveal={astronomyReveal} />
+              <DeepSpaceGroup layers={layers} setLayer={setPanelLayer} space={space} selected={selectedAsteroid} onSelectAsteroid={selectAsteroid} onViewCislunar={viewCislunar} reveal={spaceReveal} />
+              <NearEarthGroup layers={layers} setLayer={setPanelLayer} geoStatus={geoSats.status} onSideView={viewSide} onRulerItem={showRulerItem} />
+            </MoreLayers>
           </TabPane>
           <TabPane tab="human" current={panelTab}>
-          <FlightsGroup layers={layers} setLayer={setPanelLayer} flights={flights.state} live={live} />
-          <SatellitesGroup {...groupProps} status={satellites.status} catalog={satellites.catalog} selectedId={selectedSatelliteId} timeline={timeline}
-            records={satellites.records} selectedPoint={geology.coordinates} onSelectPass={showPass} starlink={starlink.status}
-            trackedId={trackedSatelliteId} onTrack={(id) => { setSelectedSatelliteId(id); setTrackedSatelliteId(id); }} onStopTracking={() => setTrackedSatelliteId(null)}
-            location={userLocation.state} onLocate={userLocation.locate} />
-          <InternetGroup layers={layers} setLayer={setPanelLayer} internet={internet.state} live={live} onCableYear={internet.setCableYear} />
+            <div className="common-layers">
+              <FlightsLayer layers={layers} setLayer={setPanelLayer} flights={flights.state} live={live} />
+              <SatellitesLayer {...groupProps} status={satellites.status} catalog={satellites.catalog} selectedId={selectedSatelliteId} timeline={timeline}
+                records={satellites.records} selectedPoint={geology.coordinates} onSelectPass={showPass}
+                trackedId={trackedSatelliteId} onTrack={(id) => { setSelectedSatelliteId(id); setTrackedSatelliteId(id); }} onStopTracking={() => setTrackedSatelliteId(null)}
+                location={userLocation.state} onLocate={userLocation.locate} />
+              <StarlinkLayer layers={layers} setLayer={setPanelLayer} starlink={starlink.status} />
+              <CablesLayer layers={layers} setLayer={setPanelLayer} internet={internet.state} onCableYear={internet.setCableYear} />
+            </div>
+            <MoreLayers hint="交换中心、数据中心、DNS" opened={openedInMore(layers, "human")}>
+              <InternetGroup layers={layers} setLayer={setPanelLayer} internet={internet.state} live={live} />
+            </MoreLayers>
           </TabPane>
           <TabPane tab="play" current={panelTab}>
           <CitiesGroup onLandmark={visitLandmark} onCircle={circleLandmark} view={cityView} onView={changeCityView} onFlyTo={(region) => flyTo(region)} />

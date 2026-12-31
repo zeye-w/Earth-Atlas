@@ -69,7 +69,7 @@ English · [简体中文](README.zh-CN.md)
 
 ## In depth
 
-The top bar has Search, Layers, Explore and More. Layers sit under three tabs: Earth, Space and Human activity; the 3D cities, the shows, cinema mode and the terminator tour are under Explore. Active layers appear as chips that can be switched off one by one or all at once.
+The top bar has Search, Layers, Explore and More. Layers sit under three tabs: Earth, Space and Human activity, each listing its common layers first and the rest under More layers; the 3D cities, the shows, cinema mode and the terminator tour are under Explore. Active layers appear as chips that can be switched off one by one or all at once.
 
 ### 3D cities
 

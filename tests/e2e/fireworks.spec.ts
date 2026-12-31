@@ -56,9 +56,7 @@ test("fireworks can be launched and stopped without changing scientific layers",
   await expect(group.getByRole("button", { name: "重新播放" })).toBeVisible();
   await group.getByRole("button", { name: "停止烟花表演" }).click();
   await expect(group.getByRole("button", { name: "开始烟花表演" })).toBeVisible();
-  await showLayerGroup(page, "TECTONICS");
-  const tectonics = panel.locator("details.layer-group", { has: page.locator("summary", { hasText: "TECTONICS" }) });
-  await tectonics.locator(":scope > summary").click();
+  await page.getByRole("button", { name: "图层", exact: true }).click();
   await expect(panel.getByRole("checkbox", { name: "实时地震" })).not.toBeChecked();
   expect(errors).toEqual([]);
 });

@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { useEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowUpRight, ChevronDown } from "lucide-react";
 
 export const ICON = { size: 17, strokeWidth: 1.7 } as const;
@@ -61,12 +61,33 @@ export function ActionCard({ icon, title, subtitle, disabled, onClick }: { icon:
   );
 }
 
-/** Collapsible group; all start collapsed. A new non-null `reveal` value opens it (e.g. something picked on the globe). */
+/** Groups under "More layers" start open: opening that list is the one click they need. */
+const InMoreLayers = createContext(false);
+
+/** A tab's less common layers, folded away. Stays mounted, so its groups keep their state. A new non-null `reveal` opens it. */
+export function MoreLayers({ hint, opened, reveal, children }: { hint: string; /** Layers turned on in here. */ opened: number; reveal?: unknown; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  useEffect(() => { if (reveal != null) setOpen(true); }, [reveal]);
+  return (
+    <div className="more-layers">
+      <button type="button" className="more-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <span><strong>{t("更多图层")}</strong><small>{t(hint)}</small></span>
+        {opened > 0 && <b aria-label={t("已打开 {0} 个", opened)}>{opened}</b>}
+        <ChevronDown size={15} aria-hidden="true" />
+      </button>
+      <div id={id} hidden={!open}><InMoreLayers.Provider value={true}>{children}</InMoreLayers.Provider></div>
+    </div>
+  );
+}
+
+/** Collapsible group; starts collapsed, except under "More layers". A new non-null `reveal` value opens it (e.g. something picked on the globe). */
 export function LayerGroup({ title, subtitle, children, reveal, icon }: { title: string; subtitle: string; children: ReactNode; reveal?: unknown; /** Shows the group as a card (the Experiences view). */ icon?: ReactNode }) {
   const ref = useRef<HTMLDetailsElement>(null);
+  const startOpen = useContext(InMoreLayers);
   useEffect(() => { if (reveal != null && ref.current) ref.current.open = true; }, [reveal]);
   return (
-    <details className={"layer-group" + (icon ? " experience-card" : "")} ref={ref}>
+    <details className={"layer-group" + (icon ? " experience-card" : "")} ref={ref} open={startOpen || undefined}>
       <summary>{icon ? <CardFace icon={icon} title={title} subtitle={subtitle} /> : <span>{t(title)}<small>{t(subtitle)}</small></span>}<ChevronDown size={15} aria-hidden="true" /></summary>
       {children}
     </details>

@@ -1,9 +1,9 @@
 import { t, localeTag } from "../i18n";
 import { Thermometer } from "lucide-react";
-import { LayerGroup, ToggleRow } from "../ui/controls";
+import { ToggleRow } from "../ui/controls";
 import type { LayerToggles } from "../hooks/useLayerSettings";
 import type { useWeather } from "../layers/useWeather";
-export function WeatherGroup({
+export function TemperatureLayer({
   layers,
   setLayer,
   weather,
@@ -13,7 +13,7 @@ export function WeatherGroup({
   weather: ReturnType<typeof useWeather>;
 }) {
   return (
-    <LayerGroup title="WEATHER" subtitle={t("全球气温")}>
+    <>
       <ToggleRow
         icon={<Thermometer size={17} />}
         title={t("全球气温")}
@@ -51,6 +51,6 @@ export function WeatherGroup({
           <p>{t("全球数值模式数据，并非逐点实时实测；每 6 小时一个分析周期。暂不提供历史天气。")}</p>
         </div>
       )}
-    </LayerGroup>
+    </>
   );
 }
