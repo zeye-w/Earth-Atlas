@@ -427,6 +427,7 @@ export class CityStreets {
   private commands: CesiumCommand[] | null = null;
   private groves: Array<Grove & { full: CesiumCommand; plain: CesiumCommand }> = [];
   private moving: Moving | null = null;
+  private driving: CesiumCommand[] = [];
   private resources: Destroyable[] = [];
   private last = 0;
   private clock=0;
@@ -455,11 +456,12 @@ export class CityStreets {
     const now = performance.now();
     this.clock=(now/1000)%(4*HALF_CYCLE);
     // After a rest they go on from where they stood.
-    if (this.traffic && this.moving && this.last) { this.traffic.advance(Math.min(0.12, (now - this.last) / 1000),this.clock); this.moving.copyFromArrayView(this.traffic.places); if (this.lifts) { this.lift(this.traffic.places, this.lifts.data); this.lifts.buffer.copyFromArrayView(this.lifts.data); } }
+    if (this.traffic && this.moving && this.last) { this.traffic.advance(Math.min(0.12, (now - this.last) / 1000),this.clock); if (!this.onFoot) this.moving.copyFromArrayView(this.traffic.places); if (this.lifts && !this.onFoot) { this.lift(this.traffic.places, this.lifts.data); this.lifts.buffer.copyFromArrayView(this.lifts.data); } }
     this.last = now;
     Matrix4.multiplyByPointAsVector(this.toCity, this.sun, this.sunLocal);
     Matrix4.multiplyByPoint(this.toCity, frameState.camera.positionWC, this.eye);
-    for (const c of this.commands) if (c!==this.crowd?.drawn || peopleAbout(this.crowd.count,this.busy)) frameState.commandList.push(c);
+    // For somebody on foot streetLife.ts draws the few cars around them, and there are no others.
+    for (const c of this.commands) if (this.onFoot && this.driving.includes(c)) continue; else if (c!==this.crowd?.drawn || peopleAbout(this.crowd.count,this.busy)) frameState.commandList.push(c);
     const near = this.onFoot ? FULL_TREES_AFOOT_M : this.fullTreeReach, { x, y, z } = this.eye;
     for (const { full, plain, x: east, y: north, z: ground, radius } of this.groves) {
       const distance=Math.hypot(east-x,north-y,z-ground)-radius;
@@ -516,6 +518,7 @@ export class CityStreets {
     if (traffic?.count) {
       const { drawn, places } = command(car(), traffic.places, traffic.bodies, 3_200, BufferUsage.STREAM_DRAW);
       commands.push(...drawn);
+      this.driving = drawn;
       this.moving = places as Moving;
     }
     const {walks,crossings}=this.things;
@@ -581,6 +584,7 @@ export class CityStreets {
     this.commands = null;
     this.crowd = null;
     this.groves = [];
+    this.driving = [];
     this.moving = null;
     this.destroyed = true;
   }

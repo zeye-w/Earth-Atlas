@@ -45,6 +45,22 @@ test("who is no longer wanted walks out of sight first; when wanted again they c
   assert.ok(about(people).length > 20);
 });
 
+test("in a small circle around the walker people come and go beyond its edge only", () => {
+  const people = new PassersBy(grid(), 20, () => false, 0, 0, 20, 52, 85);
+  let popped = 0, seen = 0;
+  for (let step = 0; step < 15 * 120; step++) {
+    const before = people.places.slice();
+    people.advance(1 / 15, 0, 0);
+    for (let i = 0; i < people.count; i++) {
+      const was = Math.hypot(before[i * 4], before[i * 4 + 1]), is = Math.hypot(people.places[i * 4], people.places[i * 4 + 1]);
+      if (is < 50) seen++;
+      if (Math.min(was, is) < 50 && Math.hypot(people.places[i * 4] - before[i * 4], people.places[i * 4 + 1] - before[i * 4 + 1]) > 2) popped++;
+    }
+  }
+  assert.ok(seen > 15 * 120 * 2, String(seen)); assert.equal(popped, 0);
+  assert.ok(about(people).every(([x, y]) => Math.hypot(x, y) < 98));
+});
+
 test("somebody who stands on a street corner does not hold up everyone who comes by", () => {
   const people = new PassersBy(grid(), 30, () => false, 0, 0), settled = [];
   // On every corner of every crossing, wherever they walk.
