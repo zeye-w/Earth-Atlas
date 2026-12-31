@@ -415,7 +415,7 @@ export const FACADE_GLSL = `${HAZE_GLSL}${HEIGHTS_GLSL}
             glow += untint * pane * mix(vec3(0.10, 0.125, 0.155) * (0.5 + 0.8 * sky), vec3(1.0, 0.66, 0.34) * 0.75 * lit + 0.004, lamps);
           } else {
           float course = cityBand(p.z / 0.35, 0.0, 0.8, max(fwidth(p.z / 0.35), 1e-4));
-          surface = mix(vec3(0.27, 0.13, 0.085), vec3(0.12, 0.135, 0.155), max(max(step(0.45, seed), step(cityThin, 0.99)), step(tint.r + 0.015, tint.b))) * (0.75 + 0.25 * course) * (0.8 + 0.4 * cityNoise(p.xy / 2.7)) * untint;
+          surface = mix(vec3(0.27, 0.13, 0.085), vec3(0.12, 0.135, 0.155), max(max(max(step(0.45, seed), step(cityThin, 0.99)), step(2.5, u_style)), step(tint.r + 0.015, tint.b))) * (0.75 + 0.25 * course) * (0.8 + 0.4 * cityNoise(p.xy / 2.7)) * untint;
           surface = citySnow(surface, p, smoothstep(0.35, 0.75, abs(n.z)), untint);
           }
         }

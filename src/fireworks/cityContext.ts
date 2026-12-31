@@ -31,7 +31,7 @@ const CITY_RADIUS_M = 3_000;
 /** The point looked at stays within this part of the buildings' radius. */
 const CAMERA_REACH = 0.8;
 /** Church bells are heard in these. */
-const CHURCHES: ReadonlySet<string> = new Set(["paris", "london", "washington", "zermatt", "reykjavik"]);
+const CHURCHES: ReadonlySet<string> = new Set(["paris", "london", "washington", "zermatt", "reykjavik", "manchester"]);
 /** Below this height the city's own ground and sky stand in for the globe. */
 const SCENERY_HEIGHT_M = CLOUD_M;
 /** Shadows reach this far from the camera (metres). */

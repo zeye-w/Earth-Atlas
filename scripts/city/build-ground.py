@@ -22,6 +22,7 @@ SITES = {
     "washington": (38.8895, -77.0353), "london": (51.5138, -0.0837),
     "paris": (48.8584, 2.2945), "tokyo": (35.6812, 139.7671), "new-york": (40.7075, -74.0113), "zermatt": (46.0207, 7.7491),
     "sydney": (-33.8600, 151.2110), "dubai": (25.1960, 55.2760), "hong-kong": (22.2850, 114.1620), "reykjavik": (64.1460, -21.9330),
+    "manchester": (53.4770, -2.2490),
 }
 # Where roads that pass over others are built as viaducts (viaducts.py).
 VIADUCTS = {*SITES} - {"zermatt"}
@@ -39,6 +40,15 @@ LAUNCH_SITES = {
 # The show's own launch complex stands here (src/fireworks/launchComplex.ts): nothing mapped within this many metres.
 PAD_CLEARING = 190
 HALF = 3300
+# A landmark at the very edge keeps the houses round it (src/fireworks/landmarks/index.ts: outpostOf): metres east and north, radius.
+OUTPOSTS = {"manchester": (-2809, -1551, 480)}
+
+
+def within(name, point):
+    x, y, radius = OUTPOSTS.get(name, (0, 0, 0))
+    return math.hypot(point.x, point.y) <= HALF - 100 or math.hypot(point.x - x, point.y - y) < radius
+
+
 # Launch sites stand in open country, often by the sea: seen much farther, but with buildings only as near as a city's.
 LAUNCH_HALF = 12_000
 UNIT = 0.5
@@ -206,7 +216,7 @@ def build(name, lat0, lon0):
     def solids(layer):
         out = []
         for tags, shape in features(layer):
-            if tags.get("is_underground") or not areal(shape) or shape.is_empty or math.hypot(shape.centroid.x, shape.centroid.y) > HALF - 100:
+            if tags.get("is_underground") or not areal(shape) or shape.is_empty or not within(name, shape.centroid):
                 continue
             out.append((tags, make_valid(shape)))
         return out

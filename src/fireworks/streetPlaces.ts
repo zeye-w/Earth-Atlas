@@ -170,7 +170,7 @@ export function streetSet(plan: CityPlan, reach: number, trees: ReadonlyArray<{ 
       for (let i = 0; i < outer.length; i += 2) { const j = (i + 2) % outer.length; area += outer[i] * outer[j + 1] - outer[j] * outer[i + 1]; }
       const way = Math.sign(area) || 1, dye = random();
       // What hangs on walls of stone or brick: cornices, balconies, air conditioners.
-      const tint = tintOf(kind, top * unit, index, style.walls), flat = !roof && kind !== 3 && tint >= MASONRY && tint < PLAIN && Math.abs(area) > 120 && top * unit < 60, french = style.look === 1;
+      const tint = tintOf(kind, top * unit, index, style.walls, style.glassy), flat = !roof && kind !== 3 && tint >= MASONRY && tint < PLAIN && Math.abs(area) > 120 && top * unit < 60, french = style.look === 1;
       // No awnings and tables before a lobby; the dice fall as if there were.
       const shops = tint < MASONRY && lobbyOf(index, top * unit) ? { awning: [], cafe: [], planter: [] } as Record<"awning" | "cafe" | "planter", number[]> : out;
       const outline = way > 0 ? outer : outer.reduceRight<number[]>((list, _, k) => { if (k % 2 === 0) list.push(outer[k], outer[k + 1]); return list; }, []);
@@ -183,7 +183,7 @@ export function streetSet(plan: CityPlan, reach: number, trees: ReadonlyArray<{ 
         if (flat && eaves > 6) {
           const heading = Math.atan2(nx, ny), spot = (s: number): [number, number] => [outer[i] + dx * s / long, outer[i + 1] + dy * s / long];
           out.cornice.push(...spot(long / 2), heading, long + 0.5, hung(eaves, tint));
-          const windows = french || style.look === 2 || facadeHash(index, 7) >= 0.25 ? windowsOf(long, eaves, index, french) : null; // Nothing hangs before windows that run right along the wall.
+          const windows = french || style.look >= 2 || facadeHash(index, 7) >= 0.25 ? windowsOf(long, eaves, index, french) : null; // Nothing hangs before windows that run right along the wall.
           if (windows) for (let storey = 0; storey < Math.min(windows.storeys, 9); storey++) for (let bay = 0; bay < windows.bays; bay++) {
             const z = windows.foot + storey * windows.high, middle = spot((bay + 0.5) * windows.wide);
             if (french ? storey === 1 || storey === 4 : homely < 0.30 && kind < 2 && storey > 0 && windows.wide > 2.4 && (bay + (homely < 0.1 ? 0 : index)) % (homely < 0.1 ? 1 : 2) === 0) out.balcony.push(...middle, heading, french || homely < 0.1 ? windows.wide : windows.wide * 0.86, hung(z, tint));
