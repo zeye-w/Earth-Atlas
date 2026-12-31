@@ -14,3 +14,4 @@ playwright-report/
 /video/production/public/
 /video/delivery/
 /video/audio/*.wav
+__pycache__/
