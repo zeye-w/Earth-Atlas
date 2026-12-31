@@ -25,6 +25,8 @@ import { gentleGround, groundAt, type Terrain } from "./terrain.ts";
 import { CityStreets } from "./cityStreets.ts";
 import { BURST_GLSL, hazeGlsl } from "./cityFacade.ts";
 import { CLEAR, type Conditions, type Season } from "./cityWeather.ts";
+import { AROUND_GLSL, AURORA_GLSL, NORTHERN_AIR, aroundMesh, auroraAt, readAround, seaPicture } from "./around.ts";
+import { unzipped } from "./unzipped.ts";
 import { GROUND_COLOR, type PlanWindow } from "./cityPlan.ts";
 import type { PlanReply, PlanRequest } from "./cityPlanWorker.ts";
 
@@ -74,7 +76,7 @@ export function detailWindow(east: number, north: number, distance: number): Pla
 
 export interface SceneryOptions {
   /** Ground plan's address, and how much to make of it. */
-  url: string | null; /** The mountains around, if any. */ terrain?: string; onTerrain?: (ground: { at: (x: number, y: number) => number; gentle: (x: number, y: number) => number }) => void; trees: number; textureSize: number; detailSize: number; reach: number; cars: number; lamps: number;
+  url: string | null; /** Coast and mountains in the distance, drawn at every so many nodes, and northern lights over them (around.ts). */ around?: { url: string; stride: number; aurora: number }; /** The mountains around, if any. */ terrain?: string; onTerrain?: (ground: { at: (x: number, y: number) => number; gentle: (x: number, y: number) => number }) => void; trees: number; textureSize: number; detailSize: number; reach: number; cars: number; lamps: number;
   /** The ground is drawn (roof heights: roofLookup in cityPlan.ts), or cannot be (null): it then stays plain. */
   onGround: (roofs: { levels: Uint8Array; half: number } | null) => void;
 }
@@ -133,13 +135,15 @@ export class CityScenery {
     this.options = options;
     this.ground = new Material({ translucent: false, fabric: {
       type: "TerraScopeCityGround",
-      uniforms: { plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, outpost: new Cartesian3(0, 0, 0.001), fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, wild: 0, night: 0, cityAir: new Cartesian4(), season: new Cartesian4(), wet: 0, sun: new Cartesian3(0, 0, 1), heights: Material.DefaultImageId, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3(), glow: new Cartesian4(), leafy: 0 },
+      uniforms: { northern: 0, sea: Material.DefaultImageId, seaHalf: 0, aurora: 0, clock: 0, plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, outpost: new Cartesian3(0, 0, 0.001), fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, wild: 0, night: 0, cityAir: new Cartesian4(), season: new Cartesian4(), wet: 0, sun: new Cartesian3(0, 0, 1), heights: Material.DefaultImageId, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3(), glow: new Cartesian4(), leafy: 0 },
       source: `${hazeGlsl("cityAir")}${BURST_GLSL}
       float groundHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float groundNoise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(groundHash(i), groundHash(i + vec2(1.0, 0.0)), f.x), mix(groundHash(i + vec2(0.0, 1.0)), groundHash(i + vec2(1.0, 1.0)), f.x), f.y);
       }
+      float skyNoise(vec2 p) { return groundNoise(p); }
+      ${AURORA_GLSL}
       vec2 waterSlope(vec2 p) { return vec2(groundNoise(p), groundNoise(p + 57.3)) * 2.0 - 1.0; }
       czm_material czm_getMaterial(czm_materialInput materialInput) {
         czm_material m = czm_getDefaultMaterial(materialInput);
@@ -165,6 +169,16 @@ export class CityScenery {
           float crown = smoothstep(0.03, 0.42, lit.r) * (1.0 - smoothstep(0.62, 0.86, lit.r));
           lit.r = mix(lit.r, clamp(lit.r * 0.30 + smoothstep(0.62, 0.34, leaves) * 1.25 * smoothstep(0.0, 0.5, lit.r + 0.25 * leaves), 0.0, 1.0), crown * strolling * (1.0 - 0.75 * season.z));
         }
+        // What is known of the country around: its sea, and how far the suburbs go.
+        float offshore = 0.0, country = 0.0;
+        if (seaHalf > 0.0) {
+          vec2 chart = metres / seaHalf * 0.5 + 0.5;
+          offshore = smoothstep(0.42, 0.58, texture(sea, chart).r + 0.10 * (groundNoise(metres / 60.0) - 0.5));
+          // Where the plan fades out, water stays water.
+          color += (vec3(0.235, 0.345, 0.420) - base.rgb) * offshore * (1.0 - inside);
+          country = smoothstep(4500.0, 9500.0, length(metres) + 2600.0 * (groundNoise(metres / 1300.0) - 0.5));
+          cityThin = mix(1.0, ${NORTHERN_AIR.toFixed(2)}, smoothstep(2200.0, 5200.0, far));
+        }
         // Beyond the plan the city goes on, too far off to make out: roofs, streets and gardens as one mottled tone.
         float outside = 1.0 - max(inside, wild);
         if (outside > 0.0) {
@@ -180,7 +194,8 @@ export class CityScenery {
           roofs = mix(mix(roofs, leafy, yard), vec3(0.36, 0.37, 0.38), street);
           vec3 even = vec3(0.415, 0.415, 0.400) * (0.82 + 0.36 * groundNoise(metres / 210.0));
           vec3 town = mix(mix(roofs, even, 0.85 * smoothstep(8.0, 60.0, span)), leafy, park);
-          color = mix(color, town, outside);
+          town = mix(town, mix(vec3(0.35, 0.36, 0.24), vec3(0.42, 0.38, 0.28), groundNoise(metres / 260.0)) * (0.85 + 0.3 * groundNoise(metres / 60.0)), country);
+          color = mix(color, mix(town, vec3(0.235, 0.345, 0.420), offshore), outside);
         }
         // Open country, dusty under a high sun, is paler than its map colour.
         color = mix(color, mix(vec3(dot(color, vec3(0.3, 0.6, 0.1))), color, 0.62) * 0.92, wild * step(0.02, max(color.r, color.g) - color.b));
@@ -225,9 +240,11 @@ export class CityScenery {
         tuft = mix(tuft, mix(color * vec3(1.06, 0.95, 0.88), vec3(0.40, 0.31, 0.19), 0.7 * smoothstep(0.60, 0.85, groundNoise(metres / 4.0))), season.y * 0.8);
         tuft = mix(tuft, vec3(dot(color, vec3(0.4, 0.5, 0.1))) * vec3(1.12, 1.02, 0.78), season.z * 0.75);
         color = mix(color, tuft, 1.0 - paved);
+        // In the far north it is thin, and mixed with moss.
+        color = mix(color, mix(vec3(dot(color, vec3(0.4, 0.5, 0.1))), color, 0.55) * mix(vec3(1.02, 0.98, 0.88), vec3(1.16, 1.02, 0.84), groundNoise(metres / 33.0)), northern * (1.0 - paved));
         // Grass is mown, trodden and dry in places.
         color = mix(color, color * mix(vec3(0.82, 0.92, 0.80), vec3(1.16, 1.06, 0.92), groundNoise(metres / 27.0)), (1.0 - paved) * 0.8);
-        float water = inside * smoothstep(0.10, 0.17, color.b - color.r);
+        float water = max(offshore * (1.0 - inside), smoothstep(0.10, 0.17, color.b - color.r) * max(inside, offshore));
         // Open country is patchy; roads, concrete (grey) and water are not.
         float bare = wild * (1.0 - water) * smoothstep(0.03, 0.10, max(color.r, color.g) - color.b);
         color *= 1.0 + bare * ((groundNoise(metres / 38.0) - 0.5) * 0.20 + (groundNoise(metres / 310.0) - 0.5) * 0.26 + (groundNoise(metres / 9.0) - 0.5) * 0.10 * (1.0 - smoothstep(400.0, 2500.0, far)));
@@ -256,6 +273,7 @@ export class CityScenery {
           vec3 mirrored = normalize(vec3(ray.xy + ripple, abs(ray.z) + 0.01));
           vec3 zenith = mix(mix(vec3(0.40, 0.51, 0.64), vec3(0.02, 0.025, 0.05), night), vec3(0.27, 0.27, 0.42), cityAir.x);
           vec3 seen = mix(cityHaze(night), mix(zenith, cityHaze(night) * 0.9, max(cityAir.y, cityAir.z)), smoothstep(0.0, 0.7, mirrored.z));
+          if (aurora > 0.0) seen += aurora * 0.55 * cityAurora(atan(mirrored.y, mirrored.x), asin(clamp(mirrored.z, 0.0, 1.0)), clock);
           // For somebody standing in the street the roof map is too coarse: house fronts as a soft band, their lights drawn out towards the eye.
           float afoot = 1.0 - smoothstep(4.0, 22.0, cityAir.w), t = 12.0;
           if (afoot > 0.0) {
@@ -282,6 +300,7 @@ export class CityScenery {
         if (glow.w > 0.0) { vec2 off = metres - glow.xy; dark += color * vec3(1.40, 0.92, 0.52) * glow.w * exp(-dot(off, off) / (glow.z * glow.z)); }
         // Snow keeps a night from being quite dark.
         dark += color * vec3(0.07, 0.075, 0.09) * season.w * (1.0 - water);
+        dark += color * vec3(0.012, 0.075, 0.042) * aurora * (1.0 - water);
         // Under a dusk sky the street lamps are already on.
         dark += color * vec3(1.55, 0.98, 0.50) * lit.b * 0.7 * cityAir.x;
         m.diffuse = mix(mix(day, dark, night) * (1.0 - puddle * (0.10 + 0.5 * glance)) + shine, cityHaze(night), cityHazeAmount(far));
@@ -298,13 +317,14 @@ export class CityScenery {
       }`,
     } });
     const sky = new Material({ translucent: false, fabric: {
-      type: "TerraScopeCitySky", uniforms: { night: 0, cityAir: new Cartesian4(), sun: new Cartesian3(0, 0, 1) },
+      type: "TerraScopeCitySky", uniforms: { night: 0, cityAir: new Cartesian4(), sun: new Cartesian3(0, 0, 1), aurora: 0, clock: 0 },
       source: `${hazeGlsl("cityAir")}
       float skyHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float skyNoise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(skyHash(i), skyHash(i + vec2(1.0, 0.0)), f.x), mix(skyHash(i + vec2(0.0, 1.0)), skyHash(i + vec2(1.0, 1.0)), f.x), f.y);
       }
+      ${AURORA_GLSL}
       czm_material czm_getMaterial(czm_materialInput materialInput) {
         czm_material m = czm_getDefaultMaterial(materialInput);
         float angle = -0.35 + 1.9208 * materialInput.st.y, up = sin(max(angle, 0.0));
@@ -312,6 +332,12 @@ export class CityScenery {
         cityToward = cos(turn - atan(sun.y, sun.x));
         vec3 high = mix(mix(vec3(0.20, 0.44, 0.79), vec3(0.012, 0.018, 0.045), night), vec3(0.15, 0.19, 0.38), cityAir.x);
         vec3 color = mix(cityHaze(night), high, pow(smoothstep(0.0, 0.62, up), 0.55));
+        if (aurora > 0.0) {
+          // Stars, thinner towards the horizon.
+          vec2 field = vec2(turn * 0.5 * cos(angle) + 3.0, angle) * 160.0; float star = skyHash(floor(field));
+          color += vec3(0.75, 0.82, 1.0) * step(0.986, star) * smoothstep(0.30, 0.05, length(fract(field) - 0.5)) * smoothstep(0.04, 0.4, up) * (0.25 + 40.0 * (star - 0.986)) * aurora;
+          color += cityAurora(turn, angle, clock) * aurora * 0.85;
+        }
         vec2 p = vec2(cos(turn), sin(turn)) * cos(angle) / (up + 0.12);
         // Heaps with ragged edges: bent by a slower noise, down to small wisps.
         vec2 bent = p + 0.35 * vec2(skyNoise(p * 1.1 + 9.0), skyNoise(p * 1.1 + 21.0));
@@ -337,6 +363,7 @@ export class CityScenery {
         return m;
       }`,
     } });
+    this.ground.uniforms.northern = options.around ? 1 : 0;
     this.materials = [this.ground, sky];
 
     const s = SHEET_M;
@@ -344,6 +371,7 @@ export class CityScenery {
       this.ground, ShadowMode.RECEIVE_ONLY);
     this.add(skyGeometry(), sky, ShadowMode.DISABLED);
     this.load();
+    if (options.around) void this.surround(options.around).catch((error) => console.warn("Nothing around the city.", error));
   }
 
   private add(shape: Geometry, material: Material, shadows: ShadowMode): void {
@@ -352,6 +380,21 @@ export class CityScenery {
       appearance: new MaterialAppearance({ material, flat: true, translucent: false, closed: false, materialSupport: MaterialAppearance.MaterialSupport.TEXTURED,
         renderState: { depthTest: { enabled: true }, depthMask: true, cull: { enabled: false } } }),
     })));
+  }
+
+  private async surround({ url, stride }: { url: string; stride: number }): Promise<void> {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const land = readAround(await unzipped(await response.arrayBuffer())), sea = await createImageBitmap(seaPicture(land));
+    if (this.viewer.isDestroyed() || !this.materials.length) { sea.close(); return; }
+    const material = new Material({ translucent: false, fabric: { type: "TerraScopeCityAround", uniforms: { night: 0, cityAir: new Cartesian4(), sun: new Cartesian3(0, 0, 1), season: new Cartesian4(), aurora: 0, extent: land.step * (land.nodes - 1) }, source: AROUND_GLSL } });
+    this.materials.push(material);
+    const { positions, normals, st, indices } = aroundMesh(land, stride);
+    this.add(geometry(positions, normals, st, indices), material, ShadowMode.DISABLED);
+    this.ground.uniforms.sea = this.texture(sea);
+    this.ground.uniforms.seaHalf = land.step * (land.nodes - 1) / 2;
+    this.behind();
+    this.viewer.scene.requestRender();
   }
 
   private load(): void {
@@ -437,7 +480,8 @@ export class CityScenery {
   /** Ground and sky are drawn last, only where nothing stands in front of them. */
   private behind(): void {
     if (this.mountains) this.viewer.scene.primitives.raiseToTop(this.mountains);
-    for (const primitive of this.primitives.slice(0, 2)) this.viewer.scene.primitives.raiseToTop(primitive);
+    // Mountains in the distance come before the sky and the sea.
+    for (const primitive of [...this.primitives.slice(2), ...this.primitives.slice(0, 2)]) this.viewer.scene.primitives.raiseToTop(primitive);
     // Shades lie on the ground.
     if (this.life) this.viewer.scene.primitives.raiseToTop(this.life.shades);
   }
@@ -556,7 +600,12 @@ export class CityScenery {
         for (const things of [this.buildings, this.streets, this.trees]) if (things) things.footing = footing;
       }
     }
-    for (const material of this.materials) { material.uniforms.night = night; material.uniforms.sun = this.sunLocal; material.uniforms.cityAir = this.air; }
+    const aurora = auroraAt(this.options.around?.aurora ?? 0, this.sunLocal.z, night, conditions.overcast, conditions.fog), clock = performance.now() / 1_000 % 20_000;
+    for (const { uniforms } of this.materials) {
+      uniforms.night = night; uniforms.sun = this.sunLocal; uniforms.cityAir = this.air; uniforms.aurora = aurora;
+      if ("clock" in uniforms) uniforms.clock = clock;
+      if ("extent" in uniforms) uniforms.season = this.season;
+    }
     if (this.buildings) { this.buildings.heights = this.heights; this.buildings.half = this.half; this.buildings.march = !cast; }
   }
 

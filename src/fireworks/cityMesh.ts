@@ -33,6 +33,8 @@ export const TINTS = {
   pearl: ["#a34b68", "#c4c3c0"],
   /** On the roofs (cityRoofs.ts): metal and concrete, wood, a warning light. */
   fittings: ["#c3c4c2", "#8a6248", "#e0453a"],
+  /** Pitched roofs of painted corrugated iron (CityStyle.gabled): reds, green, blue, bare and dark. */
+  roofs: ["#a8695d", "#80574f", "#748a78", "#76899c", "#b4b7b8", "#83888c", "#606468"],
   /** Surfaces of the landmark models (landmarks/shape.ts), in the order of MATERIALS. */
   landmarks: Object.values(MATERIALS),
 } as const;
@@ -45,8 +47,9 @@ export const MASONRY = TINTS.glass.length;
 export const PLAIN = MASONRY + TINTS.masonry.length;
 /** Tints from here on are not facades. */
 export const FITTINGS = PLAIN + 1 + TINTS.pearl.length;
+export const ROOFS = FITTINGS + TINTS.fittings.length;
 /** Tints from here on are the landmarks'. */
-export const LANDMARK_TINTS = FITTINGS + TINTS.fittings.length;
+export const LANDMARK_TINTS = ROOFS + TINTS.roofs.length;
 const WINDOWED = { glass: GLASS, paleGlass: GLASS + 2, stoneWindows: MASONRY, brickWindows: MASONRY + 1 } as const;
 const surfaceTint = (surface: Surface): number => surface in WINDOWED ? WINDOWED[surface as keyof typeof WINDOWED] : LANDMARK_TINTS + Object.keys(MATERIALS).indexOf(surface);
 const FITTING_TINT = { metal: FITTINGS, wood: FITTINGS + 1, beacon: FITTINGS + 2 } as const;
@@ -197,8 +200,8 @@ export function mansardRoof(style: CityStyle, rings: readonly (readonly number[]
 }
 
 const EAVES_M = 1.1;
-/** A gabled roof with wide eaves over a small house, whatever its corners; null where the house is large or far from a rectangle. `top`: its ridge. */
-export function chaletRoof(outer: readonly number[], top: number): { eaves: number; faces: Point3[][] } | null {
+/** A gabled roof with wide eaves over a small house, whatever its corners; null where the house is large or far from a rectangle. `top`: its ridge; `pitch`: rise per width; `reach`: how far the eaves reach; `room`: walls at least this high, whatever becomes of the ridge. */
+export function chaletRoof(outer: readonly number[], top: number, pitch = 0.23, reach = EAVES_M, room = 0): { eaves: number; faces: Point3[][] } | null {
   const area = Math.abs(signedArea(outer));
   let ux = 1, uy = 0, longest = 0;
   for (let i = 0; i < outer.length; i += 2) {
@@ -214,7 +217,8 @@ export function chaletRoof(outer: readonly number[], top: number): { eaves: numb
   if (north - south > east - west) { [ux, uy] = [uy, -ux]; [west, east, south, north] = [-north, -south, west, east]; }
   const long = east - west, wide = north - south;
   if (area > 700 || wide > 22 || wide < 2.5 || area / (long * wide) < 0.68) return null;
-  const rise = Math.min(wide * 0.23, top * 0.5), eaves = top - rise, slope = rise / (wide / 2), out = Math.min(EAVES_M, wide * 0.12), middle = (south + north) / 2;
+  if (room) top = Math.max(top, room + Math.min(wide * pitch, 3.2));
+  const rise = Math.min(wide * pitch, top * 0.5), eaves = top - rise, slope = rise / (wide / 2), out = Math.min(reach, wide * 0.12), middle = (south + north) / 2;
   const at = (a: number, b: number, z: number): Point3 => [a * ux - b * uy, a * uy + b * ux, z];
   const w = west - out, e = east + out, drop = eaves - out * slope, thick = 0.28, faces: Point3[][] = [];
   const roof = (z: number): Point3[][] => [[at(w, south - out, drop + z), at(e, south - out, drop + z), at(e, middle, top + z), at(w, middle, top + z)], [at(e, north + out, drop + z), at(w, north + out, drop + z), at(w, middle, top + z), at(e, middle, top + z)]];
@@ -225,6 +229,19 @@ export function chaletRoof(outer: readonly number[], top: number): { eaves: numb
   faces.push([at(west, north, eaves), at(west, south, eaves), at(west, middle, top)], [at(east, south, eaves), at(east, north, eaves), at(east, middle, top)]);
   return { eaves, faces };
 }
+
+/** The pitched roof of a small house where such are usual, or null. Homes, and houses of unknown use. */
+export function gabledRoof({ gabled = 0 }: CityStyle, outer: readonly number[], top: number, kind: number, index: number): ReturnType<typeof chaletRoof> {
+  if (kind > 1 || top > 13 || scatter(index + 77) / 65_536 >= gabled) return null;
+  const area = Math.abs(signedArea(outer));
+  return area < 34 || area > 420 ? null : chaletRoof(outer, top, 0.36, 0.45, 2.6);
+}
+/** Its colour: every house its own; rows built together often share one. */
+const roofTint = (index: number): number => ROOFS + [0, 0, 1, 2, 3, 4, 4, 5, 5, 6][scatter(index + 191) % 10];
+const upward = ([a, b, c]: Point3[]): number => {
+  const x = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), y = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), z = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  return z / (Math.hypot(x, y, z) || 1);
+};
 
 /**
  * Number and tint of every building. A part that stands on another one (a
@@ -305,7 +322,7 @@ export const landmarkFaces = (plan: CityPlan): ModelFace[] => landmarksOf(plan).
 /** All buildings within `reach` metres as meshes ready for the graphics card; `details` adds what stands on their roofs. */
 export function buildMesh(plan: CityPlan, reach: number, details = false, terrain: Terrain | null = null, alpine = true): MeshChunk[] {
   const chunks = new Map<string, ChunkBuilder>(), fittings = new Map<string, ChunkBuilder>();
-  const looks = looksOf(plan), carrying = details || styleOf(plan).mansards ? stoodOn(plan) : new Set<number>();
+  const looks = looksOf(plan), carrying = details || styleOf(plan).mansards || styleOf(plan).gabled ? stoodOn(plan) : new Set<number>();
   const { longitude = 0, latitude = 0 } = plan as CityPlan & { longitude?: number; latitude?: number };
   const tanks = Math.hypot(longitude + 74, latitude - 40.75) < 0.5;
   const style = styleOf(plan), gone = landmarkBlocks(plan), outpost = outpostOf(plan, reach);
@@ -340,6 +357,16 @@ export function buildMesh(plan: CityPlan, reach: number, details = false, terrai
         return;
       }
     }
+    const house = !terrain && !roof && base < 1 && rings.length === 1 && !carrying.has(index) ? gabledRoof(style, outer, top, kind, index) : null;
+    if (house) {
+      for (let i = 0; i < outer.length; i += 2) {
+        const j = (i + 2) % outer.length;
+        chunk.wall(outer[i], outer[i + 1], outer[j], outer[j + 1], base, house.eaves, number, tint);
+      }
+      // The last two are the walls under the gables.
+      house.faces.forEach((face, k) => chunk.face(face, number, k < house.faces.length - 2 ? roofTint(index) : tint));
+      return;
+    }
     let shaped: Point3[][] | null = null, eaves = top;
     if (roof && rings.length === 1) {
       const size = Math.sqrt(Math.abs(signedArea(outer)));
@@ -357,7 +384,7 @@ export function buildMesh(plan: CityPlan, reach: number, details = false, terrai
         }
       }
     }
-    if (shaped) { for (const face of shaped) chunk.face(face, number, tint); return; }
+    if (shaped) { for (const face of shaped) chunk.face(face, number, style.gabled && top < 20 && upward(face) > 0.2 ? roofTint(index) : tint); return; }
     if (mansard) {
       for (const face of mansard.faces) chunk.face(face, number, tint);
       top = mansard.top;

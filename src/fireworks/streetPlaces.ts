@@ -1,5 +1,5 @@
 import { AreaGrid, roadCheck } from "./cityFurniture.ts";
-import { landmarkBlocks, mansardRoof, MASONRY, PLAIN, tintOf } from "./cityMesh.ts";
+import { landmarkBlocks, gabledRoof, mansardRoof, MASONRY, PLAIN, tintOf } from "./cityMesh.ts";
 import { styleOf } from "./cityStyle.ts";
 import { FOLK } from "./settled.ts";
 import { drivesOnLeft, findJunctions, roadWidth, unpackLine, type CityPlan } from "./cityPlan.ts";
@@ -174,7 +174,7 @@ export function streetSet(plan: CityPlan, reach: number, trees: ReadonlyArray<{ 
       // No awnings and tables before a lobby; the dice fall as if there were.
       const shops = tint < MASONRY && lobbyOf(index, top * unit) ? { awning: [], cafe: [], planter: [] } as Record<"awning" | "cafe" | "planter", number[]> : out;
       const outline = way > 0 ? outer : outer.reduceRight<number[]>((list, _, k) => { if (k % 2 === 0) list.push(outer[k], outer[k + 1]); return list; }, []);
-      const eaves = flat ? (kind < 2 ? mansardRoof(style, [outline], top * unit, index)?.eaves : undefined) ?? top * unit : 0, homely = facadeHash(index, 83);
+      const eaves = flat ? (gabledRoof(style, outline, top * unit, kind, index) ?? (kind < 2 ? mansardRoof(style, [outline], top * unit, index) : null))?.eaves ?? top * unit : 0, homely = facadeHash(index, 83);
       for (let i = 0; i < outer.length; i += 2) {
         const j = (i + 2) % outer.length, dx = outer[j] - outer[i], dy = outer[j + 1] - outer[i + 1], long = Math.hypot(dx, dy);
         if (long < 5) continue;

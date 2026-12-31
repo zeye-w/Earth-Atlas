@@ -12,10 +12,14 @@ export interface CityStyle {
   walls: readonly number[];
   /** Share of the older houses with a steep roof storey, and how high such houses are, metres. */
   mansards: number; mansardFrom: number; mansardTo: number;
+  /** Share of the small houses with a pitched roof of painted iron where the map gives none. */
+  gabled?: number;
   /** Chimney stacks instead of plant rooms on low roofs. */
   chimneys: boolean;
   /** Lawns and beds: share of houses that have one. */
   green: number;
+  /** Where trees are few and low: shares of the usual number along streets, in parks and in gardens, and their height beside the usual. No blossom, no red leaves: birch, willow and spruce. */
+  trees?: { street: number; park: number; garden: number; tall: number };
   /** Cars on the streets and along the kerbs beside those of a great city: 1 where not given. */
   cars?: number;
 }
@@ -41,7 +45,7 @@ const STYLES: ReadonlyArray<{ lat: number; lon: number; style: CityStyle }> = [
   // Sandstone, red brick, white paint.
   { lat: -33.86, lon: 151.21, style: { look: 0, walls: [9, 13, 16, 0, 15, 3, 13, 19], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: true, green: 0.55 } },
   // White render and painted corrugated iron.
-  { lat: 64.15, lon: -21.93, style: { look: 0, walls: [5, 14, 19, 20, 3, 5, 23, 24, 25, 21], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: true, green: 0.55, cars: 0.18 } },
+  { lat: 64.15, lon: -21.93, style: { look: 0, walls: [5, 14, 19, 20, 3, 5, 23, 24, 25, 21], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: true, green: 0.42, cars: 0.18, gabled: 0.86, trees: { street: 0.05, park: 0.45, garden: 0.28, tall: 0.6 } } },
 ];
 
 export function styleOf({ latitude, longitude }: Pick<CityPlan, "latitude" | "longitude">): CityStyle {
