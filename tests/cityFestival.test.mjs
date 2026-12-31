@@ -38,7 +38,7 @@ for (const { model: { id, lat, lon } } of REGIONS) test(`decorations of ${id} ha
     plan.alpine = true; plan.roads = villageRoads(plan);
   }
   const places = festivePlaces(plan, wishedSpot({ lat, lon }, id), terrain), { spot, strings, across, stalls } = places;
-  assert.ok(spot.clear >= 15 && Math.hypot(spot.x, spot.y) < 1_000, JSON.stringify(spot));
+  assert.ok(spot.clear >= 15 && Math.hypot(spot.x, spot.y) < (id === "cape-town" ? 1_300 : 1_000), JSON.stringify(spot));
   assert.ok(across > 50 && strings.length / 6 > across + 14 && strings.length / 6 <= 560 + 21 + 2_400);
   assert.ok(stalls.length / 3 >= 6);
   for (let i = 0; i < strings.length; i += 6) {

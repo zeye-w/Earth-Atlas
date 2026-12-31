@@ -32,6 +32,13 @@ def tile(south, west):
         return None, None
 
 
+def eased(hills, metres):
+    """No cliffs beside the last houses, `metres` away: the slope down to the level streets stays walkable."""
+    t = np.clip((metres - 500) / 900, 0, 1)
+    most = 0.42 * metres + 1 + 1500 * t * t * (3 - 2 * t)
+    return most * (1 - np.exp(-hills / most)) * (1 - t) + hills * t
+
+
 def above_the_streets(name, heights, step):
     """Streets are drawn level: what the ground rises above the houses nearest to it, from the last of them on."""
     plan = json.loads((OUT / f"{name}.json").read_text())
@@ -53,7 +60,7 @@ def above_the_streets(name, heights, step):
     hills = np.maximum(0, heights - level) * t * t * (3 - 2 * t)
     # Plains and low rises stay with the level ground, on which suburbs are drawn.
     v = np.clip((ndimage.maximum_filter(hills, max(3, round(500 / step))) - 25) / 65, 0, 1)
-    return hills * v * v * (3 - 2 * v)
+    return eased(hills * v * v * (3 - 2 * v), away * step)
 
 
 def build(name):

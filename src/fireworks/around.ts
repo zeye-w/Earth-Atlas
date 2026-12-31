@@ -82,6 +82,8 @@ export const AROUND_GLSL = `${hazeGlsl("cityAir")}
     float far = length(materialInput.positionToEyeEC);
     vec3 sight = (vec4(-materialInput.positionToEyeEC, 0.0) * czm_modelView).xyz;
     vec3 n = normalize((vec4(materialInput.normalEC, 0.0) * czm_modelView).xyz);
+    // Cesium turns normals to the eye; a slope just past the ridge would be black.
+    if (n.z < 0.0) n = -n;
     float height = cityAir.w + sight.z;
     // Gullies run down the slopes; ledges of basalt run level round them.
     vec2 down = normalize(n.xy + 1e-4), across = vec2(-down.y, down.x);
@@ -103,7 +105,7 @@ export const AROUND_GLSL = `${hazeGlsl("cityAir")}
     } else if (land > 0.5) {
       // Fynbos below grey sandstone cliffs, laid down in beds.
       moss = mix(vec3(0.300, 0.315, 0.215), vec3(0.430, 0.400, 0.290), grain);
-      rock = mix(vec3(0.285, 0.270, 0.255), vec3(0.560, 0.520, 0.465), 0.68 * ledge + 0.32 * gully); bare *= 0.35; steep = smoothstep(0.10, 0.30, slope);
+      rock = mix(vec3(0.285, 0.270, 0.255), vec3(0.560, 0.520, 0.465), 0.68 * ledge + 0.32 * gully); bare *= 0.35; steep = smoothstep(0.10, 0.30, slope) * smoothstep(180.0, 380.0, height);
     }
     vec3 color = mix(moss, rock, clamp(max(steep, bare), 0.0, 1.0));
     // Where the snow begins; it slides off the steepest walls and lasts in the gullies.

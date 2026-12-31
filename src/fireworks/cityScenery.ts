@@ -377,7 +377,7 @@ export class CityScenery {
         return m;
       }`,
     } });
-    this.ground.uniforms.northern = options.around ? [1, 0.6, 0.15][LANDS[options.around.land]] : 0;
+    this.ground.uniforms.northern = options.around ? [1, 0.9, 0.15][LANDS[options.around.land]] : 0;
     this.ground.uniforms.land = options.around ? LANDS[options.around.land] : 0;
     this.materials = [this.ground, sky];
 

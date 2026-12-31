@@ -80,7 +80,7 @@ const wheel: Landmark = {
     for (const y of both) {
       for (const r of [R, R - 1.6]) shape.cable(steps(N + 1).map((i) => at(r, i, y * 1.1)), 0.24, "white");
       for (const i of steps(N)) { shape.beam(at(R, i, y * 1.1), at(R - 1.6, i + 1, y * 1.1), 0.14, "white"); if (i % 2 === 0) shape.beam([0, y * 0.8, HUB], at(R, i, y * 1.1), 0.16, "white"); }
-      for (const x of both) shape.beam([x * 9, y * 6, 0], [0, y * 1.9, HUB], 0.75, "white", 0.5);
+      for (const x of both) shape.beam([x * 9, y * 6, 0.6], [0, y * 1.9, HUB], 0.75, "white", 0.5);
       shape.beam([-5, y * 4.2, 9.4], [5, y * 4.2, 9.4], 0.35, "white");
     }
     shape.beam([0, -2.4, HUB], [0, 2.4, HUB], 1.5, "steel");
