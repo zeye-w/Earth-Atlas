@@ -44,7 +44,7 @@ HALF = 3300
 OUTPOSTS = {"manchester": (-2809, -1551, 480)}
 
 
-def near(name, point):
+def within(name, point):
     x, y, radius = OUTPOSTS.get(name, (0, 0, 0))
     return math.hypot(point.x, point.y) <= HALF - 100 or math.hypot(point.x - x, point.y - y) < radius
 
@@ -216,7 +216,7 @@ def build(name, lat0, lon0):
     def solids(layer):
         out = []
         for tags, shape in features(layer):
-            if tags.get("is_underground") or not areal(shape) or shape.is_empty or not near(name, shape.centroid):
+            if tags.get("is_underground") or not areal(shape) or shape.is_empty or not within(name, shape.centroid):
                 continue
             out.append((tags, make_valid(shape)))
         return out
