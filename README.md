@@ -2,7 +2,7 @@
 
 # TerraScope · 数字地球
 
-**An interactive 3D digital Earth in the browser — Earth science, astronomy, satellites, space weather, natural hazards and global infrastructure, brought together with open data and immersive 3D experiences.**
+**An interactive 3D digital Earth in the browser — Earth science, astronomy, satellites, natural hazards, global infrastructure and walkable 3D cities, brought together with open data.**
 
 English · [简体中文](README.zh-CN.md)
 
@@ -20,27 +20,16 @@ English · [简体中文](README.zh-CN.md)
 
 ## Highlights
 
-- **Real Earth, right now** — sunlight from the current UTC time, NASA Blue Marble by day and NASA Black Marble city lights on the night side.
-- **Live geophysics** — USGS earthquakes, NOAA aurora forecast and Kp index, Smithsonian volcano catalogue, PB2002 plate boundaries.
-- **Flights** — thousands of aircraft from volunteer ADS-B receivers (OpenSky Network), drawn at their altitude and heading, refreshed about every 15 minutes and dead-reckoned in between.
-- **Today's highlights** — a card in the top bar picks what is worth a look right now from the live feeds (a red-alert typhoon, an imminent launch, a large earthquake, a geomagnetic storm, an erupting volcano, or the day–night line and the ISS on a quiet day); one click turns on the layer and shows it.
-- **Interactive experiences** — launch artistic fireworks in the night sky of twelve 3D cities, with spherical, ring and golden-willow effects. A virtual rocket show can be watched from a real launch site. "Jump to a city" can also show the 3D cities on their own (switch it to "3D city"); facades, roofs and window lights are generated and labelled as illustrative. Paris, London, New York, Washington, Tokyo, Shanghai and Beijing each have their own typical wall colours and house forms (zinc mansards in Paris, stock brick in London); these, the lawns between houses and the quarters beyond the loaded area are typical of the place, not a record of any one house. "Walk around" goes down into the street: WASD or arrow keys to walk, Shift to run, drag to look, click the ground to go there, a stick on touch screens; houses and water stop one, bridges can be crossed, and the pace is brisker than life. The people, parked and moving cars, kerbs, benches, bins, bicycles, awnings, café tables and shop windows one meets there are generated, not mapped. What one hears there is worked out by the browser, without recordings, and can be muted. The 3D city loads buildings within about 3 km only, on a ground drawn from OpenStreetMap streets, water and green areas (via Overture Maps, no aerial photograph), has its own camera handling, and rests the layers that are out of sight.
-- **Bilingual interface and intro** — English and Simplified Chinese UI; first-time visitors start in English, and the chosen language is remembered. A short 1080p globe-ascent intro leads into the live scene.
-- **Layer navigation** — four tabs organise Earth, Space, Human activity and Interactive layers. The panel shows active-layer chips with one-click controls, and remembers the last tab.
-- **Usage analytics** — anonymous usage statistics can be switched off in Settings. The dashboard reports aggregate visits, sessions, retention and feature use without collecting names, coordinates, search terms or full URLs.
-- **Astronomy** — the Moon (where it is overhead, the half of the Earth that sees it, its phase and the coming quarters, and the Moon itself in the sky), solar and lunar eclipses for the next three years (the central path and its limits, and the Moon's shadow crossing the Earth on the eclipse's own clock, with how much of the Sun is covered at a picked place), the ten major meteor showers (peaks, rates, moonlight, and where the radiant is up in a dark sky right now), and "what's up tonight" for your location or a picked place: darkness, the Moon, the naked-eye planets, active showers and the next eclipse seen from there. All computed in the browser with astronomy-engine; eclipse and meteor peaks show up in today's highlights.
-- **Sky and Sun** — the real sky behind the globe: NASA's Deep Star Maps 2020 (the Milky Way and the fainter stars where they really are, with optional constellation figures) as the sky box, loaded after the globe, with the 15,000 Hipparcos stars down to V 7 drawn over it as points of light, sharp at any screen resolution; and the live Sun: NASA SDO's latest images in five wavelengths, the X-ray level now and the week's flares from NOAA GOES. A big flare joins today's highlights.
-- **Solar system** — the planets and Pluto where they are, with their full orbits, the Sun, the asteroid and Kuiper belts and the deep space probes, to scale around the globe; inner (5 AU) and outer (80 AU) views, a click on a planet flies close to it (a mapped sphere turning as it really does, with Saturn's and Uranus's rings), and Pluto, Charon and the large moons — Io, Europa, Ganymede, Callisto, Titan and Triton — are mapped spheres too, each keeping one face to its planet, that one can fly to; a fast-forward clock (1, 10 or 100 days a second) sets them moving. The list gives each planet's distance from the Sun and the Earth, the light time, and when it can be seen. Computed with astronomy-engine.
-- **Structure of near-Earth space** — the orbit bands (low Earth orbit, the navigation satellites' medium orbits, the geostationary ring and the graveyard orbit, a Molniya orbit) with CelesTrak's geosynchronous satellites as the ring over the equator; the Van Allen belts as shells along the tilted geomagnetic dipole's field lines, with the South Atlantic Anomaly; the Earth–Moon Lagrange points L1–L5 turning with the Moon; a side view; and an altitude ruler (log scale from the ISS to Webb) that flies out to each item.
-- **Near-Earth space** — asteroids passing within 10 lunar distances in the next 60 days (date, distance, speed, size from brightness) with their real tracks, and where the deep space probes are now (Webb, SOHO, Parker, Europa Clipper, JUICE, Psyche, Lucy, Juno, New Horizons, the Voyagers) with their distance and one-way light time. A cislunar view from about 6.5 million km shows the Moon's orbit, the Sun–Earth L1 and L2 points, the asteroids' tracks and the probes (or the direction to the far ones). A flyby inside the Moon's distance joins today's highlights.
-- **Natural hazards** — open natural events (wildfires, icebergs, dust, floods, volcanoes…) from NASA EONET, and tropical cyclones with their observed track coloured by intensity, forecast track, uncertainty cone and wind swaths from GDACS, replayable along the timeline. Western Pacific typhoons show their Chinese names; Chinese readers get the CMA grades, English readers Saffir–Simpson.
-- **Launches and virtual rocket shows** — an upcoming worldwide launch calendar with live countdowns, launch-site markers and mission details, plus 14 built-in launch sites for a simulated space show. The rocket stands on a detailed launch complex, vents, waits through a T−10 countdown, clears the service arms, ignites and lifts off with a follow camera.
-- **Satellites in orbit** — positions predicted with SGP4 from CelesTrak orbital elements, with orbit paths at true altitude, pass predictions for your location, and a tracking camera with live telemetry beside the satellite.
-- **Internet infrastructure** — submarine cables and data centres mapped in OpenStreetMap, internet exchanges from Wikidata, and **measured** DNS queries: RIPE Atlas probes reaching the root-server instance that actually answered.
-- **Geology on demand** — Macrostrat global geologic map; click anywhere for rock units, ages and lithology.
-- **Travel in time** — a timeline replays the past 24 hours, 7 or 30 days (and looks a day ahead): sunlight, earthquakes, satellite positions and daily satellite imagery all follow it.
-- **Honest by design** — no fabricated data. When a feed is down the layer says so and draws nothing; illustrative elements are labelled.
-- **Fast and light** — render-on-demand, device-aware starting quality, automatic quality reduction when frame rates fall, finer imagery after the globe settles, and larger tile caches. No API key is needed.
+- **Real Earth, right now** — sunlight from the current UTC time, NASA Blue Marble by day and Black Marble city lights by night, with earthquakes, aurora, clouds, temperature, storms and flights from open data feeds.
+- **3D cities** — fifteen detailed city models from Beijing to Tahiti, by day, dusk or night, in the weather and season of the moment, and a global 3D view of streets, buildings and terrain anywhere OpenStreetMap has them.
+- **Walk the streets** — go down to street level with keyboard, mouse or touch, among people, traffic, shops and sound.
+- **From the ground to Pluto** — satellites and Starlink, the structure of near-Earth space, the Moon with NASA LOLA terrain, and the whole solar system to scale.
+- **Astronomy for your place** — the Moon, eclipses, meteor showers and what is up tonight, computed in the browser.
+- **Shows and cinema mode** — fireworks over the 3D cities, virtual rocket launches from real launch sites, and one button that plays the whole site as a film.
+- **Today's highlights** — a card in the top bar picks what is worth a look right now from the live feeds: a red-alert typhoon, an imminent launch, a large earthquake, a geomagnetic storm, a big solar flare, a close asteroid. One click shows it.
+- **Travel in time** — replay the past 24 hours, 7 or 30 days, and look a day ahead.
+- **Honest by design** — no fabricated data. When a feed is down the layer says so and draws nothing; predictions, estimates and illustrative elements are labelled.
+- **Fast and open** — render-on-demand, automatic quality, layers loaded only when used, English and Simplified Chinese, phones included. No API key is needed.
 
 ## Feature tour
 
@@ -78,15 +67,60 @@ English · [简体中文](README.zh-CN.md)
 
 <p align="center"><img src="docs/screenshots/mobile.jpg" alt="TerraScope on a phone" width="260"><br><sub>Works on phones too: panels become bottom sheets and quality starts in Eco mode.</sub></p>
 
-## Interactive experiences
+## In depth
 
-- **Fireworks.** Choose Beijing, Shanghai, Washington, London, Paris, Tokyo, New York, Zermatt, Hong Kong, Dubai, Sydney, Reykjavík, Manchester, Cape Town or Tahiti (Papeete) for a show inside the city model at night (the bursts light its walls and water, the camera turns freely, no token needed). Three artistic styles — sphere, ring and golden willow — play as a short multi-burst show with a coordinated finale. This is a visual simulation, not a real event or a physically modelled ballistic trajectory.
-- **Virtual rocket launch.** Choose one of the 14 bundled real launch sites or open an upcoming mission from the launch calendar. The show builds a launch complex with a service tower and swing arms, runs a T−10 sequence with venting and engine ignition, then follows the rocket through booster separation and the clouds, by day or by night. Coast, roads and greenery within about 12 km come from OpenStreetMap via Overture Maps. Altitude, speed, smoke and trajectory are visualised effects, not telemetry from a real launch.
-- **Cinema mode.** One button in the top bar plays the whole site as a film in full screen: the turning Earth, temperature, storms, earthquakes, geology, flights, submarine cables, a 3D city, a rocket launch, satellites, the aurora, the magnetosphere, the Moon, a planet, the solar system, and home again to fireworks over a city. Scenes change by themselves with dissolves, each round shows other places, and scenes without data at the moment are left out. → skips a scene; Esc leaves it and puts the page back as it was.
-- **City models.** The CITIES group can open fifteen places as a separate 3D scene. Buildings, streets, water, parks and trees within about 3 km all come from one bundled plan per city (OpenStreetMap, via Overture Maps): no token, no aerial imagery. Light: day, dusk, night or the live Sun. Weather and season follow the scene's time by default, the timeline included: the season from the date, the weather from Open-Meteo's hourly values for that place (last 31 days). Clear, rain, snow, fog and the four seasons can also be chosen; these are illustrative. Rooms behind the windows, reflections in glass and water, and the shadows buildings cast on each other are worked out from the same plan. Facades, night lights, traffic, street lamps, boats and what stands on the roofs are generated and illustrative. Cars go on driving in a resting view where the graphics card is quick enough. Zermatt lies in real mountains: about 33 km square around the village with the Matterhorn, from swissALTI3D (© swisstopo) and Copernicus DEM heights and ESA WorldCover land cover; snow line, forest colours and alpine glow are illustrative, and its houses get chalet roofs that are not mapped. Roads that pass over others stand on viaducts, with ramps and traffic on them. All other cities stand on level ground, Hong Kong without its Peak and Reykjavík without its church hill too, and the Sydney Harbour Bridge carries its road at street level. Some fifty landmarks (CITIC Tower and the CCTV building, Shanghai Tower, Jin Mao and the Bund, the Capitol and the Lincoln Memorial, Tower Bridge, Big Ben and St Paul's, the Arc de Triomphe, Tokyo Tower, the Statue of Liberty, Brooklyn Bridge, the Bank of China Tower, Burj Khalifa, the Sydney Opera House and Hallgrímskirkja among them) are modelled by hand at their mapped places; they are simplified, and some proportions are estimates. For feasts the cities are decorated: from the first of December to 6 January a great tree with a market, lights over the streets, along houses and in the trees, and a sleigh on the 24th and 25th; around the lunar New Year red lanterns in Beijing, Shanghai and Hong Kong. It follows the date or is chosen by hand, and where things stand is illustrative. It gets loud, too: moving pictures of light on towers, buildings tied up as presents, Santa hats on roofs, the Eiffel Tower and the Matterhorn, snowmen, and for the New Year a golden dragon flying round the city.
-- **Opening and language.** The 1080p intro can be skipped or replayed; English and Simplified Chinese are available, with the first-visit default set to English and the user's choice remembered.
+Layers sit under four tabs: Earth, Space, Human activity and Interactive. Active layers appear as chips that can be switched off one by one or all at once.
 
-**Internet infrastructure** (screenshots to follow with the layer panel). Five layers, each labelled with what it is:
+### 3D cities
+
+The CITIES group offers three views: the region from above, **Global 3D** and **City model**.
+
+**City models.** Fifteen places open as a scene of their own: Beijing, Shanghai, Hong Kong, Tokyo, Dubai, London, Manchester, Paris, Reykjavík, Zermatt, New York, Washington, Cape Town, Sydney and Tahiti (Papeete).
+
+- *Plan* — buildings, streets, water, parks and trees within about 3 km come from one bundled plan per city (OpenStreetMap, via Overture Maps). No token and no aerial imagery.
+- *Landmarks* — the CITIC Tower, Shanghai Tower, Burj Khalifa, Tower Bridge, the Sydney Opera House and many others are modelled by hand at their mapped places. They are simplified, and some proportions are estimates.
+- *Light and weather* — day, dusk, night or the live Sun. Season and weather follow the scene's time (Open-Meteo hourly values, last 31 days), or can be chosen by hand.
+- *Relief* — Zermatt lies in about 33 km square of real mountains with the Matterhorn. Cape Town has Table Mountain, Tahiti its ranges, and Reykjavík Mount Esja across the bay. Outside Zermatt the streets themselves are level.
+- *Festivals* — Christmas trees, markets and street lights from 1 December to 6 January; red lanterns in Beijing, Shanghai and Hong Kong around the lunar New Year, and a golden dragon.
+- *Illustrative* — facades, roofs, rooms behind windows, night lights, traffic, boats, street furniture and decorations are generated. House styles are typical of the place, not a record of any one house.
+
+**Walk around.** WASD or arrow keys to walk, Shift to run, drag to look, click the ground to go there; a stick on touch screens. Houses and water stop you, bridges can be crossed, and a small map shows the way. The people, cars and shops are generated. The sound is made by the browser without recordings and can be muted.
+
+**Global 3D.** Zoom in below about 9 km anywhere on Earth to load streets and buildings from OpenStreetMap on real terrain, with shadows and window lights that follow the Sun.
+
+- *Low flight* — W/S/A/D to move and Q/E to go down or up, or the on-screen buttons.
+- *Landmarks* — 45 world landmarks to fly to, view close up or circle, from the Colosseum to the CN Tower.
+- *Street life* — trees, traffic, people, crossings, traffic lights and street lamps, each of which can be switched off. Traffic, people, crossings and lamps are simulated along the mapped roads.
+- *Limits* — coverage and height accuracy vary by region, and buildings without a mapped height get an illustrative one. It is not photogrammetry.
+
+### Shows and cinema mode
+
+- **Fireworks.** A short multi-burst show in the night sky of any of the fifteen city models, with sphere, ring and golden-willow effects and a coordinated finale. The bursts light the walls and the water, and the camera turns freely.
+- **Virtual rocket launch.** Choose one of 14 real launch sites or an upcoming mission from the launch calendar. The rocket stands on a launch complex with a service tower and swing arms, runs a T−10 sequence, lifts off and is followed through booster separation and the clouds, by day or by night. Coast, roads and greenery within about 12 km come from OpenStreetMap.
+- **Cinema mode.** One button in the top bar plays the site as a full-screen film: the Earth, temperature, storms, earthquakes, geology, flights, cables, a 3D city, a launch, satellites, the aurora, the magnetosphere, the Moon, a planet, the solar system, and home again to fireworks. Each round shows other places, and scenes without data are left out. → skips a scene; Esc leaves and puts the page back as it was.
+- **Terminator tour.** A guided flight along the sunrise or sunset line, following the scene's time.
+
+Fireworks and launches are visual simulations, not real events, telemetry or physically modelled trajectories.
+
+### Astronomy and space
+
+- **Moon, eclipses and meteors** — the Moon's phase and where it is overhead; solar and lunar eclipses for the next three years, with the Moon's shadow crossing the Earth; ten major meteor showers; and "what's up tonight" for your location or a picked place.
+- **Sky and Sun** — NASA's Deep Star Maps 2020 with about 15,000 Hipparcos stars drawn over it as sharp points and optional constellation figures; NASA SDO's latest images of the Sun in five wavelengths, and X-ray flares from NOAA GOES.
+- **Solar system** — planets and Pluto with their orbits, the asteroid and Kuiper belts and the deep space probes, to scale, with a clock of 1, 10 or 100 days a second. Fly to any planet, to Pluto and Charon, or to Io, Europa, Ganymede, Callisto, Titan and Triton, all as mapped, turning spheres.
+- **The Moon up close** — an 8K surface map over NASA LRO LOLA terrain (474 m grid, true scale), down to an altitude of about 18 km, with an optional relief light for inspecting craters.
+- **Structure of near-Earth space** — orbit bands and the geostationary ring, the Van Allen belts with the South Atlantic Anomaly, the Earth–Moon Lagrange points, and an altitude ruler from the ISS to Webb.
+- **Asteroids and probes** — asteroids passing within 10 lunar distances in the next 60 days, with their tracks, and where Webb, Parker, JUICE, the Voyagers and other probes are now.
+
+### Hazards and weather
+
+- **Natural events** — wildfires, icebergs, dust, floods and volcanoes from NASA EONET.
+- **Tropical cyclones** — observed track by intensity, forecast track, uncertainty cone and wind swaths from GDACS, replayable on the timeline. Western Pacific typhoons show their Chinese names; Chinese readers get the CMA grades, English readers Saffir–Simpson.
+- **Global temperature** — the 2 m temperature of the latest NOAA GFS analysis. It is a model product, not point-by-point observation.
+- **Any place** — click the ground for nearby cities, current model weather, elevation, time zone and geology.
+
+### Internet infrastructure
+
+Five layers, each labelled with what it is:
 
 - *Submarine cables* — communication cables mapped by OpenStreetMap volunteers (ODbL), drawn with pulses running along them. The pulses only mark the line as a communication route; they are **illustrative**, not traffic. Mapping is incomplete (see the notes below), and landing stations are not shown because OSM does not tag them.
 - *Data centres* — sites tagged as data centres in OpenStreetMap; faint from afar so thousands of points stay readable.
@@ -94,7 +128,9 @@ English · [简体中文](README.zh-CN.md)
 - *DNS queries (measured)* — RIPE Atlas probes querying the 13 root servers; each arc runs from a probe to the anycast instance that answered it, and the packet flies slower for a longer round trip. Queries whose answering site cannot be identified are left out, never guessed.
 - *DNS root servers* — the instances those measured queries reached, with query count, probes and median round trip. The full instance list is not republished.
 
-**Also included:** your location on the globe (only when you ask, never uploaded); place and coordinate search; shareable scene links that restore the camera, layers, filters and timeline moment; fullscreen; reduced-motion support; eco / balanced / high quality presets.
+### Also included
+
+A 1080p globe-ascent intro that can be skipped or replayed; your location on the globe (only when you ask, never uploaded); place and coordinate search; shareable scene links that restore the camera, layers, filters and timeline moment; fullscreen; reduced-motion support; eco / balanced / high quality presets.
 
 ## Data sources
 
@@ -107,8 +143,10 @@ English · [简体中文](README.zh-CN.md)
 | Kp index | NOAA SWPC — planetary K-index | every 10 min |
 | Solar wind | NOAA SWPC — real-time solar wind (RTSW) at L1 | 1-minute data, refreshed every 10 min |
 | Flights | OpenSky Network (anonymous API), snapshot published by the [Update flight snapshot](.github/workflows/flight-data.yml) workflow and served at `/api/flights` | about every 15 minutes (live only) |
-| Natural events | NASA EONET — Earth Observatory Natural Event Tracker, via the site's Worker (`/api/hazards`) | every 30 minutes |
-| Tropical cyclones | GDACS (alerts, forecast tracks, cones, wind swaths) merged with EONET's JTWC/NHC tracks, via `/api/hazards` | every 30 minutes |
+| Natural events | NASA EONET — Earth Observatory Natural Event Tracker, built by the [Update natural hazards data](.github/workflows/hazard-data.yml) workflow and served at `/api/hazards` | every 30 minutes |
+| Tropical cyclones | GDACS (alerts, forecast tracks, cones, wind swaths) merged with EONET's JTWC/NHC tracks, in the same snapshot | every 30 minutes |
+| Global temperature | NOAA GFS 0.25° analysis (2 m temperature), thinned to 1° by the [weather-data](.github/workflows/weather-data.yml) workflow | four times a day |
+| Weather at a place and in the city models | [Open-Meteo](https://open-meteo.com/) forecast API | on demand |
 | Launch calendar | The Space Devs — Launch Library 2, fetched by the [Update launch calendar](.github/workflows/launch-data.yml) workflow and served at `/api/launches` | every 2 hours |
 | Launch sites | 14 bundled real launch pads in `src/launchSites.ts` | bundled |
 | Near-Earth space geometry | IGRF-14 dipole approximation for the radiation belts; circular restricted three-body model for Earth–Moon Lagrange points | computed in the browser |
@@ -116,6 +154,7 @@ English · [简体中文](README.zh-CN.md)
 | Volcanoes | Smithsonian GVP — *Volcanoes of the World* | bundled, refreshed by workflow |
 | Plate boundaries | Bird (2003) PB2002, GeoJSON by Hugo Ahlenius / Nordpil (ODC-BY) | bundled |
 | Moon, eclipses, planets | Computed in the browser with [astronomy-engine](https://github.com/cosinekitty/astronomy) (MIT); within a minute of NASA's eclipse catalogue | — |
+| Moon | Surface: [Solar System Scope](https://www.solarsystemscope.com/textures/) 8K map, based on NASA data (CC BY 4.0). Terrain: NASA LRO [LOLA](https://pds-geosciences.wustl.edu/missions/lro/lola.htm) LDEM_64 V3.1 (public domain) | bundled |
 | Pluto and moon maps | USGS Astrogeology global mosaics from NASA's New Horizons, Galileo, Voyager and Cassini (public domain); Pluto's colour from NASA/JHUAPL/SwRI (PIA11707), Io's from JPL (D. Seal); built by the [Moon and Pluto textures](.github/workflows/moon-textures.yml) workflow | bundled |
 | Starry sky | NASA SVS — [Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851/) (public domain), its Milky Way and star layers turned into sky box faces by the [Sky layers](.github/workflows/sky-layers.yml) workflow | bundled |
 | Bright stars | ESA — Hipparcos catalogue (1997), via CDS [VizieR I/239](https://vizier.cds.unistra.fr/viz-bin/VizieR?-source=I/239), stars down to V 7 drawn as points | bundled |
@@ -131,7 +170,11 @@ English · [简体中文](README.zh-CN.md)
 | Zermatt terrain | swissALTI3D (© swisstopo); Copernicus DEM GLO-30 (© DLR e.V. 2010-2014, © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA); ESA WorldCover via Overture Maps (CC BY 4.0) | bundled, rebuilt by hand (`city-ground` workflow) |
 | Shops along the streets | modelled and rendered for this project (`scripts/shops/build.py`, Blender); the clothes on the figures are Microsoft Rocketbox's (MIT) | bundled, rebuilt by hand |
 | People in the streets | Microsoft Rocketbox avatars (MIT) | bundled, rebuilt by hand (`scripts/people/build.mjs`) |
-| 3D cities and launch site surroundings | OpenStreetMap contributors, via Overture Maps (ODbL 1.0) | bundled, rebuilt by hand (`city-ground` workflow) |
+| City models and launch site surroundings | OpenStreetMap contributors, via Overture Maps (ODbL 1.0) | bundled, rebuilt by hand (`city-ground` workflow) |
+| Relief around Cape Town, Tahiti and Reykjavík | Copernicus DEM GLO-30 | bundled, rebuilt by hand |
+| Global 3D streets and buildings | [OpenFreeMap](https://openfreemap.org/) / © [OpenMapTiles](https://openmaptiles.org/), data from OpenStreetMap contributors (ODbL 1.0) | live tiles |
+| Global 3D terrain | [Terrain Tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) (Terrarium) | live tiles |
+| Global 3D landmarks | 22 models from [Codriver 3D Assets](public/models/landmarks/README.md) (CC BY 4.0); 23 modelled for this project | bundled |
 | Internet exchanges | Wikidata, via SPARQL (CC0 1.0) | bundled, refreshed weekly by workflow |
 | DNS queries | RIPE Atlas built-in root-server measurements (RIPE NCC; Service Terms and Conditions, article 4 — commercial use needs prior permission), via the site's Worker | every 5 min (live only) |
 | DNS root instances | root-servers.org — used on the server only to identify the answering site; not republished | on demand |
@@ -171,21 +214,31 @@ src/
   App.tsx            composes hooks and panels
   hooks/             viewer, render quality, layer settings, polled live data
   layers/            one hook per map layer (lights, aurora, quakes, satellites, …)
+  fireworks/         city models, street walks, fireworks and rocket shows
+  world*.ts          the global 3D view (streets, buildings, terrain, landmarks)
+  cinema/            cinema mode
+  astronomy/ stars/  sky calculations and the bright stars
+  internet/          cables, exchanges, data centres and DNS queries
+  locales/ i18n/     English and Chinese text
   panels/ ui/        glass-card UI
   data/              bundled datasets (volcanoes, plate boundaries, labels)
+public/              bundled city plans, landmark models, planet and sky textures
+worker/              Cloudflare Worker: data relays, scheduler, statistics
 scripts/             data generators, live smoke tests, screenshot capture
 tests/               unit tests (node:test) and e2e tests (Playwright)
 ```
 
 Deployed on Cloudflare Workers (`wrangler.jsonc`): static assets, plus a small Worker (`worker/`) that serves flight snapshots at `/api/flights`, the launch calendar at `/api/launches`, natural hazards at `/api/hazards`, near-Earth space data at `/api/space`, measured DNS queries at `/api/internet/dns-flows`, and anonymous analytics at `/api/stats/collect` and `/api/stats/summary`. The protected statistics dashboard is served at `/admin`. The screenshots in this README are rendered with live data by the [README Screenshots](.github/workflows/screenshots.yml) workflow.
 
-The data workflows (flight snapshot every 15 minutes, launch calendar and site health every two hours, GFS weather four times a day) are started by the Worker's cron trigger through the GitHub API (`worker/dispatch.ts`), because GitHub's own schedules often run hours late; their schedules remain as a fallback. This needs the Worker secret `GITHUB_DISPATCH_TOKEN`: a fine-grained GitHub token for this repository with only *Actions: read and write*.
+The data workflows (flight snapshot every 15 minutes, natural hazards every 30 minutes, launch calendar and site health every two hours, GFS weather four times a day, near-Earth space data daily) are started by the Worker's cron trigger through the GitHub API (`worker/dispatch.ts`), because GitHub's own schedules often run hours late; their schedules remain as a fallback. This needs the Worker secret `GITHUB_DISPATCH_TOKEN`: a fine-grained GitHub token for this repository with only *Actions: read and write*.
 
 ## Scientific notes
 
 - Satellite positions are SGP4 **predictions** from public orbital elements, not live telemetry.
 - Fireworks and virtual rocket launches are artistic simulations. Their particles, smoke, countdown, trajectory, altitude and speed are not observations or telemetry from real events.
-- The optional city backdrop is local to the selected show or launch site; it is not a complete, uniformly surveyed 3D model of every city. Window lighting is illustrative.
+- City models combine mapped plans with generated detail: facades, window lights, people, traffic and decorations are illustrative, and landmark proportions are partly estimated. Outside Zermatt the streets are level; only Cape Town, Tahiti and Reykjavík have mapped mountains around them.
+- In the global 3D view, building coverage and heights depend on OpenStreetMap; traffic, people, crossings and street lamps are simulated.
+- The temperature layer is a numerical model analysis, not an observation at every point.
 - Example orbit orientations in the near-Earth-space diagram are illustrative; the documented orbital altitudes and inclinations are the reference quantities.
 - City lights are a 2016 annual composite; the aurora curtain shape and motion are stylised, while its position and brightness follow the NOAA forecast.
 - Flight coverage depends on volunteer receivers, so it is not every flight; between updates positions are extrapolated from speed and track.
@@ -193,7 +246,7 @@ The data workflows (flight snapshot every 15 minutes, launch calendar and site h
 - Geologic units are mapped surface units; overlapping map results are shown as candidates.
 - Submarine cables are those OpenStreetMap volunteers have mapped: about 240,000 km against roughly 1.4 million km in service, mostly near coasts and in the North Atlantic and Europe, and many are short unnamed pieces. Few carry a ready-for-service year, so there is no year slider for them.
 - Wikidata lists only a few dozen internet exchanges with a location, far fewer than exist; data centres are the sites OSM has tagged.
-- DNS queries come from a small sample of RIPE Atlas probes (48, six in each of eight countries), so they show how anycast routing behaves, not where internet traffic flows.
+- DNS queries come from a small sample of RIPE Atlas probes (32 public anchors in 32 countries on six continents), so they show how anycast routing behaves, not where internet traffic flows.
 
 More detail: [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
