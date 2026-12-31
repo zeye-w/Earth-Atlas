@@ -139,6 +139,9 @@ const beetham: Landmark = {
     shape.box(W, D, 0, STEP, "glass", 0, 0, { roof: null });
     shape.look = facadeLook("fins", 2);
     shape.box(W, D + OUT, STEP + 3.4, 155.6, "paleGlass", 0, OUT / 2, { roof: "slate" });
+    // Slabs of the hotel's floors, and the fins of the flats.
+    for (const z of steps(11)) shape.box(W + 0.35, D + 0.35, 6 + z * 6, 6.35 + z * 6, "steel", 0, 0, { floor: true });
+    for (const out of both) for (const i of steps(14)) { const x = mix(-W / 2, W / 2, (i + 0.5) / 14), y = out < 0 ? -D / 2 - 0.1 : D / 2 + OUT + 0.1; shape.beam([x, y, STEP + 4], [x, y, 155.6], 0.3, "white"); }
     // The bar between the two, all glass.
     shape.box(W - 0.6, D + OUT - 0.6, STEP, STEP + 3.4, "glaze", 0, OUT / 2, { floor: true }).box(W + 0.5, D + OUT + 0.5, STEP - 0.5, STEP, "steel", 0, OUT / 2, { floor: true }).box(W + 0.5, D + OUT + 0.5, STEP + 3.4, STEP + 3.9, "steel", 0, OUT / 2, { floor: true });
     shape.box(W - 8, D - 4, 155.6, 159, "slate", 0, 1);
