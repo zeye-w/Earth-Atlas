@@ -19,7 +19,7 @@ import { CityLook } from "./cityLook.ts";
 import { StreetLook } from "./streetLook.ts";
 import { FramePacer } from "./framePacer.ts";
 import { CLEAR, conditionsFor, hourlyWeather, seasonAt, weatherAt, type CitySeason, type CityWeather, type Season, type WeatherNow } from "./cityWeather.ts";
-import { busyAt, CHOSEN_HOURS, localHour } from "./streetCrowd.ts";
+import { busyAt, CHOSEN_HOURS, localHour, PEOPLE_SHARE } from "./streetCrowd.ts";
 import { festivalAt, sleighAt, treeSize, wishedSpot, type CityFestival, type Festival } from "./cityFestival.ts";
 import { CLOUD_M, SkyVeil, veilAt } from "./skyVeil.ts";
 import { CityScenery } from "./cityScenery.ts";
@@ -246,7 +246,7 @@ export class CityContext {
     const scenery = this.scenery = new CityScenery(this.viewer, frame, {
       url: launch ? site.id && `/data/launch-sites/${site.id}.json` : planUrl(site.id), terrain: mountain && terrainUrl(site.id!), onTerrain: (ground) => { if (active()) camera.setGround(ground); },
       around: site.id && AROUND[site.id] && !launch ? { url: aroundUrl(site.id), stride: small ? 2 : 1, ...AROUND[site.id] } : undefined,
-      trees: small ? (mountain ? 9_000 : 5_000) : mountain?.trees ?? 14_000, cars: mountain?.cars ?? Math.round((small ? 700 : 2_400) * (styleOf(site).cars ?? 1)), lamps: small ? 1_000 : 3_500, textureSize: small ? 2048 : 4096, detailSize: small ? 1536 : 3072, reach: CITY_RADIUS_M,
+      trees: small ? (mountain ? 9_000 : 5_000) : mountain?.trees ?? 14_000, cars: mountain?.cars ?? Math.round((small ? 300 : 1_000) * (styleOf(site).cars ?? 1)), lamps: small ? 1_000 : 3_500, textureSize: small ? 2048 : 4096, detailSize: small ? 1536 : 3072, reach: CITY_RADIUS_M,
       onGround: (roofs) => {
         if (!active()) return;
         grounded = true;
@@ -294,7 +294,7 @@ export class CityContext {
         const now = hours && weatherAt(hours, at);
         time = season === "live" ? seasonAt(at, site.latitude) : season;
         conditions = conditionsFor(weather, season, now);
-        if (this.walk) { this.hour = light === "live" ? localHour(at, site.id!, site.longitude) : CHOSEN_HOURS[light]; scenery.busy = busyAt(this.hour, conditions); }
+        if (this.walk) { this.hour = light === "live" ? localHour(at, site.id!, site.longitude) : CHOSEN_HOURS[light]; scenery.busy = busyAt(this.hour, conditions) * PEOPLE_SHARE; }
         const calendar = festivalAt(at, site.id, site.longitude);
         // A summer chosen by hand has no Christmas; one chosen by hand comes in any season.
         feast = festival === "live" ? (season === "live" || season === "winter" ? calendar : null) : festival === "none" ? null : festival;

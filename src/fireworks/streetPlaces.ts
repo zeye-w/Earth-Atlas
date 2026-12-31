@@ -78,6 +78,8 @@ function pits(plan: CityPlan, reach: number, trees: ReadonlyArray<{ x: number; y
   return out;
 }
 
+/** Of the places to park, those taken in a great city. */
+const PARKED_SHARE = 0.5;
 /** Illustrative street furniture, parked cars, kerbs and awnings; none of it is mapped. */
 export function streetSet(plan: CityPlan, reach: number, trees: ReadonlyArray<{ x: number; y: number }> = []): StreetSet {
   const out: Record<Thing, number[]> = { kerb: [], parked: [], bench: [], bin: [], bollard: [], bicycles: [], planter: [], awning: [], cafe: [], cornice: [], balcony: [], unit: [], cover: [], drain: [], pit: [], folk: [] };
@@ -100,7 +102,7 @@ export function streetSet(plan: CityPlan, reach: number, trees: ReadonlyArray<{ 
       return false;
     };
     const flow = drivesOnLeft(plan) ? -1 : 1, quiet = Math.min(1, 2 * (styleOf(plan).cars ?? 1));
-    let places = 0;
+    let places = 0, parked = 0;
     for (const [kind, lanes, packed] of plan.roads) {
       if (kind < 1 || kind > 4) continue;
       const points = unpackLine(packed, unit), half = roadWidth(kind, lanes) / 2;
@@ -137,7 +139,10 @@ export function streetSet(plan: CityPlan, reach: number, trees: ReadonlyArray<{ 
             // Some of the places stay empty in a quiet town.
             if ((places += quiet) < 1) continue;
             places -= 1;
-            out.parked.push(x, y, heading + (side * flow > 0 ? 0 : Math.PI), 4.3 + 0.5 * random(), random());
+            const size = 4.3 + 0.5 * random(), own = random(); // The dice fall for those left out too, so that everything else stays where it was.
+            if ((parked += PARKED_SHARE) < 1) continue;
+            parked -= 1;
+            out.parked.push(x, y, heading + (side * flow > 0 ? 0 : Math.PI), size, own);
           }
           park -= long;
         }
