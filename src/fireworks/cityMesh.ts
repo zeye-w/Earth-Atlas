@@ -58,8 +58,9 @@ const scatter = (n: number) => (Math.imul(n ^ (n >>> 7), 2654435761) >>> 16) & 0
 
 const TALL_M = 48;
 /** Index into TINTS (in the order glass, masonry, plain). `kind` as in build-ground.py: 1 homes, 2 offices and shops, 3 towers and monuments, 4 public and religious. */
-export function tintOf(kind: number, height: number, number: number, walls: readonly number[] = [0, 1, 2, 3, 4, 5]): number {
+export function tintOf(kind: number, height: number, number: number, walls: readonly number[] = [0, 1, 2, 3, 4, 5], glassy = false): number {
   const random = scatter(number + 1);
+  if (glassy && kind === 1 && height >= TALL_M && random % 5 < 3) return GLASS + random % TINTS.glass.length;
   if (kind === 3) return PLAIN;
   if (kind !== 1 && kind !== 4 && (height >= 60 || (kind === 2 && height >= 25))) return GLASS + random % TINTS.glass.length;
   if (kind === 4) return MASONRY + [0, 2, 3, 5][random % 4];
@@ -230,11 +231,24 @@ export function chaletRoof(outer: readonly number[], top: number, pitch = 0.23, 
   return { eaves, faces };
 }
 
+/** Two slopes over a house of four corners and the walls under their ends, no more: there are tens of thousands. The ridge runs along the row where a house is as narrow as those of a terrace, else along the house. */
+function slateRoof(outer: readonly number[], top: number): { eaves: number; faces: Point3[][] } | null {
+  if (outer.length !== 8) return null;
+  const side = (i: number) => Math.hypot(outer[(i + 2) % 8] - outer[i], outer[(i + 3) % 8] - outer[i + 1]), a = (side(0) + side(4)) / 2, b = (side(2) + side(6)) / 2, wide = Math.min(a, b);
+  if (Math.abs(side(0) - side(4)) > a * 0.25 || Math.abs(side(2) - side(6)) > b * 0.25 || wide > 14) return null;
+  // The gables stand on the sides from corner g to the next, and opposite.
+  const terrace = wide < 6.8, g = (a < b) === terrace ? 2 : 0, span = g ? b : a, rise = Math.min(span * 0.33, top * 0.42), eaves = top - rise;
+  const at = (i: number, z: number): Point3 => [outer[(i + g) % 8], outer[(i + g + 1) % 8], z], half = (i: number, j: number): Point3 => { const [x, y] = at(i, 0), [u, v] = at(j, 0); return [(x + u) / 2, (y + v) / 2, top]; };
+  const p = half(0, 2), q = half(4, 6);
+  return { eaves, faces: [[at(2, eaves), at(4, eaves), q, p], [at(6, eaves), at(0, eaves), p, q], [at(0, eaves), at(2, eaves), p], [at(4, eaves), at(6, eaves), q]] };
+}
+
 /** The pitched roof of a small house where such are usual, or null. Homes, and houses of unknown use. */
-export function gabledRoof({ gabled = 0 }: CityStyle, outer: readonly number[], top: number, kind: number, index: number): ReturnType<typeof chaletRoof> {
+export function gabledRoof({ gabled = 0, look }: CityStyle, outer: readonly number[], top: number, kind: number, index: number): ReturnType<typeof chaletRoof> {
   if (kind > 1 || top > 13 || scatter(index + 77) / 65_536 >= gabled) return null;
   const area = Math.abs(signedArea(outer));
-  return area < 34 || area > 420 ? null : chaletRoof(outer, top, 0.36, 0.45, 2.6);
+  if (area < 34 || area > 420) return null;
+  return look === 3 ? slateRoof(outer, top) : chaletRoof(outer, top, 0.36, 0.45, 2.6);
 }
 /** Its colour: every house its own; rows built together often share one. */
 const roofTint = (index: number): number => ROOFS + [0, 0, 1, 2, 3, 4, 4, 5, 5, 6][scatter(index + 191) % 10];
@@ -248,8 +262,8 @@ const upward = ([a, b, c]: Point3[]): number => {
  * skyscraper mapped in stages) looks like the part below it.
  */
 export function looksOf(plan: CityPlan): Array<{ number: number; tint: number }> {
-  const CELL_M = 60, cells = new Map<string, number[]>(), { walls } = styleOf(plan);
-  const looks = plan.buildings.map(([top, , kind], number) => ({ number, tint: tintOf(kind, top * plan.unit, number, walls) }));
+  const CELL_M = 60, cells = new Map<string, number[]>(), { walls, glassy } = styleOf(plan);
+  const looks = plan.buildings.map(([top, , kind], number) => ({ number, tint: tintOf(kind, top * plan.unit, number, walls, glassy) }));
   const places = plan.buildings.map((building) => {
     const outer = unpackLine(building[5][0], plan.unit);
     let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
@@ -364,7 +378,7 @@ export function buildMesh(plan: CityPlan, reach: number, details = false, terrai
         chunk.wall(outer[i], outer[i + 1], outer[j], outer[j + 1], base, house.eaves, number, tint);
       }
       // The last two are the walls under the gables.
-      house.faces.forEach((face, k) => chunk.face(face, number, k < house.faces.length - 2 ? roofTint(index) : tint));
+      house.faces.forEach((face, k) => chunk.face(face, number, k < house.faces.length - 2 && style.look !== 3 ? roofTint(index) : tint));
       return;
     }
     let shaped: Point3[][] | null = null, eaves = top;
@@ -384,7 +398,7 @@ export function buildMesh(plan: CityPlan, reach: number, details = false, terrai
         }
       }
     }
-    if (shaped) { for (const face of shaped) chunk.face(face, number, style.gabled && top < 20 && upward(face) > 0.2 ? roofTint(index) : tint); return; }
+    if (shaped) { for (const face of shaped) chunk.face(face, number, style.gabled && style.look !== 3 && top < 20 && upward(face) > 0.2 ? roofTint(index) : tint); return; }
     if (mansard) {
       for (const face of mansard.faces) chunk.face(face, number, tint);
       top = mansard.top;
