@@ -18,7 +18,7 @@ const SIGNS = {
 export type Tongue = keyof typeof SIGNS;
 export const signsIn = (tongue: Tongue): readonly string[] => SIGNS[tongue];
 /** The language of a city's signs, from the address of its plan. */
-export const tongueOf = (url: string | null): Tongue => /paris/.test(url ?? "") ? "fr" : /tokyo/.test(url ?? "") ? "ja" : /beijing|shanghai/.test(url ?? "") ? "zh" : /hong-kong/.test(url ?? "") ? "yue" : /zermatt/.test(url ?? "") ? "de" : /reykjavik/.test(url ?? "") ? "is" : "en";
+export const tongueOf = (url: string | null): Tongue => /paris|papeete/.test(url ?? "") ? "fr" : /tokyo/.test(url ?? "") ? "ja" : /beijing|shanghai/.test(url ?? "") ? "zh" : /hong-kong/.test(url ?? "") ? "yue" : /zermatt/.test(url ?? "") ? "de" : /reykjavik/.test(url ?? "") ? "is" : "en";
 
 /** Fetches the pictures, half as large for a small screen. */
 export async function loadShops(small: boolean): Promise<ImageBitmap> {

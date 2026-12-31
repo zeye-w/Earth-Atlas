@@ -21,7 +21,7 @@ export interface CityStyle {
   /** Lawns and beds: share of houses that have one. */
   green: number;
   /** Where trees are few and low: shares of the usual number along streets, in parks and in gardens, and their height beside the usual. No blossom, no red leaves: birch, willow and spruce. */
-  trees?: { street: number; park: number; garden: number; tall: number };
+  trees?: { street: number; park: number; garden: number; tall: number; /** None that lose their leaves. */ evergreen?: boolean };
   /** Cars on the streets and along the kerbs beside those of a great city: 1 where not given. */
   cars?: number;
 }
@@ -48,6 +48,10 @@ const STYLES: ReadonlyArray<{ lat: number; lon: number; style: CityStyle }> = [
   { lat: 25.2, lon: 55.28, style: { look: 0, walls: [9, 9, 10, 0, 1, 3, 15], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: false, green: 0.12 } },
   // Sandstone, red brick, white paint.
   { lat: -33.86, lon: 151.21, style: { look: 0, walls: [9, 13, 16, 0, 15, 3, 13, 19], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: true, green: 0.55 } },
+  // White and pastel render, some in strong colours, tin roofs on the older cottages.
+  { lat: -33.91, lon: 18.42, style: { look: 0, walls: [5, 5, 15, 19, 19, 3, 2, 0, 14, 25, 24, 4], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: false, green: 0.40, gabled: 0.45, cars: 0.8, trees: { street: 0.45, park: 0.35, garden: 0.7, tall: 0.8, evergreen: true } } },
+  // Low houses of white and cream under roofs of painted sheet iron, deep in green.
+  { lat: -17.54, lon: -149.57, style: { look: 0, walls: [5, 5, 15, 19, 14, 2, 25, 11, 4], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: false, green: 0.72, gabled: 0.90, cars: 0.55, trees: { street: 0.8, park: 1, garden: 1, tall: 0.95, evergreen: true } } },
   // White render and painted corrugated iron.
   { lat: 64.15, lon: -21.93, style: { look: 0, walls: [5, 14, 19, 20, 3, 5, 23, 24, 25, 21], mansards: 0, mansardFrom: 0, mansardTo: 0, chimneys: true, green: 0.42, cars: 0.18, gabled: 0.86, trees: { street: 0.05, park: 0.45, garden: 0.28, tall: 0.6 } } },
 ];

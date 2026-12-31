@@ -25,7 +25,7 @@ import { gentleGround, groundAt, type Terrain } from "./terrain.ts";
 import { CityStreets } from "./cityStreets.ts";
 import { BURST_GLSL, hazeGlsl } from "./cityFacade.ts";
 import { CLEAR, type Conditions, type Season } from "./cityWeather.ts";
-import { AROUND_GLSL, AURORA_GLSL, NORTHERN_AIR, aroundMesh, auroraAt, readAround, seaPicture } from "./around.ts";
+import { AROUND_GLSL, AURORA_GLSL, NORTHERN_AIR, aroundMesh, auroraAt, LANDS, readAround, reliefAt, seaPicture, type Around, type Land } from "./around.ts";
 import { unzipped } from "./unzipped.ts";
 import { GROUND_COLOR, type PlanWindow } from "./cityPlan.ts";
 import type { PlanReply, PlanRequest } from "./cityPlanWorker.ts";
@@ -76,7 +76,7 @@ export function detailWindow(east: number, north: number, distance: number): Pla
 
 export interface SceneryOptions {
   /** Ground plan's address, and how much to make of it. */
-  url: string | null; /** Coast and mountains in the distance, drawn at every so many nodes, and northern lights over them (around.ts). */ around?: { url: string; stride: number; aurora: number }; /** The mountains around, if any. */ terrain?: string; onTerrain?: (ground: { at: (x: number, y: number) => number; gentle: (x: number, y: number) => number }) => void; trees: number; textureSize: number; detailSize: number; reach: number; cars: number; lamps: number;
+  url: string | null; /** Coast and mountains in the distance, drawn at every so many nodes, and northern lights over them (around.ts). */ around?: { url: string; stride: number; aurora: number; land: Land; /** Share of the trees that are palms. */ palms: number; close: boolean }; /** The mountains around, if any. */ terrain?: string; onTerrain?: (ground: { at: (x: number, y: number) => number; gentle: (x: number, y: number) => number }) => void; trees: number; textureSize: number; detailSize: number; reach: number; cars: number; lamps: number;
   /** The ground is drawn (roof heights: roofLookup in cityPlan.ts), or cannot be (null): it then stays plain. */
   onGround: (roofs: { levels: Uint8Array; half: number } | null) => void;
 }
@@ -98,6 +98,11 @@ export class CityScenery {
   private readonly walkWaits: Array<(found: Walkable) => void> = [];
   private life: StreetLife | null = null;
   private treePlaces = new Float32Array(0);
+  private palms: CityStreets | null = null;
+  /** Metres that mountains among the houses rise over the level streets. */
+  private relief: ((x: number, y: number) => number) | null = null;
+  /** Trees wait for them. */
+  private awaited = false;
   /** The streets, once they are known. */
   net: StreetNet | null = null;
   private festiveAsked = false;
@@ -133,9 +138,10 @@ export class CityScenery {
     this.frame = frame;
     this.toCity = Matrix4.inverseTransformation(frame, new Matrix4());
     this.options = options;
+    this.awaited = options.around?.close ?? false;
     this.ground = new Material({ translucent: false, fabric: {
       type: "TerraScopeCityGround",
-      uniforms: { northern: 0, sea: Material.DefaultImageId, seaHalf: 0, aurora: 0, clock: 0, plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, outpost: new Cartesian3(0, 0, 0.001), fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, wild: 0, night: 0, cityAir: new Cartesian4(), season: new Cartesian4(), wet: 0, sun: new Cartesian3(0, 0, 1), heights: Material.DefaultImageId, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3(), glow: new Cartesian4(), leafy: 0 },
+      uniforms: { northern: 0, land: 0, sea: Material.DefaultImageId, seaHalf: 0, aurora: 0, clock: 0, plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, outpost: new Cartesian3(0, 0, 0.001), fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, wild: 0, night: 0, cityAir: new Cartesian4(), season: new Cartesian4(), wet: 0, sun: new Cartesian3(0, 0, 1), heights: Material.DefaultImageId, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3(), glow: new Cartesian4(), leafy: 0 },
       source: `${hazeGlsl("cityAir")}${BURST_GLSL}
       float groundHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float groundNoise(vec2 p) {
@@ -170,13 +176,19 @@ export class CityScenery {
           lit.r = mix(lit.r, clamp(lit.r * 0.30 + smoothstep(0.62, 0.34, leaves) * 1.25 * smoothstep(0.0, 0.5, lit.r + 0.25 * leaves), 0.0, 1.0), crown * strolling * (1.0 - 0.75 * season.z));
         }
         // What is known of the country around: its sea, and how far the suburbs go.
-        float offshore = 0.0, country = 0.0;
+        float offshore = 0.0, country = 0.0, shallows = 0.0, surf = 0.0;
         if (seaHalf > 0.0) {
           vec2 chart = metres / seaHalf * 0.5 + 0.5;
           offshore = smoothstep(0.42, 0.58, texture(sea, chart).r + 0.10 * (groundNoise(metres / 60.0) - 0.5));
           // Where the plan fades out, water stays water.
           color += (vec3(0.235, 0.345, 0.420) - base.rgb) * offshore * (1.0 - inside);
-          country = smoothstep(4500.0, 9500.0, length(metres) + 2600.0 * (groundNoise(metres / 1300.0) - 0.5));
+          // A lagoon out to the reef, where the swell breaks.
+          if (land > 1.5) {
+            float shore = texture(sea, chart).g + 0.09 * (groundNoise(metres / 230.0) - 0.5), swell = groundNoise(metres / 26.0);
+            shallows = smoothstep(0.26, 0.44, shore);
+            surf = smoothstep(0.27, 0.32, shore) * (1.0 - smoothstep(0.34, 0.40, shore)) * smoothstep(0.42, 0.60, 0.6 * swell + 0.4 * groundNoise(metres / 9.0 + 0.06 * clock)) * smoothstep(0.30, 0.45, groundNoise(metres / 700.0 + 3.0)) * max(offshore, inside);
+          }
+          country = land > 0.5 && land < 1.5 ? 0.0 : smoothstep(4500.0, 9500.0, length(metres) + 2600.0 * (groundNoise(metres / 1300.0) - 0.5));
           cityThin = mix(1.0, ${NORTHERN_AIR.toFixed(2)}, smoothstep(2200.0, 5200.0, far));
         }
         // Beyond the plan the city goes on, too far off to make out: roofs, streets and gardens as one mottled tone.
@@ -194,7 +206,7 @@ export class CityScenery {
           roofs = mix(mix(roofs, leafy, yard), vec3(0.36, 0.37, 0.38), street);
           vec3 even = vec3(0.415, 0.415, 0.400) * (0.82 + 0.36 * groundNoise(metres / 210.0));
           vec3 town = mix(mix(roofs, even, 0.85 * smoothstep(8.0, 60.0, span)), leafy, park);
-          town = mix(town, mix(vec3(0.35, 0.36, 0.24), vec3(0.42, 0.38, 0.28), groundNoise(metres / 260.0)) * (0.85 + 0.3 * groundNoise(metres / 60.0)), country);
+          town = mix(town, land > 1.5 ? mix(vec3(0.17, 0.25, 0.11), vec3(0.27, 0.35, 0.16), groundNoise(metres / 60.0)) : mix(vec3(0.35, 0.36, 0.24), vec3(0.42, 0.38, 0.28), groundNoise(metres / 260.0)) * (0.85 + 0.3 * groundNoise(metres / 60.0)), country);
           color = mix(color, mix(town, vec3(0.235, 0.345, 0.420), offshore), outside);
         }
         // Open country, dusty under a high sun, is paler than its map colour.
@@ -245,6 +257,8 @@ export class CityScenery {
         // Grass is mown, trodden and dry in places.
         color = mix(color, color * mix(vec3(0.82, 0.92, 0.80), vec3(1.16, 1.06, 0.92), groundNoise(metres / 27.0)), (1.0 - paved) * 0.8);
         float water = max(offshore * (1.0 - inside), smoothstep(0.10, 0.17, color.b - color.r) * max(inside, offshore));
+        color = mix(color, mix(vec3(0.075, 0.400, 0.430), vec3(0.200, 0.560, 0.540), groundNoise(metres / 140.0)), water * shallows * 0.85);
+        color = mix(color, vec3(0.90, 0.93, 0.94), water * surf * 0.85);
         // Open country is patchy; roads, concrete (grey) and water are not.
         float bare = wild * (1.0 - water) * smoothstep(0.03, 0.10, max(color.r, color.g) - color.b);
         color *= 1.0 + bare * ((groundNoise(metres / 38.0) - 0.5) * 0.20 + (groundNoise(metres / 310.0) - 0.5) * 0.26 + (groundNoise(metres / 9.0) - 0.5) * 0.10 * (1.0 - smoothstep(400.0, 2500.0, far)));
@@ -363,7 +377,8 @@ export class CityScenery {
         return m;
       }`,
     } });
-    this.ground.uniforms.northern = options.around ? 1 : 0;
+    this.ground.uniforms.northern = options.around?.land === "tundra" ? 1 : 0;
+    this.ground.uniforms.land = options.around ? LANDS[options.around.land] : 0;
     this.materials = [this.ground, sky];
 
     const s = SHEET_M;
@@ -371,7 +386,7 @@ export class CityScenery {
       this.ground, ShadowMode.RECEIVE_ONLY);
     this.add(skyGeometry(), sky, ShadowMode.DISABLED);
     this.load();
-    if (options.around) void this.surround(options.around).catch((error) => console.warn("Nothing around the city.", error));
+    if (options.around) void this.surround(options.around).catch((error) => { console.warn("Nothing around the city.", error); this.awaited = false; this.plant(); });
   }
 
   private add(shape: Geometry, material: Material, shadows: ShadowMode): void {
@@ -387,14 +402,32 @@ export class CityScenery {
     if (!response.ok) throw new Error("HTTP " + response.status);
     const land = readAround(await unzipped(await response.arrayBuffer())), sea = await createImageBitmap(seaPicture(land));
     if (this.viewer.isDestroyed() || !this.materials.length) { sea.close(); return; }
-    const material = new Material({ translucent: false, fabric: { type: "TerraScopeCityAround", uniforms: { night: 0, cityAir: new Cartesian4(), sun: new Cartesian3(0, 0, 1), season: new Cartesian4(), aurora: 0, extent: land.step * (land.nodes - 1) }, source: AROUND_GLSL } });
+    const material = new Material({ translucent: false, fabric: { type: "TerraScopeCityAround", uniforms: { night: 0, cityAir: new Cartesian4(), sun: new Cartesian3(0, 0, 1), season: new Cartesian4(), aurora: 0, land: this.ground.uniforms.land, extent: land.step * (land.nodes - 1) }, source: AROUND_GLSL } });
     this.materials.push(material);
     const { positions, normals, st, indices } = aroundMesh(land, stride);
     this.add(geometry(positions, normals, st, indices), material, ShadowMode.DISABLED);
     this.ground.uniforms.sea = this.texture(sea);
     this.ground.uniforms.seaHalf = land.step * (land.nodes - 1) / 2;
+    if (land.close) {
+      const relief = (x: number, y: number) => reliefAt(land, x, y);
+      this.relief = relief;
+      this.options.onTerrain?.({ at: relief, gentle: relief });
+    }
+    this.awaited = false;
+    this.plant();
     this.behind();
     this.viewer.scene.requestRender();
+  }
+
+  /** Trees, once their places and the slopes that some stand on are known; palms apart, which look the same from everywhere. */
+  private plant(): void {
+    if (!this.treePlaces.length || this.trees || this.awaited) return;
+    const { primitives } = this.viewer.scene, share = this.options.around?.palms ?? 0, leafy: number[] = [], palms: number[] = [];
+    for (let i = 0; i < this.treePlaces.length; i += 4) (share && this.treePlaces[i + 3] * 1_013 % 1 < share ? palms : leafy).push(...this.treePlaces.subarray(i, i + 4));
+    const stand = (places: number[]) => { const trees = primitives.add(new CityStreets({ trees: Float32Array.from(places) }, 0, this.frame, this.relief ?? this.standing)) as CityStreets; trees.streamed = this.relief !== null; trees.show = this.visible; return trees; };
+    this.treePlaces = Float32Array.from(leafy);
+    this.trees = stand(leafy);
+    if (palms.length) { this.palms = stand(palms); this.palms.palms = true; }
   }
 
   private load(): void {
@@ -436,7 +469,7 @@ export class CityScenery {
       } else if (reply.type === "festival") {
         this.festivePlaces = reply.places;
       } else if (reply.type === "walk") {
-        this.walkWaits.splice(0).forEach((resolve) => resolve({ grid: reply.grid, set: reply.set }));
+        this.walkWaits.splice(0).forEach((resolve) => resolve({ grid: this.offSlopes(reply.grid), set: reply.set }));
       } else if (reply.type === "map") {
         // Answered in the order asked.
         this.mapWaits.shift()?.(reply);
@@ -464,8 +497,7 @@ export class CityScenery {
         if (reply.outpost) this.ground.uniforms.outpost = new Cartesian3(...reply.outpost);
         if (reply.trees.length) {
           this.treePlaces = Float32Array.from(reply.trees.flatMap(({ x, y, height, tone }) => [x, y, height, tone]));
-          this.trees = this.viewer.scene.primitives.add(new CityStreets({ trees: this.treePlaces }, 0, this.frame, this.standing)) as CityStreets;
-          this.trees.show = this.visible;
+          this.plant();
         }
         this.behind();
         this.send({ type: "light", shadow: this.shadow ?? null });
@@ -488,6 +520,16 @@ export class CityScenery {
 
   /** Ground heights for what stands in the streets, or null where it is level. */
   private get standing(): ((x: number, y: number) => number) | null { const { terrain } = this; return terrain && ((x, y) => groundAt(terrain, x, y)); }
+
+  /** The streets are level: nobody walks into the foot of a mountain. */
+  private offSlopes(grid: WalkGrid): WalkGrid {
+    const { relief } = this, side = Math.ceil(2 * grid.half / grid.cell), STEP = 8;
+    if (relief) for (let row = 0; row < side; row += STEP) for (let column = 0; column < side; column += STEP) {
+      if (relief((column + STEP / 2) * grid.cell - grid.half, (row + STEP / 2) * grid.cell - grid.half) < 0.3) continue;
+      for (let r = row; r < Math.min(side, row + STEP); r++) for (let c = column; c < Math.min(side, column + STEP); c++) grid.bits[(r * side + c) >> 3] |= 1 << ((r * side + c) & 7);
+    }
+    return grid;
+  }
 
   /** Where one can go on foot; worked out when first asked for. */
   walkGrid(): Promise<Walkable> {
@@ -583,10 +625,12 @@ export class CityScenery {
 
   /** `sun`: towards it, Earth-fixed; `cast`: the scene's shadow map does the shadows. */
   setSun(sun: Cartesian3, night: number, cast = false, dusk = 0, conditions: Conditions = CLEAR, season: Season = "summer"): void {
+    // No seasons in the tropics.
+    if (this.options.around?.land === "tropic") season = "summer";
     const eye = Matrix4.multiplyByPoint(this.toCity, this.viewer.camera.positionWC, new Cartesian3());
     Cartesian4.fromElements(dusk, conditions.overcast, conditions.fog, eye.z, this.air);
     Cartesian4.fromElements(season === "spring" ? 1 : 0, season === "autumn" ? 1 : 0, season === "winter" ? 1 : 0, conditions.snow, this.season);
-    for (const things of [this.buildings, this.streets, this.trees]) if (things) { Cartesian3.clone(sun, things.sun); things.night = night; things.air = this.air; things.season = this.season; }
+    for (const things of [this.buildings, this.streets, this.trees, this.palms]) if (things) { Cartesian3.clone(sun, things.sun); things.night = night; things.air = this.air; things.season = this.season; }
     if (this.buildings) this.buildings.wet = conditions.wet;
     Object.assign(this.ground.uniforms, { season: this.season, wet: conditions.wet });
     Matrix4.multiplyByPointAsVector(this.toCity, sun, this.sunLocal);
@@ -636,13 +680,13 @@ export class CityScenery {
   setBurst(at: Cartesian3, color: Cartesian3): void {
     Cartesian3.clone(at, this.ground.uniforms.burst);
     Cartesian3.clone(color, this.ground.uniforms.burstColor);
-    for (const things of [this.buildings, this.streets, this.trees]) if (things) { Cartesian3.clone(at, things.burst); Cartesian3.clone(color, things.burstColor); }
+    for (const things of [this.buildings, this.streets, this.trees, this.palms]) if (things) { Cartesian3.clone(at, things.burst); Cartesian3.clone(color, things.burstColor); }
   }
 
   setVisible(visible: boolean): void {
     this.visible = visible;
     if (this.buildings) this.buildings.show = visible;
-    for (const things of [this.streets, this.trees]) if (things) things.show = visible;
+    for (const things of [this.streets, this.trees, this.palms]) if (things) things.show = visible;
     if (this.mountains) this.mountains.show = visible;
     if (this.festive) this.festive.show = visible;
     // Among mountains there is no level sheet.
@@ -657,12 +701,12 @@ export class CityScenery {
     this.setWalker(null);
     if (this.buildings) this.viewer.scene.primitives.remove(this.buildings);
     this.buildings = null;
-    for (const things of [this.streets, this.trees]) if (things) this.viewer.scene.primitives.remove(things);
+    for (const things of [this.streets, this.trees, this.palms]) if (things) this.viewer.scene.primitives.remove(things);
     if (this.mountains) this.viewer.scene.primitives.remove(this.mountains);
     if (this.festive) this.viewer.scene.primitives.remove(this.festive);
     this.mountains = null;
     this.festive = null;
-    this.streets = this.trees = null;
+    this.streets = this.trees = this.palms = null;
     this.heights = null;
     for (const primitive of this.primitives.splice(0)) this.viewer.scene.primitives.remove(primitive);
     // A primitive leaves its material, and so the plan's textures, to its owner.

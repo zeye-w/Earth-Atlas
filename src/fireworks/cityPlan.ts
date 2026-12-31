@@ -158,7 +158,7 @@ function drawPad(context: Canvas2D) {
 /** Traffic keeps to the left: of the cities here, in Britain, Japan, Hong Kong and Australia. */
 export const drivesOnLeft = ({ latitude = 0, longitude = 0 }: Pick<CityPlan, "latitude" | "longitude">): boolean =>
   (longitude > 129 && longitude < 146 && latitude > 30 && latitude < 46) || (longitude > -8 && longitude < 1.8 && latitude > 49.9 && latitude < 59)
-  || (longitude > 113.8 && longitude < 114.5 && latitude > 22.1 && latitude < 22.56) || (longitude > 112 && longitude < 154 && latitude > -44 && latitude < -10);
+  || (longitude > 16 && longitude < 33 && latitude > -35 && latitude < -22) || (longitude > 113.8 && longitude < 114.5 && latitude > 22.1 && latitude < 22.56) || (longitude > 112 && longitude < 154 && latitude > -44 && latitude < -10);
 
 /** A line beside another one, `offset` metres to its right. */
 export function besideLine(points: readonly number[], offset: number): number[] {
@@ -603,5 +603,5 @@ export function plantTrees(plan: CityPlan, limit: number, reach: number, streame
   const all = [...street, ...share(park, few?.park), ...share(garden, few?.garden)], keep = Math.min(1, limit / Math.max(1, all.length));
   const kept = all.filter(() => random() < keep);
   // The shader (cityStreets.ts) tells the kind of tree by its tone: here evergreens, and those that turn yellow.
-  return few ? kept.map((tree) => ({ ...tree, height: tree.height * few.tall, tone: (Math.floor(tree.tone * 70) + 0.02 + 0.33 * random()) / 71.7 })) : kept;
+  return few ? kept.map((tree) => ({ ...tree, height: tree.height * few.tall, tone: (Math.floor(tree.tone * 70) + 0.02 + (few.evergreen ? 0.18 : 0.33) * random()) / 71.7 })) : kept;
 }

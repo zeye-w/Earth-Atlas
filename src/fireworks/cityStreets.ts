@@ -108,6 +108,17 @@ export const fir = () => {
   return model;
 };
 
+/** A coconut palm: a thin leaning stem and drooping fronds, seen from both sides. `fronds`: how many; `parts`: how many pieces each. */
+export const palm = (fronds = 9, parts = 3) => {
+  const model = new Model().block([-0.035, 0.035, -0.035, 0.035, 0], [0.05, 0.085, -0.02, 0.02, 0.5], BARK).block([0.05, 0.085, -0.02, 0.02, 0.5], [0.09, 0.115, -0.015, 0.015, 0.88], BARK);
+  for (let i = 0; i < fronds; i++) {
+    const turn = (i + 0.3 * (i % 2)) / fronds * 2 * Math.PI, c = Math.cos(turn), s = Math.sin(turn), up = i % 3 === 0 ? 0.11 : 0.05, width = (t: number) => 0.075 * Math.sin(Math.PI * (0.18 + 0.78 * t));
+    const at = (t: number, side: number): Corner => { const r = 0.52 * t, z = 0.87 + up * Math.sin(Math.PI * Math.min(1, t * 1.25)) - 0.26 * t * t; return [0.1 + c * r - s * side * width(t), s * r + c * side * width(t), z]; };
+    for (let k = 0; k < parts; k++) { const a = at(k / parts, -1), b = at((k + 1) / parts, -1), d = at((k + 1) / parts, 1), e = at(k / parts, 1); model.face([a, b, d, e], LEAVES).face([e, d, b, a], LEAVES); }
+  }
+  return model;
+};
+
 /** The same crown for far away, where it is some twenty pixels high: a quarter of the corners, and no stem. */
 export const plainTree = () => {
   const COLUMNS = 5, model = new Model(), ring = (angle: number, turned: number) => {
@@ -383,6 +394,8 @@ export class CityStreets {
   show = true;
   /** Streaming tiles share the terrain code but are not all alpine. */
   streamed = false;
+  /** Its trees are palms, drawn the same for those on foot. */
+  palms = false;
   treeReach = Infinity;
   fullTreeReach = FULL_TREES_M;
   night = 0;
@@ -542,11 +555,11 @@ export class CityStreets {
     if (trees?.length) {
       const { order, groves } = plantGroves(trees), places = new Float32Array(trees.length), bodies = new Float32Array(trees.length);
       order.forEach((tree, k) => {
-        const i = tree * 4, [x, y, height, tone] = trees.subarray(i, i + 4), wide = height * (this.ground && !this.streamed ? 0.34 + 0.12 * tone : 0.62 + 0.2 * tone);
+        const i = tree * 4, [x, y, height, tone] = trees.subarray(i, i + 4), wide = height * (this.ground && !this.streamed ? 0.34 + 0.12 * tone : this.palms ? 0.66 : 0.62 + 0.2 * tone);
         places.set([x, y, Math.sin(i * 2.4), Math.cos(i * 2.4)], k * 4);
         bodies.set([wide, wide * 0.94, height, tone], k * 4);
       });
-      const kinds = this.ground && !this.streamed ? [fir(), plainFir()] : [tree(), plainTree()], [full, plain] = kinds.map((kind) => command(kind, places, bodies, 1e6, BufferUsage.STATIC_DRAW, true, groves).drawn);
+      const kinds = this.ground && !this.streamed ? [fir(), plainFir()] : this.palms ? [palm(), palm(6, 2)] : [tree(), plainTree()], [full, plain] = kinds.map((kind) => command(kind, places, bodies, 1e6, BufferUsage.STATIC_DRAW, true, groves).drawn);
       this.groves = groves.map((grove, i) => ({ ...grove, full: full[i], plain: plain[i] }));
     }
     return commands;
