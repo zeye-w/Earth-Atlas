@@ -41,10 +41,14 @@ def above_the_streets(name, heights, step):
         east, north = (int(round(v * unit / step)) + nodes // 2 for v in building[5][0][:2])
         count[north, east] += 1
     # A hut or two on a hillside are no town.
-    town = ndimage.gaussian_filter(count, 160 / step) > 0.10 * (step / 80) ** 2
+    town = ndimage.gaussian_filter(count, 160 / step) > 0.35 * (step / 80) ** 2
     away, (rows, columns) = ndimage.distance_transform_edt(~town, return_indices=True)
     level = ndimage.gaussian_filter(heights[rows, columns], 350 / step)
-    t = np.clip((away * step - 0.5 * step) / 420, 0, 1)
+    # Farther off the houses' own height matters no more: mountains keep theirs, but for that of the middle of town.
+    u = np.clip(away * step / 2500, 0, 1)
+    low = np.percentile(heights[town], 20)
+    level += (np.minimum(low, level) - level) * u * u * (3 - 2 * u)
+    t = np.clip((away * step - 0.5 * step) / 280, 0, 1)
     return np.maximum(0, heights - level) * t * t * (3 - 2 * t)
 
 
