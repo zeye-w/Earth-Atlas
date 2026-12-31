@@ -31,7 +31,7 @@ const CITY_RADIUS_M = 3_000;
 /** The point looked at stays within this part of the buildings' radius. */
 const CAMERA_REACH = 0.8;
 /** Church bells are heard in these. */
-const CHURCHES: ReadonlySet<string> = new Set(["paris", "london", "washington", "zermatt", "reykjavik", "manchester"]);
+const CHURCHES: ReadonlySet<string> = new Set(["paris", "london", "washington", "zermatt", "reykjavik", "manchester", "papeete"]);
 /** Below this height the city's own ground and sky stand in for the globe. */
 const SCENERY_HEIGHT_M = CLOUD_M;
 /** Shadows reach this far from the camera (metres). */
@@ -228,7 +228,7 @@ export class CityContext {
     const frame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(site.longitude, site.latitude));
     const camera = this.camera = new CityCamera(this.viewer, frame, CITY_RADIUS_M * CAMERA_REACH, start, mountain !== undefined);
     const toSite = Matrix4.inverseTransformation(frame, new Matrix4());
-    const dayLight = new DirectionalLight({ direction: dayLightDirection(site, mountain?.day), intensity: 2 });
+    const dayLight = new DirectionalLight({ direction: dayLightDirection(site, mountain?.day ?? (launch ? undefined : AROUND[site.id!]?.day)), intensity: 2 });
     const duskSun = Matrix4.multiplyByPointAsVector(frame, mountain ? Cartesian3.normalize(new Cartesian3(...mountain.dusk), new Cartesian3()) : DUSK_SUN, new Cartesian3());
     const duskLight = new DirectionalLight({ direction: Cartesian3.negate(duskSun, new Cartesian3()), color: Color.fromCssColorString("#ffb070"), intensity: 1.6 });
     const daySun = Cartesian3.negate(dayLight.direction, new Cartesian3());
@@ -245,7 +245,7 @@ export class CityContext {
     const stillLife = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const scenery = this.scenery = new CityScenery(this.viewer, frame, {
       url: launch ? site.id && `/data/launch-sites/${site.id}.json` : planUrl(site.id), terrain: mountain && terrainUrl(site.id!), onTerrain: (ground) => { if (active()) camera.setGround(ground); },
-      around: site.id && AROUND[site.id] && !launch ? { url: aroundUrl(site.id), stride: small ? 2 : 1, aurora: AROUND[site.id].aurora } : undefined,
+      around: site.id && AROUND[site.id] && !launch ? { url: aroundUrl(site.id), stride: small ? 2 : 1, ...AROUND[site.id] } : undefined,
       trees: small ? (mountain ? 9_000 : 5_000) : mountain?.trees ?? 14_000, cars: mountain?.cars ?? Math.round((small ? 700 : 2_400) * (styleOf(site).cars ?? 1)), lamps: small ? 1_000 : 3_500, textureSize: small ? 2048 : 4096, detailSize: small ? 1536 : 3072, reach: CITY_RADIUS_M,
       onGround: (roofs) => {
         if (!active()) return;

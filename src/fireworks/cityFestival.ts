@@ -48,6 +48,8 @@ const WISHED: Readonly<Record<string, readonly [longitude: number, latitude: num
   "hong-kong": [114.1655, 22.2822], dubai: [55.2752, 25.1934], sydney: [151.2093, -33.8598], reykjavik: [-21.9398, 64.1475],
   // Albert Square, before the Town Hall.
   manchester: [-2.2457, 53.4794],
+  // The Grand Parade before the City Hall; the gardens on the sea front.
+  "cape-town": [18.4254, -33.9246], papeete: [-149.5715, -17.5402],
 };
 const METRES = 111_320;
 export const wishedSpot = ({ lat, lon }: { lat: number; lon: number }, id: string): [number, number] => { const at = WISHED[id]; return at ? [(at[0] - lon) * METRES * Math.cos(lat * Math.PI / 180), (at[1] - lat) * METRES] : [0, 0]; };

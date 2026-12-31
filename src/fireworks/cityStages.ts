@@ -25,6 +25,10 @@ export const CITY_STAGES: Readonly<Record<string, CityStage>> = {
   reykjavik: stage(200, 800, 190, 60, 1_650, 14, 5),
   // Over the Town Hall, seen past the towers of Deansgate Square.
   manchester: stage(230, 160, -120, -230, 1_450, 42, 5.5),
+  // Over the harbour basins, with Table Mountain behind the town.
+  "cape-town": stage(60, 250, 40, 60, 2_250, 192, 4.6),
+  // Over the harbour, seen from the reef; behind the town the island rises into its mountains.
+  papeete: stage(-420, 60, -150, -120, 2_100, 128, 4.6),
   // Up the valley, against the Matterhorn.
   zermatt: stage(-420, -520, -300, -380, 1_500, 235, -5),
 };

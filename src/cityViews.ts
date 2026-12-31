@@ -28,6 +28,8 @@ export const REGIONS: readonly Region[] = [
   { label: "悉尼", subtitle: "Sydney · 澳大利亚", lat: -33.8688, lon: 151.2093, model: { id: "sydney", label: "悉尼港", lat: -33.8600, lon: 151.2110 } },
   { label: "雷克雅未克", subtitle: "Reykjavík · 冰岛", lat: 64.1466, lon: -21.9426, model: { id: "reykjavik", label: "老城 · 哈帕音乐厅", lat: 64.1460, lon: -21.9330 } },
   { label: "曼彻斯特", subtitle: "Manchester · 英国", lat: 53.4808, lon: -2.2426, model: { id: "manchester", label: "迪恩斯盖特", lat: 53.4770, lon: -2.2490 } },
+  { label: "开普敦", subtitle: "Cape Town · 南非", lat: -33.9249, lon: 18.4241, model: { id: "cape-town", label: "桌山 · 海滨区", lat: -33.9140, lon: 18.4200 } },
+  { label: "大溪地", subtitle: "Tahiti · 法属波利尼西亚", lat: -17.5350, lon: -149.5696, model: { id: "papeete", label: "帕皮提", lat: -17.5375, lon: -149.5665 } },
 ];
 
 /** Great-circle distance in km. */

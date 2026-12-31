@@ -108,6 +108,17 @@ export const fir = () => {
   return model;
 };
 
+/** A coconut palm: a thin leaning stem and drooping fronds, seen from both sides. `fronds`: how many; `parts`: how many pieces each. */
+export const palm = (fronds = 13, parts = 3) => {
+  const model = new Model().block([-0.035, 0.035, -0.035, 0.035, 0], [0.05, 0.085, -0.02, 0.02, 0.5], BARK).block([0.05, 0.085, -0.02, 0.02, 0.5], [0.09, 0.115, -0.015, 0.015, 0.88], BARK);
+  for (let i = 0; i < fronds; i++) {
+    const turn = (i + 0.3 * (i % 2)) / fronds * 2 * Math.PI, c = Math.cos(turn), s = Math.sin(turn), up = [0.13, 0.05, 0.09][i % 3], width = (t: number) => 0.095 * Math.sin(Math.PI * (0.16 + 0.80 * t));
+    const at = (t: number, side: number): Corner => { const r = 0.52 * t, z = 0.87 + up * Math.sin(Math.PI * Math.min(1, t * 1.25)) - (0.17 + 0.05 * (i % 3)) * t * t; return [0.1 + c * r - s * side * width(t), s * r + c * side * width(t), z]; };
+    for (let k = 0; k < parts; k++) { const a = at(k / parts, -1), b = at((k + 1) / parts, -1), d = at((k + 1) / parts, 1), e = at(k / parts, 1); model.face([a, b, d, e], LEAVES).face([e, d, b, a], LEAVES); }
+  }
+  return model;
+};
+
 /** The same crown for far away, where it is some twenty pixels high: a quarter of the corners, and no stem. */
 export const plainTree = () => {
   const COLUMNS = 5, model = new Model(), ring = (angle: number, turned: number) => {
@@ -274,6 +285,7 @@ uniform vec4 u_season;
 uniform vec3 u_sunLocal;
 uniform vec4 u_strung;
 uniform float u_gap;
+uniform float u_palm;
 float leafHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
 float leafNoise(vec3 p) {
   vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -328,6 +340,13 @@ void main() {
       leaf = mix(leaf, vec3(0.80, 0.84, 0.90), max(u_season.w, 0.32 * u_season.z) * smoothstep(0.25, 0.75, n.z + 0.9 * (clump - 0.5)));
       dense = 0.62 + 0.75 * (clump - 0.5) + 0.25;
       n = normalize(n + 0.7 * (vec3(clump, leafHash(floor(v_place * 1.7)), clump) - 0.5) * detail);
+    } else if (part == ${LEAVES} && u_palm > 0.5) {
+      // Fronds: narrow leaflets with gaps between them close by, yellower towards the tips.
+      float detail = 1.0 - smoothstep(60.0, 260.0, far), slit = detail > 0.0 ? leafNoise(v_place * vec3(7.0, 7.0, 5.0)) : 0.5;
+      if (slit < 0.36 * detail) discard;
+      leaf = mix(vec3(0.115, 0.185, 0.075), vec3(0.245, 0.300, 0.130), 0.55 * slit + 0.45 * v_paint);
+      leaf = mix(leaf, vec3(0.80, 0.84, 0.90), 0.8 * u_season.w * step(0.0, n.z));
+      n = normalize(vec3(n.xy, abs(n.z) + 0.7)); dense = 0.95;
     } else if (part == ${LEAVES}) {
       float detail = 1.0 - smoothstep(500.0, 1300.0, far), clump = leafNoise(v_place * 0.85), fine = detail > 0.0 ? mix(0.5, leafNoise(v_place * 2.9), detail) : 0.5;
       // Gaps where the crown is seen edge-on.
@@ -383,6 +402,8 @@ export class CityStreets {
   show = true;
   /** Streaming tiles share the terrain code but are not all alpine. */
   streamed = false;
+  /** Its trees are palms, drawn the same for those on foot. */
+  palms = false;
   treeReach = Infinity;
   fullTreeReach = FULL_TREES_M;
   night = 0;
@@ -469,7 +490,7 @@ export class CityStreets {
       const float = { componentDatatype: ComponentDatatype.FLOAT }, vertex = { ...float, vertexBuffer: shape, strideInBytes: 36 }, instance = { ...float, componentsPerAttribute: 4, strideInBytes: 16, offsetInBytes: 0, instanceDivisor: 1 };
       const lifts = this.lift(places, new Float32Array(places.length / 2), slope || usage === BufferUsage.STREAM_DRAW), raised = Buffer.createVertexBuffer({ context, typedArray: lifts, usage });
       if ((this.ground || this.traffic?.lifts) && usage === BufferUsage.STREAM_DRAW) this.lifts = { data: lifts, buffer: raised as Moving };
-      const renderState = RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }), uniformMap = { u_clock:()=>this.clock, u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_gap: () => this.onFoot ? 4 : 130, u_strung: () => this.strung, u_sunLocal: () => this.sunLocal, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1 };
+      const renderState = RenderState.fromCache({ depthTest: { enabled: true }, depthMask: true, cull: { enabled: true } }), uniformMap = { u_clock:()=>this.clock, u_sun: () => this.sun, u_night: () => this.night, u_burst: () => this.burst, u_burstColor: () => this.burstColor, u_reach: () => reach, u_eye: () => this.eye, u_air: () => this.air, u_season: () => this.season, u_gap: () => this.onFoot ? 4 : 130, u_palm: () => this.palms ? 1 : 0, u_strung: () => this.strung, u_sunLocal: () => this.sunLocal, u_shade: () => this.footing.shade ?? (context as { defaultTexture: unknown }).defaultTexture, u_shadeHalf: () => this.footing.half, u_thin: () => this.footing.half ? 0.36 : 1 };
       const middle = Matrix4.getTranslation(this.frame, new Cartesian3());
       const all = (groves ?? [null]).map((grove) => {
         const from = grove?.from ?? 0, vertexArray = new VertexArray({ context, indexBuffer, attributes: [
@@ -542,11 +563,11 @@ export class CityStreets {
     if (trees?.length) {
       const { order, groves } = plantGroves(trees), places = new Float32Array(trees.length), bodies = new Float32Array(trees.length);
       order.forEach((tree, k) => {
-        const i = tree * 4, [x, y, height, tone] = trees.subarray(i, i + 4), wide = height * (this.ground && !this.streamed ? 0.34 + 0.12 * tone : 0.62 + 0.2 * tone);
+        const i = tree * 4, [x, y, height, tone] = trees.subarray(i, i + 4), wide = height * (this.ground && !this.streamed ? 0.34 + 0.12 * tone : this.palms ? 0.66 : 0.62 + 0.2 * tone);
         places.set([x, y, Math.sin(i * 2.4), Math.cos(i * 2.4)], k * 4);
         bodies.set([wide, wide * 0.94, height, tone], k * 4);
       });
-      const kinds = this.ground && !this.streamed ? [fir(), plainFir()] : [tree(), plainTree()], [full, plain] = kinds.map((kind) => command(kind, places, bodies, 1e6, BufferUsage.STATIC_DRAW, true, groves).drawn);
+      const kinds = this.ground && !this.streamed ? [fir(), plainFir()] : this.palms ? [palm(), palm(7, 2)] : [tree(), plainTree()], [full, plain] = kinds.map((kind) => command(kind, places, bodies, 1e6, BufferUsage.STATIC_DRAW, true, groves).drawn);
       this.groves = groves.map((grove, i) => ({ ...grove, full: full[i], plain: plain[i] }));
     }
     return commands;
