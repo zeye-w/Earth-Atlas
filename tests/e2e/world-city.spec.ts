@@ -34,8 +34,8 @@ test("global buildings load on approach and release their credits on exit", asyn
   });
   await page.goto("/");
   await waitForGlobe(page);
-  await page.locator("#layer-tab-button-human").click();
-  const group = page.locator("details.layer-group", { has: page.locator("summary", { hasText:"CITIES" }) });
+  await page.locator("#layer-tab-button-play").click();
+  const group = page.locator("details.layer-group", { has: page.locator("summary", { hasText:"三维城市" }) });
   await group.locator(":scope > summary").click();
   await group.getByRole("radio", {name:"全球三维"}).click();
   expect(requests).toBe(0);

@@ -28,7 +28,7 @@ test("only layers turned on beyond the default view count as opened", () => {
   assert.deepEqual(openedLayers(layers), ["storms", "moon", "flights"]);
 });
 
-test("satellites sit under Human activity, rocket launches under Interactive", () => {
+test("satellites sit under Human activity, rocket launches under Experiences", () => {
   for (const key of ["satellites", "paths", "starlink"]) assert.equal(LAYER_INFO[key].tab, "human", key);
   assert.equal(LAYER_INFO.launches.tab, "play");
   const layers = Object.fromEntries(Object.keys(LAYER_INFO).map((k) => [k, DEFAULT_ON.has(k)]));

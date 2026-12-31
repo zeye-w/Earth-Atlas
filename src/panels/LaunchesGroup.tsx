@@ -66,7 +66,7 @@ export function LaunchesGroup({ layers, setLayer, launches, selectedId, reveal, 
   // A pad picked on the globe opens the upcoming launches.
   useEffect(() => { if (reveal != null) setTab("upcoming"); }, [reveal]);
   return (
-    <LayerGroup title="LAUNCHES" subtitle={t("火箭发射 · 日历与虚拟发射")} reveal={reveal}>
+    <LayerGroup title="火箭发射" subtitle="真实发射日历与虚拟发射" icon={<Rocket {...ICON} />} reveal={reveal}>
       <div onPointerEnter={requestShowWarmup} onFocus={requestShowWarmup}>
         <ShowStatus running={showRunning} site={showSite} onStop={onStopShow} onReplay={onReplay} ready={ready} />
         <ToggleRow icon={<Rocket {...ICON} />} title={t("火箭发射日历")} caption={t("全球即将进行的真实发射 · Launch Library 2 · 每 2 小时更新")}

@@ -35,8 +35,8 @@ test("starts up, dismisses the splash and shows the main controls", async ({ pag
 test("settings do not expose the project GitHub repository", async ({ page }) => {
   await page.goto("/");
   await waitForGlobe(page);
-  await page.getByRole("button", { name: "显示设置" }).click();
-  await expect(page.getByRole("dialog", { name: "显示设置" })).toBeVisible();
+  await page.getByRole("button", { name: "更多", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "更多", exact: true })).toBeVisible();
   await expect(page.locator('a[href="https://github.com/zeye-w/Earth-Atlas"]')).toHaveCount(0);
   await expect(page.getByText("GitHub 源代码")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "全屏浏览" })).toBeVisible();
@@ -117,6 +117,24 @@ test("predicts satellite passes over my location and jumps the timeline to one",
   await expect(first).toContainText("最高");
   await first.click();
   await expect(page.locator(".online-indicator")).toContainText("回看");
+});
+
+test("Layers and Experiences are two views of the left card, and each button closes its own", async ({ page }) => {
+  await page.goto("/");
+  await waitForGlobe(page);
+  const layers = page.getByRole("button", { name: "图层", exact: true }), experiences = page.getByRole("button", { name: "体验", exact: true });
+  await layerPanel(page).getByRole("tab", { name: "太空" }).click();
+  await experiences.click();
+  await expect(layerPanel(page).getByRole("tab")).toHaveCount(0);
+  for (const name of ["三维城市", "烟花与太空观演", "火箭发射"]) await expect(groupSummary(page, name)).toBeVisible();
+  for (const name of ["电影模式", "晨昏线旅行"]) await expect(layerPanel(page).getByRole("button", { name })).toBeVisible();
+  // Back to the tab one was on.
+  await layers.click();
+  await expect(layerPanel(page).getByRole("tab", { name: "太空" })).toHaveAttribute("aria-selected", "true");
+  await layers.click();
+  await expect(layerPanel(page)).toBeHidden();
+  await experiences.click();
+  await expect(groupSummary(page, "三维城市")).toBeVisible();
 });
 
 test("layer groups start collapsed", async ({ page }) => {
@@ -316,7 +334,7 @@ test("recording: a virtual clock moves live layers in video time; camera pose an
 test("manual quality choice turns off automatic quality", async ({ page }) => {
   await page.goto("/");
   await waitForGlobe(page);
-  await page.getByRole("button", { name: "显示设置" }).click();
+  await page.getByRole("button", { name: "更多", exact: true }).click();
   const auto = page.getByRole("checkbox", { name: /自动调整画质/ });
   await expect(auto).toBeChecked();
   await page.getByRole("radio", { name: "高清" }).click();
@@ -350,8 +368,9 @@ test("Live Photo: without an H.264 encoder the panel says so, also on a phone", 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(sceneUrl(100, 20, 17_000_000, {}));
   await waitForGlobe(page);
-  const opener = page.getByRole("button", { name: "录制 iPhone 实况图", exact: true });
+  const opener = page.getByRole("button", { name: "更多", exact: true });
   await opener.click();
+  await page.getByRole("button", { name: "录制 iPhone 实况图", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "录制 iPhone 实况图" });
   await expect(panel.getByRole("alert")).toContainText("不支持 H.264");
   await expect(panel.getByRole("button", { name: "录制当前场景 · 3 秒", exact: true })).toBeDisabled();

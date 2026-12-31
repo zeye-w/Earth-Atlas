@@ -9,8 +9,8 @@ test("a city model opens from its button, changes its light and closes again", a
   await mockNetwork(page);
   await page.goto("/");
   await waitForGlobe(page);
-  await page.locator("#layer-tab-button-human").click();
-  const group = page.locator("details.layer-group", { has: page.locator("summary", { hasText: "CITIES" }) });
+  await page.locator("#layer-tab-button-play").click();
+  const group = page.locator("details.layer-group", { has: page.locator("summary", { hasText: "三维城市" }) });
   await group.locator(":scope > summary").click();
   await group.getByRole("radio", { name: "城市模型" }).click();
   await group.getByRole("button", { name: /纽约/ }).click();
@@ -39,8 +39,8 @@ test("a city whose data cannot be loaded says so", async ({ page }) => {
   await page.route("**/data/cities/london.json", (route) => route.fulfill({ status: 503, body: "" }));
   await page.goto("/");
   await waitForGlobe(page);
-  await page.locator("#layer-tab-button-human").click();
-  const group = page.locator("details.layer-group", { has: page.locator("summary", { hasText: "CITIES" }) });
+  await page.locator("#layer-tab-button-play").click();
+  const group = page.locator("details.layer-group", { has: page.locator("summary", { hasText: "三维城市" }) });
   await group.locator(":scope > summary").click();
   await group.getByRole("radio", { name: "城市模型" }).click();
   await group.getByRole("button", { name: /伦敦/ }).click();
@@ -55,7 +55,7 @@ test("fireworks play in the city model at night, and the city stays open afterwa
   await page.goto("/");
   await waitForGlobe(page);
   await page.locator("#layer-tab-button-play").click();
-  const group = page.locator("details.layer-group", { has: page.locator("summary", { hasText: "EXPERIENCES" }) });
+  const group = page.locator("details.layer-group", { has: page.locator("summary", { hasText: "烟花与太空观演" }) });
   await group.locator(":scope > summary").click();
   await group.getByRole("button", { name: "巴黎", exact: true }).click();
   await group.getByRole("button", { name: "开始烟花表演" }).click();
@@ -80,6 +80,7 @@ test("cinema mode plays the whole site as one film and gives the page back", asy
   await waitForGlobe(page);
   const layers = () => page.evaluate(() => [...document.querySelectorAll<HTMLInputElement>("#earth-layer-panel input")].map((input) => input.checked));
   const before = await layers();
+  await page.locator("#layer-tab-button-play").click();
   await page.getByRole("button", { name: "电影模式" }).click();
   const cinema = page.locator(".cinema"), curtain = page.locator(".cinema-curtain");
   const skipTo = async (scene: number) => {

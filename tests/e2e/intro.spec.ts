@@ -56,7 +56,7 @@ test("the video plays first, can be skipped, and Settings replays the intro", as
   await expect(intro).toHaveClass(/home/);
   await intro.getByRole("button", { name: "进入" }).click();
   await waitForGlobe(page);
-  await page.getByRole("button", { name: "显示设置" }).click();
+  await page.getByRole("button", { name: "更多", exact: true }).click();
   await page.getByRole("button", { name: "重看开场" }).click();
   await expect(page.locator("#intro")).toBeVisible();
   expect(new URL(page.url()).searchParams.get("intro")).toBe("1");

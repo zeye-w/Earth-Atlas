@@ -5,10 +5,10 @@ async function openCity(page: Page) {
   await mockNetwork(page);
   await page.goto("/");
   await waitForGlobe(page);
-  const groups = page.locator("#layer-tab-button-human");
+  const groups = page.locator("#layer-tab-button-play");
   if (!await groups.isVisible()) await page.getByRole("button", { name: /图层/ }).first().click();
   await groups.click();
-  const group = page.locator("details.layer-group", { has: page.locator("summary", { hasText: "CITIES" }) });
+  const group = page.locator("details.layer-group", { has: page.locator("summary", { hasText: "三维城市" }) });
   await group.locator(":scope > summary").click();
   await group.getByRole("radio", { name: "城市模型" }).click();
   await group.getByRole("button", { name: /纽约/ }).click();

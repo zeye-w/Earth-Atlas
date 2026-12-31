@@ -2,7 +2,7 @@ import { t, useLocale } from "./i18n";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { BoundingSphere, Cartesian2, Cartesian3, Cartographic, Ellipsoid, HeadingPitchRange, Math as CesiumMath, type Entity, type Viewer } from "cesium";
 import "cesium/Build/Cesium/Widgets/widgets.css";
-import { Move3d, X } from "lucide-react";
+import { Clapperboard, Move3d, X, Sunrise } from "lucide-react";
 import { QUAKE_ID_PREFIX, type Earthquake } from "./earthquakeData";
 import { VOLCANO_ID_PREFIX, type Volcano } from "./volcanoData";
 import type { Observer, SatellitePass } from "./satellitePasses";
@@ -88,6 +88,8 @@ import { savedTab, saveTab, type LayerTab } from "./panels/layerTabs";
 import { EarthViewGroup } from "./panels/EarthViewGroup";
 import { TectonicsGroup } from "./panels/TectonicsGroup";
 import { SatellitesGroup } from "./panels/SatellitesGroup";
+import { CitiesGroup } from "./panels/CitiesGroup";
+import { ActionCard, ICON } from "./ui/controls";
 import { FlightsGroup } from "./panels/FlightsGroup";
 import { InternetGroup } from "./panels/InternetGroup";
 import { InternetCard } from "./panels/InternetCard";
@@ -181,9 +183,18 @@ function App() {
   // The layer panel's category tab (remembered); revealing a group switches to its tab.
   const [panelTab, setPanelTab] = useState<LayerTab>(savedTab);
   const choosePanelTab = (tab: LayerTab) => { setPanelTab(tab); saveTab(tab); };
+  const lastLayerTab = useRef(panelTab);
+  useEffect(() => { if (panelTab !== "play") lastLayerTab.current = panelTab; }, [panelTab]);
+  /** The top bar's Layers and Experiences buttons: show that view of the left card, or close it if it is showing. */
+  const togglePanel = (play: boolean) => {
+    if (controlsOpen && (panelTab === "play") === play) { setControlsOpen(false); return; }
+    setPanelTab(play ? "play" : lastLayerTab.current);
+    setControlsOpen(true);
+    if (isNarrow()) setDetailsOpen(false);
+  };
   useEffect(() => { if (hazardReveal !== null) setPanelTab("earth"); }, [hazardReveal]);
   useEffect(() => { if (astronomyReveal !== null || skyReveal !== null || spaceReveal !== null) setPanelTab("space"); }, [astronomyReveal, skyReveal, spaceReveal]);
-  // Rocket launches sit under "Interactive", with the virtual launches and the fireworks.
+  // Rocket launches sit with the experiences: the virtual launches, the fireworks and the cities.
   useEffect(() => { if (launchReveal !== null) setPanelTab("play"); }, [launchReveal]);
   useEffect(() => { if (!trackedSatelliteId) setFormulasOpen(false); }, [trackedSatelliteId]);
   const userLocation = useUserLocation();
@@ -452,7 +463,7 @@ function App() {
     fireworks.stopCinema();
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
   };
-  // The Experiences panel plays fireworks and the space show; rockets start from LAUNCHES.
+  // The Experiences panel plays fireworks and the space show; rockets start from the launches card.
   const launchFireworks = () => {
     if (getExperience().mode === "rocket") updateExperience({ mode: "fireworks", phase: "idle" });
     startShow(fireworksSite);
@@ -857,21 +868,15 @@ function App() {
           clouds, aurora: aurora.status, trueColor,
         })}/></Suspense>}
       <TopBar
-        tourOpen={tourOpen}
-        tourDisabled={!viewer || livePhotoRecording}
-        onTour={() => { if (tourOpen) closeTour(); else startTour(); }}
-        cinemaDisabled={!viewer || livePhotoRecording}
-        onCinema={enterCinema}
         clock={<TimeIndicator timeline={timeline} />}
         searchOpen={searchOpen}
         onToggleSearch={() => setSearchOpen((open) => !open)}
         onShare={() => void shareScene()}
-        livePhotoOpen={livePhotoOpen}
         onLivePhoto={() => {closeTour();if (!livePhotoOpen) track("live_photo");setLivePhotoOpen(open => !open); setSearchOpen(false); setShareUrl(null);}}
-        controlsOpen={controlsOpen}
-        onToggleControls={() => { setControlsOpen((open) => !open); if (isNarrow()) setDetailsOpen(false); }}
-        detailsOpen={detailsOpen}
-        onToggleDetails={() => { setDetailsOpen((open) => !open); if (isNarrow()) setControlsOpen(false); }}
+        layersShown={controlsOpen && panelTab !== "play"}
+        onToggleLayers={() => togglePanel(false)}
+        experiencesShown={controlsOpen && panelTab === "play"}
+        onToggleExperiences={() => togglePanel(true)}
         quality={render.quality}
         onChooseQuality={render.chooseQuality}
         autoQuality={render.autoQuality}
@@ -879,7 +884,7 @@ function App() {
       />
 
       <main className="workspace">
-        <LayerPanel onLandmark={visitLandmark} onCircle={circleLandmark} open={controlsOpen} onClose={() => setControlsOpen(false)} onFlyTo={(region) => flyTo(region)} cityView={cityView} onCityView={changeCityView} tab={panelTab} onTab={choosePanelTab} layers={layers} setLayer={setPanelLayer}>
+        <LayerPanel open={controlsOpen} onClose={() => setControlsOpen(false)} tab={panelTab} onTab={choosePanelTab} layers={layers} setLayer={setPanelLayer}>
           <TabPane tab="earth" current={panelTab}>
           <EarthViewGroup {...groupProps} clouds={clouds} aurora={aurora.status} geomagnetic={aurora.geomagnetic} live={live} trueColor={trueColor} solarWind={solarWind} onViewMagnetosphere={viewMagnetosphere} />
           <WeatherGroup layers={layers} setLayer={setPanelLayer} weather={weather} />
@@ -912,12 +917,15 @@ function App() {
           <InternetGroup layers={layers} setLayer={setPanelLayer} internet={internet.state} live={live} onCableYear={internet.setCableYear} />
           </TabPane>
           <TabPane tab="play" current={panelTab}>
+          <CitiesGroup onLandmark={visitLandmark} onCircle={circleLandmark} view={cityView} onView={changeCityView} onFlyTo={(region) => flyTo(region)} />
           <FireworksGroup site={fireworksSite} style={fireworksStyle} running={fireworks.running} ready={Boolean(viewer)}
             onChooseSite={setFireworksSite} onChooseStyle={setFireworksStyle}
             onLaunch={launchFireworks} onStop={fireworks.stop} />
           <LaunchesGroup layers={layers} setLayer={setPanelLayer} launches={launches} selectedId={selectedLaunch?.id ?? null} reveal={launchReveal} ready={Boolean(viewer)} showRunning={fireworks.running}
             onStopShow={fireworks.stop} onSelect={selectLaunch} onFlyTo={(launch) => { flyToLaunch(launch, true); if (isNarrow()) setControlsOpen(false); }} onWatch={watchLaunch}
             onWatchSite={watchSite} showSite={rocketSite?.label ?? ""} onReplay={() => { if (rocketSite) launchRocket(rocketSite); }} />
+          <ActionCard icon={<Clapperboard {...ICON} />} title="电影模式" subtitle="全屏连播整个网站的精彩场景" disabled={!viewer || livePhotoRecording} onClick={enterCinema} />
+          <ActionCard icon={<Sunrise {...ICON} />} title="晨昏线旅行" subtitle="沿着日出或日落线环游地球" disabled={!viewer || livePhotoRecording} onClick={() => { if (tourOpen) closeTour(); else startTour(); }} />
           </TabPane>
         </LayerPanel>
 
@@ -955,7 +963,7 @@ function App() {
           <GlobeDock timeline={timeline} open={timebarOpen} onToggle={() => setTimebarOpen((open) => !open)} onReset={resetCamera}
             onLocateMe={() => void locateMe()} locating={userLocation.state.status === "locating"} />
           {!timebarOpen && !tourOpen && <div className="globe-guide"><span className="guide-orbit"><Move3d size={14} aria-hidden="true" /></span><span>{t(inCity ? (TOUCH ? "单指旋转 · 双指平移和缩放" : "左键旋转 · 右键平移 · 滚轮缩放 · 双击靠近") : TOUCH ? "拖动旋转 · 双指缩放 · 轻点地表查询地质" : "拖动旋转 · 滚轮缩放 · 点击地表查询地质")}</span></div>}
-          <div className="globe-attribution">{inCity ? <>Zermatt terrain: © <a href="https://www.swisstopo.admin.ch/en/height-model-swissalti3d" target="_blank" rel="noreferrer">swisstopo</a>, Copernicus DEM; Reykjavík, Cape Town and Tahiti surroundings: Copernicus DEM (© DLR, © Airbus, EU/ESA), ESA WorldCover (CC BY 4.0) · City streets &amp; buildings: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors, <a href="https://overturemaps.org/" target="_blank" rel="noreferrer">Overture Maps</a> (ODbL) · City weather: <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (CC BY 4.0)</> : <>Earthquakes: <a href="https://earthquake.usgs.gov/" target="_blank" rel="noreferrer">USGS</a> · Plates: Bird (2003) PB2002 / Nordpil, ODC-BY · Volcanoes: <a href="https://volcano.si.edu/" target="_blank" rel="noreferrer">Smithsonian GVP</a> · Satellite orbits: <a href="https://celestrak.org/" target="_blank" rel="noreferrer">CelesTrak</a> · Aurora: <a href="https://www.swpc.noaa.gov/products/aurora-30-minute-forecast" target="_blank" rel="noreferrer">NOAA SWPC</a>{layers.flights && <> · Flights: <a href="https://adsb.lol/" target="_blank" rel="noreferrer">adsb.lol</a> (ODbL) / <a href="https://opensky-network.org/" target="_blank" rel="noreferrer">OpenSky Network</a></>}{(layers.cables || layers.dataCenters) && <> · Cables &amp; data centres: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors (ODbL)</>}{(layers.naturalEvents || layers.storms) && <> · Hazards: <a href="https://eonet.gsfc.nasa.gov/" target="_blank" rel="noreferrer">NASA EONET</a> / <a href="https://www.gdacs.org/" target="_blank" rel="noreferrer">GDACS</a></>}{layers.launches && <> · Launches: <a href="https://thespacedevs.com/llapi" target="_blank" rel="noreferrer">The Space Devs Launch Library 2</a></>}{layers.ixps && <> · IXPs: <a href="https://www.wikidata.org/" target="_blank" rel="noreferrer">Wikidata</a> (CC0)</>}{layers.solarSystem && <> · Planet maps: <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noreferrer">Solar System Scope</a> (CC BY 4.0)</>}{(layers.rootServers || layers.dnsFlows) && <> · DNS: <a href="https://atlas.ripe.net/" target="_blank" rel="noreferrer">RIPE Atlas</a> / <a href="https://root-servers.org/" target="_blank" rel="noreferrer">root-servers.org</a></>} · Basemap: <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noreferrer">NASA Blue Marble / Black Marble</a> · Natural Earth · Geology: <a href="https://macrostrat.org/" target="_blank" rel="noreferrer">Macrostrat</a> · CC BY 4.0</>}</div>
+          <div className="globe-attribution">{inCity ? <>Zermatt terrain: © <a href="https://www.swisstopo.admin.ch/en/height-model-swissalti3d" target="_blank" rel="noreferrer">swisstopo</a>, Copernicus DEM; Reykjavík, Cape Town and Tahiti surroundings: Copernicus DEM (© DLR, © Airbus, EU/ESA), ESA WorldCover (CC BY 4.0) · City streets &amp; buildings: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors, <a href="https://overturemaps.org/" target="_blank" rel="noreferrer">Overture Maps</a> (ODbL) · City weather: <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (CC BY 4.0)</> : <>Earthquakes: <a href="https://earthquake.usgs.gov/" target="_blank" rel="noreferrer">USGS</a> · Plates: Bird (2003) PB2002 / Nordpil, ODC-BY · Volcanoes: <a href="https://volcano.si.edu/" target="_blank" rel="noreferrer">Smithsonian GVP</a> · Satellite orbits: <a href="https://celestrak.org/" target="_blank" rel="noreferrer">CelesTrak</a> · Aurora: <a href="https://www.swpc.noaa.gov/products/aurora-30-minute-forecast" target="_blank" rel="noreferrer">NOAA SWPC</a>{layers.flights && <> · Flights: <a href="https://opensky-network.org/" target="_blank" rel="noreferrer">OpenSky Network</a></>}{(layers.cables || layers.dataCenters) && <> · Cables &amp; data centres: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors (ODbL)</>}{(layers.naturalEvents || layers.storms) && <> · Hazards: <a href="https://eonet.gsfc.nasa.gov/" target="_blank" rel="noreferrer">NASA EONET</a> / <a href="https://www.gdacs.org/" target="_blank" rel="noreferrer">GDACS</a></>}{layers.launches && <> · Launches: <a href="https://thespacedevs.com/llapi" target="_blank" rel="noreferrer">The Space Devs Launch Library 2</a></>}{layers.ixps && <> · IXPs: <a href="https://www.wikidata.org/" target="_blank" rel="noreferrer">Wikidata</a> (CC0)</>}{layers.solarSystem && <> · Planet maps: <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noreferrer">Solar System Scope</a> (CC BY 4.0)</>}{(layers.rootServers || layers.dnsFlows) && <> · DNS: <a href="https://atlas.ripe.net/" target="_blank" rel="noreferrer">RIPE Atlas</a> / <a href="https://root-servers.org/" target="_blank" rel="noreferrer">root-servers.org</a></>} · Basemap: <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noreferrer">NASA Blue Marble / Black Marble</a> · Natural Earth · Geology: <a href="https://macrostrat.org/" target="_blank" rel="noreferrer">Macrostrat</a> · CC BY 4.0</>}</div>
           {globeError && <div className="globe-error" role="alert">{t("三维地球启动失败：")}{t(globeError)}<p>{t("请检查 WebGL 支持和浏览器环境。")}</p></div>}
         </section>
 

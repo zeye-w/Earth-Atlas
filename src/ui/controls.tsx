@@ -1,6 +1,6 @@
 import { t } from "../i18n";
 import { useEffect, useRef, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { ArrowUpRight, ChevronDown } from "lucide-react";
 
 export const ICON = { size: 17, strokeWidth: 1.7 } as const;
 
@@ -48,13 +48,26 @@ export function Segmented<T extends string | number>({ label, options, value, on
   );
 }
 
+function CardFace({ icon, title, subtitle }: { icon: ReactNode; title: string; subtitle: string }) {
+  return <><i className="layer-icon" aria-hidden="true">{icon}</i><span className="card-copy"><strong>{t(title)}</strong><small>{t(subtitle)}</small></span></>;
+}
+
+/** An experience that starts at once, drawn like the cards that open. */
+export function ActionCard({ icon, title, subtitle, disabled, onClick }: { icon: ReactNode; title: string; subtitle: string; disabled: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="experience-card experience-action" aria-label={t(title)} disabled={disabled} onClick={onClick}>
+      <CardFace icon={icon} title={title} subtitle={subtitle} /><ArrowUpRight size={15} aria-hidden="true" />
+    </button>
+  );
+}
+
 /** Collapsible group; all start collapsed. A new non-null `reveal` value opens it (e.g. something picked on the globe). */
-export function LayerGroup({ title, subtitle, children, reveal }: { title: string; subtitle: string; children: ReactNode; reveal?: unknown }) {
+export function LayerGroup({ title, subtitle, children, reveal, icon }: { title: string; subtitle: string; children: ReactNode; reveal?: unknown; /** Shows the group as a card (the Experiences view). */ icon?: ReactNode }) {
   const ref = useRef<HTMLDetailsElement>(null);
   useEffect(() => { if (reveal != null && ref.current) ref.current.open = true; }, [reveal]);
   return (
-    <details className="layer-group" ref={ref}>
-      <summary><span>{t(title)}<small>{t(subtitle)}</small></span><ChevronDown size={15} aria-hidden="true" /></summary>
+    <details className={"layer-group" + (icon ? " experience-card" : "")} ref={ref}>
+      <summary>{icon ? <CardFace icon={icon} title={title} subtitle={subtitle} /> : <span>{t(title)}<small>{t(subtitle)}</small></span>}<ChevronDown size={15} aria-hidden="true" /></summary>
       {children}
     </details>
   );

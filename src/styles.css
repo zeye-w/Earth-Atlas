@@ -205,13 +205,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 .side-content, .inspector-body { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.22) transparent; }
 .side-content { padding:29px 25px 25px; }
-.eyebrow { display:flex; align-items:center; gap:10px; padding-right:20px; font-size:9px; font-weight:600; letter-spacing:.15em; color:var(--text-3); }
 .serial { padding:4px 7px; border-radius:6px; font-size:11px; color:var(--text); background:var(--fill-strong); }
 h1 { margin:21px 0 12px; font-size:clamp(25px,2.1vw,30px); font-weight:600; line-height:1.4; letter-spacing:-.03em; }
 h1 em { font-style:normal; color:var(--text-2); }
 .lead { max-width:265px; margin:0; font-size:12px; line-height:2; color:var(--text-2); }
-h1.compact { margin:14px 0 4px; font-size:17px; line-height:1.5; letter-spacing:-.01em; }
-h1.compact em { margin-left:.25em; }
+h1.compact { margin:0 0 4px; font-size:17px; line-height:1.5; letter-spacing:-.01em; }
 /* Layer categories (LayerPanel): a tab row, then the layers turned on. */
 .layer-tabs { display:flex; gap:4px; margin:18px 0 0; padding:3px; border-radius:12px; background:var(--fill); border:1px solid var(--line); overflow-x:auto; scrollbar-width:none; }
 .layer-tabs::-webkit-scrollbar { display:none; }
@@ -362,9 +360,15 @@ h1.compact em { margin-left:.25em; }
 .region-btn span:nth-child(2) { display:flex; flex:1; flex-direction:column; }
 .region-arrow { flex:0 0 auto; color:var(--text-3); transition:color .2s; }
 .region-btn:hover .region-arrow { color:var(--text); }
-.sidebar-note { display:flex; gap:10px; margin-top:24px; padding:13px; border-radius:12px; background:var(--fill); border:1px solid var(--line); }
-.note-icon { flex:0 0 14px; margin-top:2px; color:var(--text-2); }
-.sidebar-note p { margin:0; font-size:10px; line-height:1.8; color:var(--text-3); }
+.sidebar-note { margin-top:24px; padding:11px 13px; border-radius:12px; background:var(--fill); border:1px solid var(--line); }
+.sidebar-note summary { display:flex; align-items:center; gap:9px; list-style:none; cursor:pointer; font-size:11px; color:var(--text-2); }
+.sidebar-note summary::-webkit-details-marker { display:none; }
+.sidebar-note summary span { flex:1; }
+.sidebar-note summary:hover { color:var(--text); }
+.sidebar-note summary:focus-visible { outline:2px solid var(--focus); outline-offset:4px; border-radius:6px; }
+.sidebar-note:not([open]) summary svg:last-child { transform:rotate(-90deg); }
+.note-icon { flex:0 0 14px; color:var(--text-2); }
+.sidebar-note p { margin:10px 0 0; font-size:10px; line-height:1.8; color:var(--text-3); }
 .sidebar-bottom { flex:0 0 auto; display:flex; gap:8px; padding:14px 25px; font-size:10px; letter-spacing:.18em; color:var(--text-3); border-top:1px solid var(--line); }
 
 /* Collapsible layer groups */
@@ -379,11 +383,27 @@ h1.compact em { margin-left:.25em; }
 .layer-group > summary:focus-visible { outline:2px solid var(--focus); outline-offset:4px; border-radius:6px; }
 .layer-group .toggle-row:first-of-type { margin-top:14px; }
 
+/* Experiences: the same groups drawn as cards, and two that start at once. */
+.experience-card { display:block; width:100%; margin-top:10px; padding:0; border:1px solid var(--line); border-radius:14px; background:var(--fill); color:var(--text); text-align:left; }
+.lead + .tab-pane { margin-top:16px; }
+.experience-card > summary, .experience-action { display:flex; align-items:center; justify-content:flex-start; gap:12px; padding:12px 13px; letter-spacing:0; cursor:pointer; transition:background-color .2s; }
+.experience-card > summary, .experience-action { border-radius:13px; }
+.experience-card > summary:hover, .experience-action:hover:not(:disabled) { background:var(--fill-hover); }
+.experience-card .card-copy { display:flex; flex:1; flex-direction:column; align-items:flex-start; gap:2px; min-width:0; line-height:1.5; }
+.experience-card .card-copy strong { font-size:13px; font-weight:600; color:var(--text); }
+.experience-card .card-copy small { font-size:11px; font-weight:400; letter-spacing:0; color:var(--text-3); }
+.experience-card > svg { flex:0 0 auto; color:var(--text-3); }
+.experience-card[open] { padding:0 13px 14px; }
+.experience-card[open] > summary { margin:0 -13px; }
+.experience-action:disabled { opacity:.5; cursor:default; }
+.experience-action:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+
 /* Settings popover */
 .settings-anchor { position:relative; }
 .settings-popover {
   position:absolute; top:calc(100% + 12px); right:-4px; z-index:40; width:264px; padding:16px;
   display:flex; flex-direction:column; gap:10px; border-radius:18px;
+  max-height:calc(100dvh - 100px); overflow-y:auto; overscroll-behavior:contain;
   background:var(--glass-sheen), var(--glass-tint-solid); border:1px solid var(--line); box-shadow:var(--glass-shadow);
   -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur);
 }
@@ -447,16 +467,15 @@ h1.compact em { margin-left:.25em; }
   .brand { gap:7px; flex:0 0 auto; }
   .brand-symbol { width:29px; height:29px; font-size:20px; }
   .brand-name { font-size:11px; letter-spacing:.14em; }
-  .brand-divider, .brand-caption, .source-link, .action-caption, .sidebar-bottom { display:none; }
+  .brand-divider, .brand-caption, .source-link, .sidebar-bottom { display:none; }
   .header-right { flex:1; justify-content:flex-end; gap:6px; min-width:0; }
   .header-actions { padding:3px; border-radius:11px; }
-  .header-action { min-width:31px; height:31px; min-height:31px; padding:3px 5px; gap:0; }
+  .header-action { min-width:38px; height:36px; min-height:36px; padding:3px 7px; gap:4px; }
   .glass-panel { top:auto; bottom:12px; left:12px; right:12px; width:auto; border-radius:20px; }
   .sidebar { height:min(68dvh,590px); }
   .details-panel { height:min(55dvh,490px); }
   .sidebar.is-collapsed, .details-panel.is-collapsed { transform:translateY(35px) scale(.99); }
   .side-content { padding:20px 20px 17px; }
-  .sidebar h1 { margin:9px 0 10px; font-size:23px; }
   .lead { max-width:none; }
   .section-divider { margin:17px 0; }
   .regions { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); }
@@ -484,7 +503,6 @@ h1.compact em { margin-left:.25em; }
 }
 @media(max-width:390px) {
   .brand-name { font-size:10px; }
-  .header-action { min-width:28px; width:28px; padding:2px; }
   .topbar { padding:0 10px; }
   .globe-guide { display:none; }
 }
@@ -508,7 +526,7 @@ h1.compact em { margin-left:.25em; }
 .search-results button { display:flex; flex-direction:column; gap:4px; text-align:left; padding:10px; width:100%; border:0; border-bottom:1px solid var(--line); background:transparent; }
 .search-results button:hover { background:var(--fill-hover); }
 .search-results small { color:var(--text-2); }
-@media(max-width:760px) { .scene-tool-panel { top:72px; right:16px; } .header-actions { gap:0; } .header-action { padding-inline:8px; } }
+@media(max-width:760px) { .scene-tool-panel { top:72px; right:16px; } .header-actions { gap:0; } }
 
 /* Recording mode (?record): nothing moves unless the recorder moves it. */
 .recording *, .recording *:before, .recording *:after { animation-play-state:paused!important; transition:none!important; }
@@ -563,24 +581,24 @@ h1.compact em { margin-left:.25em; }
 .track-model-actions .track-locate { flex:1; width:auto; }
 .track-model a { color:var(--text-3); font-size:10px; }
 
-/* Language labels grow without squeezing controls off a narrow screen. */
-.language-toggle { font-size:10px; letter-spacing:.02em; font-weight:600; white-space:nowrap; }
+/* English labels grow without squeezing controls off a narrow screen. */
 .layer-group summary > span, .toggle-copy, .segmented button { min-width:0; }
 .segmented button { overflow-wrap:anywhere; }
 html[lang="en"] .toggle-copy small { line-height:1.5; }
 html[lang="en"] .layer-group summary small { white-space:normal; }
 .action-caption { white-space:nowrap; }
 @media(max-width:1100px) {
-  html[lang="en"] .action-caption, html[lang="en"] .brand-caption, html[lang="en"] .brand-divider { display:none; }
+  html[lang="en"] .brand-caption, html[lang="en"] .brand-divider { display:none; }
 }
-/* Chinese captions are shorter but still do not fit a landscape phone or small tablet. */
 @media(max-width:960px) {
-  .action-caption, .brand-caption, .brand-divider { display:none; }
+  .brand-caption, .brand-divider { display:none; }
 }
 @media(max-width:760px) {
   .topbar .brand-symbol { display:none; }
-  .language-toggle { flex-shrink:0; padding-inline:2px; }
 }
+/* Four buttons keep their names on a phone: the longer English ones without icons; only the narrowest screens show icons alone. */
+@media(min-width:351px) and (max-width:430px) { html[lang="en"] .header-action svg { display:none; } }
+@media(max-width:350px) { .action-caption { display:none; } }
 
 /* ---------- Bottom controls vs. panels (phones, landscape, tablets) ---------- */
 /* Where the open layer panel ends on the left, for screens that show it as a side card. */
@@ -600,7 +618,7 @@ html[lang="en"] .layer-group summary small { white-space:normal; }
 }
 /* Short landscape screens: the layer list matters more than the introduction. */
 @media(min-width:761px) and (max-height:520px) {
-  .sidebar .eyebrow, .sidebar h1, .sidebar .lead { display:none; }
+  .sidebar h1, .sidebar .lead { display:none; }
   .sidebar { top:76px; bottom:12px; }
   .globe-guide { display:none; }
 }

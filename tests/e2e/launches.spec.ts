@@ -38,7 +38,7 @@ test("the launch calendar lists launches, counts down and plays a virtual launch
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(sceneUrl(CAPE.longitude, CAPE.latitude, 6_000_000, {}));
   await waitForGlobe(page);
-  await openGroup(page, "LAUNCHES");
+  await openGroup(page, "火箭发射");
   await layerPanel(page).getByRole("checkbox", { name: "火箭发射日历" }).check({ force: true });
   await expect(layerPanel(page).locator(".launch-calendar .layer-status")).toContainText("2 次发射 · 数据更新于");
   const entries = layerPanel(page).locator(".launch-entry");
@@ -70,7 +70,7 @@ test("the launch calendar lists launches, counts down and plays a virtual launch
   await expect(show).toHaveCount(0);
   await expect(detail.getByRole("button", { name: "观看虚拟发射" })).toBeEnabled();
   // Rockets no longer start from Experiences.
-  await openGroup(page, "EXPERIENCES");
+  await openGroup(page, "烟花与太空观演");
   await expect(layerPanel(page).getByRole("radio", { name: "虚拟火箭" })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -78,7 +78,7 @@ test("the launch calendar lists launches, counts down and plays a virtual launch
 test("reset view ends a virtual launch instead of being pulled back to the rocket", async ({ page }) => {
   await page.goto(sceneUrl(CAPE.longitude, CAPE.latitude, 6_000_000, {}));
   await waitForGlobe(page);
-  await openGroup(page, "LAUNCHES");
+  await openGroup(page, "火箭发射");
   await layerPanel(page).getByRole("checkbox", { name: "火箭发射日历" }).check({ force: true });
   await layerPanel(page).locator(".launch-entry").first().click();
   const detail = layerPanel(page).locator(".launch-detail");
@@ -108,7 +108,7 @@ test("selecting a launch shows its region and Fly to the pad then closes in on t
     const [a, b] = (window as unknown as { __terrascope: { project(points: unknown[]): { x: number; y: number }[] } }).__terrascope.project([pad, east]);
     return Math.hypot(a.x - b.x, a.y - b.y);
   }, [ecef(CAPE.latitude, CAPE.longitude), ecef(CAPE.latitude, CAPE.longitude + 0.3)]);
-  await openGroup(page, "LAUNCHES");
+  await openGroup(page, "火箭发射");
   await layerPanel(page).getByRole("checkbox", { name: "火箭发射日历" }).check({ force: true });
   await layerPanel(page).locator(".launch-entry").first().click();
   // From 1,500 km the two points are a few pixels apart...
@@ -124,7 +124,7 @@ test("a bundled launch site plays the virtual launch without the calendar feed",
   await page.route("**/api/launches", (route) => route.abort());
   await page.goto("/");
   await waitForGlobe(page);
-  await openGroup(page, "LAUNCHES");
+  await openGroup(page, "火箭发射");
   await layerPanel(page).getByRole("radio", { name: "发射场" }).click();
   await layerPanel(page).getByRole("button", { name: "在酒泉观看虚拟发射" }).click();
   const show = layerPanel(page).locator(".launch-show");
@@ -143,7 +143,7 @@ test("an unavailable launch calendar says so instead of showing launches", async
   await page.route("**/api/launches", (route) => route.fulfill({ status: 502, contentType: "application/json", body: '{"error":"Launch calendar unavailable"}' }));
   await page.goto(sceneUrl(0, 20, 17_000_000, {}));
   await waitForGlobe(page);
-  await openGroup(page, "LAUNCHES");
+  await openGroup(page, "火箭发射");
   await layerPanel(page).getByRole("checkbox", { name: "火箭发射日历" }).check({ force: true });
   await expect(layerPanel(page).locator(".launch-calendar .layer-status")).toContainText("发射日历暂不可用");
   await expect(layerPanel(page).locator(".launch-entry")).toHaveCount(0);

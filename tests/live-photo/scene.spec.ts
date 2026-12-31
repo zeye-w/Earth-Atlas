@@ -27,6 +27,7 @@ test.beforeEach(async ({page}) => {
 test("current globe -> H.264 clip -> chosen cover -> paired Live Photo, all in the browser", async ({page}) => {
   const errors: string[] = []; page.on("pageerror", e => errors.push(e.message));
   const quality = (await page.locator(".app-shell").getAttribute("class"))?.match(/quality-\w+/)?.[0];
+  await page.getByRole("button", { name: "更多", exact: true }).click();
   await page.getByRole("button", {name: "录制 iPhone 实况图", exact: true}).click();
   const panel = page.getByRole("dialog", {name: "录制 iPhone 实况图"});
   const record = panel.getByRole("button", {name: "录制当前场景 · 3 秒", exact: true});
@@ -74,6 +75,7 @@ test("current globe -> H.264 clip -> chosen cover -> paired Live Photo, all in t
 });
 
 test("cancelling and closing release recording and permit another attempt", async ({page}) => {
+  await page.getByRole("button", { name: "更多", exact: true }).click();
   await page.getByRole("button", {name: "录制 iPhone 实况图", exact: true}).click();
   let panel = page.getByRole("dialog", {name: "录制 iPhone 实况图"});
   await panel.getByRole("button", {name: "录制当前场景 · 3 秒", exact: true}).click();
@@ -82,6 +84,7 @@ test("cancelling and closing release recording and permit another attempt", asyn
   await panel.getByRole("button", {name: "录制当前场景 · 3 秒", exact: true}).click();
   await panel.getByRole("button", {name: "关闭实况图录制", exact: true}).click();
   await expect(panel).toHaveCount(0);
+  await page.getByRole("button", { name: "更多", exact: true }).click();
   await page.getByRole("button", {name: "录制 iPhone 实况图", exact: true}).click();
   panel = page.getByRole("dialog", {name: "录制 iPhone 实况图"});
   await panel.getByRole("button", {name: "录制当前场景 · 3 秒", exact: true}).click();
