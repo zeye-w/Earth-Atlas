@@ -228,7 +228,7 @@ export class CityContext {
     const frame = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees(site.longitude, site.latitude));
     const camera = this.camera = new CityCamera(this.viewer, frame, CITY_RADIUS_M * CAMERA_REACH, start, mountain !== undefined);
     const toSite = Matrix4.inverseTransformation(frame, new Matrix4());
-    const dayLight = new DirectionalLight({ direction: dayLightDirection(site, mountain?.day), intensity: 2 });
+    const dayLight = new DirectionalLight({ direction: dayLightDirection(site, mountain?.day ?? (launch ? undefined : AROUND[site.id!]?.day)), intensity: 2 });
     const duskSun = Matrix4.multiplyByPointAsVector(frame, mountain ? Cartesian3.normalize(new Cartesian3(...mountain.dusk), new Cartesian3()) : DUSK_SUN, new Cartesian3());
     const duskLight = new DirectionalLight({ direction: Cartesian3.negate(duskSun, new Cartesian3()), color: Color.fromCssColorString("#ffb070"), intensity: 1.6 });
     const daySun = Cartesian3.negate(dayLight.direction, new Cartesian3());

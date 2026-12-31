@@ -189,7 +189,7 @@ export class CityScenery {
             surf = smoothstep(0.27, 0.32, shore) * (1.0 - smoothstep(0.34, 0.40, shore)) * smoothstep(0.42, 0.60, 0.6 * swell + 0.4 * groundNoise(metres / 9.0 + 0.06 * clock)) * smoothstep(0.30, 0.45, groundNoise(metres / 700.0 + 3.0)) * max(offshore, inside);
           }
           country = land > 0.5 && land < 1.5 ? 0.0 : smoothstep(4500.0, 9500.0, length(metres) + 2600.0 * (groundNoise(metres / 1300.0) - 0.5));
-          cityThin = mix(1.0, ${NORTHERN_AIR.toFixed(2)}, smoothstep(2200.0, 5200.0, far));
+          cityThin = mix(1.0, land > 0.5 ? 0.62 : ${NORTHERN_AIR.toFixed(2)}, smoothstep(2200.0, 5200.0, far));
         }
         // Beyond the plan the city goes on, too far off to make out: roofs, streets and gardens as one mottled tone.
         float outside = 1.0 - max(inside, wild);
@@ -257,7 +257,7 @@ export class CityScenery {
         // Grass is mown, trodden and dry in places.
         color = mix(color, color * mix(vec3(0.82, 0.92, 0.80), vec3(1.16, 1.06, 0.92), groundNoise(metres / 27.0)), (1.0 - paved) * 0.8);
         float water = max(offshore * (1.0 - inside), smoothstep(0.10, 0.17, color.b - color.r) * max(inside, offshore));
-        color = mix(color, mix(vec3(0.075, 0.400, 0.430), vec3(0.200, 0.560, 0.540), groundNoise(metres / 140.0)), water * shallows * 0.85);
+        color = mix(color, mix(vec3(0.090, 0.345, 0.400), vec3(0.210, 0.510, 0.510), smoothstep(0.25, 0.80, 0.6 * groundNoise(metres / 310.0) + 0.4 * groundNoise(metres / 85.0))), water * shallows * mix(0.85, 0.62, inside));
         color = mix(color, vec3(0.90, 0.93, 0.94), water * surf * 0.85);
         // Open country is patchy; roads, concrete (grey) and water are not.
         float bare = wild * (1.0 - water) * smoothstep(0.03, 0.10, max(color.r, color.g) - color.b);
@@ -377,7 +377,7 @@ export class CityScenery {
         return m;
       }`,
     } });
-    this.ground.uniforms.northern = options.around?.land === "tundra" ? 1 : 0;
+    this.ground.uniforms.northern = options.around ? [1, 0.6, 0.15][LANDS[options.around.land]] : 0;
     this.ground.uniforms.land = options.around ? LANDS[options.around.land] : 0;
     this.materials = [this.ground, sky];
 
@@ -423,7 +423,8 @@ export class CityScenery {
   private plant(): void {
     if (!this.treePlaces.length || this.trees || this.awaited) return;
     const { primitives } = this.viewer.scene, share = this.options.around?.palms ?? 0, leafy: number[] = [], palms: number[] = [];
-    for (let i = 0; i < this.treePlaces.length; i += 4) (share && this.treePlaces[i + 3] * 1_013 % 1 < share ? palms : leafy).push(...this.treePlaces.subarray(i, i + 4));
+    const bare = this.relief && this.options.around?.land === "fynbos" ? this.relief : null;
+    for (let i = 0; i < this.treePlaces.length; i += 4) if (!bare || bare(this.treePlaces[i], this.treePlaces[i + 1]) < 12 || i % 28 === 0) (share && this.treePlaces[i + 3] * 1_013 % 1 < share ? palms : leafy).push(...this.treePlaces.subarray(i, i + 4));
     const stand = (places: number[]) => { const trees = primitives.add(new CityStreets({ trees: Float32Array.from(places) }, 0, this.frame, this.relief ?? this.standing)) as CityStreets; trees.streamed = this.relief !== null; trees.show = this.visible; return trees; };
     this.treePlaces = Float32Array.from(leafy);
     this.trees = stand(leafy);

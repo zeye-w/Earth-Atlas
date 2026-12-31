@@ -43,7 +43,8 @@ def above_the_streets(name, heights, step):
     # A hut or two on a hillside are no town.
     town = ndimage.gaussian_filter(count, 160 / step) > 0.35 * (step / 80) ** 2
     away, (rows, columns) = ndimage.distance_transform_edt(~town, return_indices=True)
-    level = ndimage.gaussian_filter(heights[rows, columns], 350 / step)
+    # The lowest houses near by count: those far up one side of a ridge would swallow it.
+    level = ndimage.gaussian_filter(ndimage.minimum_filter(heights[rows, columns], round(1100 / step)), 350 / step)
     # Farther off the houses' own height matters no more: mountains keep theirs, but for that of the middle of town.
     u = np.clip(away * step / 2500, 0, 1)
     low = np.percentile(heights[town], 20)

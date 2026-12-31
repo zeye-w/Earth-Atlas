@@ -7,8 +7,8 @@ export interface Around { nodes: number; step: number; heights: Int16Array; /** 
 export const LANDS = { tundra: 0, fynbos: 1, tropic: 2 } as const;
 export type Land = keyof typeof LANDS;
 /** Cities with such a file; `aurora`: the share of their clear dark nights with northern lights. */
-export const AROUND: Readonly<Record<string, { land: Land; aurora: number; /** Share of palms among the trees. */ palms: number; /** Mountains rise among the houses. */ close: boolean }>> = {
-  reykjavik: { land: "tundra", aurora: 1, palms: 0, close: false }, "cape-town": { land: "fynbos", aurora: 0, palms: 0.10, close: true }, papeete: { land: "tropic", aurora: 0, palms: 0.42, close: true },
+export const AROUND: Readonly<Record<string, { land: Land; aurora: number; /** Share of palms among the trees. */ palms: number; /** Mountains rise among the houses. */ close: boolean; /** Towards the "day" Sun (east, north, up), where it stands in the north. */ day?: readonly [number, number, number] }>> = {
+  reykjavik: { land: "tundra", aurora: 1, palms: 0, close: false }, "cape-town": { land: "fynbos", aurora: 0, palms: 0.10, close: true, day: [0.42, 0.52, 0.74] }, papeete: { land: "tropic", aurora: 0, palms: 0.42, close: true, day: [-0.46, 0.44, 0.77] },
 };
 export const aroundUrl = (id: string) => `/data/cities/${id}-around.bin`;
 
@@ -89,6 +89,7 @@ export const AROUND_GLSL = `${hazeGlsl("cityAir")}
     float grain = 0.55 * landNoise(metres / 260.0) + 0.30 * landNoise(metres / 75.0) + 0.15 * landNoise(metres / 24.0);
     float gully = landNoise(vec2(dot(metres, across) / 85.0, height / 420.0));
     float ledge = landNoise(vec2(height / 26.0, 3.0 + dot(metres, across) / 900.0));
+    if (land > 1.5) { ledge = grain; gully = landNoise(metres / 130.0 + 5.0); }
     vec3 moss = mix(vec3(0.33, 0.33, 0.235), vec3(0.42, 0.375, 0.28), grain);
     moss = mix(moss, vec3(0.42, 0.36, 0.25), max(season.y, season.z) * 0.7);
     
@@ -97,11 +98,11 @@ export const AROUND_GLSL = `${hazeGlsl("cityAir")}
     if (land > 1.5) {
       // Forest to the ridges, ferns on what is too steep for trees.
       float crowns = landNoise(metres / 11.0) * (1.0 - smoothstep(1500.0, 6000.0, far)) + 0.5 * smoothstep(1500.0, 6000.0, far);
-      moss = mix(vec3(0.125, 0.205, 0.085), vec3(0.235, 0.320, 0.130), 0.55 * grain + 0.45 * crowns);
-      rock = mix(vec3(0.150, 0.190, 0.090), vec3(0.275, 0.300, 0.165), 0.45 * ledge + 0.55 * gully); bare = 0.0;
+      moss = mix(vec3(0.165, 0.225, 0.120), vec3(0.290, 0.345, 0.185), 0.55 * grain + 0.45 * crowns);
+      rock = mix(vec3(0.190, 0.220, 0.130), vec3(0.330, 0.335, 0.215), 0.45 * ledge + 0.55 * gully); bare = 0.0;
     } else if (land > 0.5) {
       // Fynbos below grey sandstone cliffs, laid down in beds.
-      moss = mix(vec3(0.245, 0.270, 0.160), vec3(0.375, 0.350, 0.225), grain);
+      moss = mix(vec3(0.300, 0.315, 0.215), vec3(0.430, 0.400, 0.290), grain);
       rock = mix(vec3(0.285, 0.270, 0.255), vec3(0.560, 0.520, 0.465), 0.68 * ledge + 0.32 * gully); bare *= 0.35; steep = smoothstep(0.10, 0.30, slope);
     }
     vec3 color = mix(moss, rock, clamp(max(steep, bare), 0.0, 1.0));
@@ -115,11 +116,12 @@ export const AROUND_GLSL = `${hazeGlsl("cityAir")}
     color *= 0.86 + 0.28 * grain;
     // Slopes too fine for the mesh.
     vec3 bent = normalize(vec3(n.xy * 1.7, n.z) + vec3(across, 0.0) * (gully - 0.5) * 0.55 * steep + vec3(down, 0.0) * (ledge - 0.5) * 0.35 * steep);
+    if (land > 0.5) color *= 1.12;
     float dim = max(cityAir.y, cityAir.z), sunny = max(0.0, dot(bent, normalize(sun))) * (1.0 - 0.9 * dim);
     vec3 day = color * (mix(vec3(1.10, 1.06, 0.98), vec3(1.55, 0.86, 0.52), cityAir.x) * sunny + mix(vec3(0.34, 0.41, 0.53), vec3(0.34, 0.30, 0.42), cityAir.x) * (0.75 + 0.25 * bent.z) + vec3(0.30) * dim);
     vec3 dark = color * (vec3(0.070, 0.082, 0.125) + vec3(0.02, 0.13, 0.075) * aurora);
     cityToward = dot(normalize(sight.xy + 1e-5), normalize(sun.xy + 1e-5));
-    cityAt = max(0.0, height); cityThin = ${NORTHERN_AIR.toFixed(2)};
+    cityAt = max(0.0, height); cityThin = land > 0.5 ? 0.62 : ${NORTHERN_AIR.toFixed(2)};
     m.diffuse = mix(mix(day, dark, night), cityHaze(night), cityHazeAmount(far));
     m.alpha = 1.0;
     return m;
