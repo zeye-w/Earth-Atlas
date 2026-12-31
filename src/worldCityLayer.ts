@@ -15,7 +15,7 @@ import { currentRenderQuality } from "./performance";
 import { cityBudget, cityLight, cityTiles, tileCentre, type Tile } from "./worldBuildings";
 import { lifeBudget, peopleAbout } from "./worldStreetLife";
 import { styleOf } from "./fireworks/cityStyle";
-import { busyAt, localHour } from "./fireworks/streetCrowd";
+import { busyAt, localHour, PEOPLE_SHARE } from "./fireworks/streetCrowd";
 import { CLEAR } from "./fireworks/cityWeather";
 import { cityAtCamera } from "./cityViews";
 import { CityStreets } from "./fireworks/cityStreets";
@@ -128,7 +128,7 @@ function mount(viewer: Viewer, packet: CityPacket, detailed:Set<string>) {
         }
         scene.requestRender();
       }
-      const busy=busyAt(localHour(time,city,lon*180/Math.PI),CLEAR);
+      const busy=busyAt(localHour(time,city,lon*180/Math.PI),CLEAR)*PEOPLE_SHARE;
       if (streets) streets.busy=busy;
       return {vehicles:streets?.traffic?.count??0,canopies,people:peopleAbout(people,busy),lamps};
     }, relief:Boolean(terrain),

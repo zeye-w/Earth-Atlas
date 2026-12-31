@@ -13,10 +13,10 @@ import { M } from "./streetModels.ts";
 import { WALL_TINTS } from "./cityMesh.ts";
 import { HUNG, THING, THINGS, unhung, type StreetSet, type Thing } from "./streetPlaces.ts";
 
-/** Within these distances (metres) trees, cars and street lamps are drawn in detail here, and left out of cityStreets.ts. */
-export const NEAR_TREES_M = 230, LEAFY_TREES_M = 72, NEAR_CARS_M = 110, NEAR_LAMPS_M = 120;
+/** Within these distances (metres) trees, cars and street lamps are drawn in detail here, and left out of cityStreets.ts. Farther cars are not drawn at all for somebody on foot. */
+export const NEAR_TREES_M = 230, LEAFY_TREES_M = 72, NEAR_CARS_M = 60, NEAR_LAMPS_M = 120;
 /** How far each thing on the pavement is drawn. */
-const REACH: Record<Thing, number> = { kerb: 85, parked: 80, bench: 85, bin: 70, bollard: 60, bicycles: 60, planter: 60, awning: 130, cafe: 80, cornice: 170, balcony: 130, unit: 95, cover: 45, drain: 45, pit: 45, folk: 105 };
+const REACH: Record<Thing, number> = { kerb: 85, parked: NEAR_CARS_M, bench: 85, bin: 70, bollard: 60, bicycles: 60, planter: 60, awning: 130, cafe: 80, cornice: 170, balcony: 130, unit: 95, cover: 45, drain: 45, pit: 45, folk: 105 };
 const MOST: Record<Thing, number> = { kerb: 700, parked: 130, bench: 60, bin: 60, bollard: 180, bicycles: 50, planter: 90, awning: 220, cafe: 120, cornice: 260, balcony: 620, unit: 320, cover: 40, drain: 50, pit: 60, folk: 60 };
 /** The walls' tints, a colour in one number. */
 const WALL_PAINTS = WALL_TINTS.map((hex) => parseInt(hex.slice(1), 16));
@@ -24,7 +24,9 @@ const WALL_PAINTS = WALL_TINTS.map((hex) => parseInt(hex.slice(1), 16));
 const FINE_CARS_M = 26;
 /** Closer than this people have all their corners. */
 const PEOPLE_CLOSE_M = 20;
-const PEOPLE_REACH_M = 135, FLOATS = 12;
+const PEOPLE_REACH_M = 50, FLOATS = 12;
+/** Those who walk come and go between these distances, out of sight. */
+const PEOPLE_FROM_M = 52, PEOPLE_TO_M = 85;
 /** Settled people that are allowed for, beside those who walk. */
 const SETTLED_MOST = 80;
 /** Who sits about changes in steps, not with every minute. */
@@ -487,7 +489,7 @@ export class StreetLife {
     this.options = options;
     this.walker = { east: options.east, north: options.north };
     this.toCity = Matrix4.inverseTransformation(options.frame, new Matrix4());
-    this.people = options.net ? new PassersBy(options.net, options.people, options.blocked, options.east, options.north, Math.round(options.people * options.busy)) : null;
+    this.people = options.net ? new PassersBy(options.net, options.people, options.blocked, options.east, options.north, Math.round(options.people * options.busy), PEOPLE_FROM_M, PEOPLE_TO_M) : null;
     this.busy = options.busy;
     const crowd = (name: string, shape: models.Shape, most: number, reach: number, from = 0) => { this.crowds[name] = { shape, most: options.small ? Math.ceil(most * 0.6) : most, reach, from, rows: new Float32Array(most * FLOATS), count: 0, fresh: true }; };
     crowd("brolly", models.umbrella(), options.people, PEOPLE_REACH_M);
@@ -552,7 +554,7 @@ export class StreetLife {
           for (const v of [-1.35, 0, 1.35]) this.bodies.push([x + sin * v, y + cos * v, 0.85]);
           continue;
         }
-        if (cast && (thing === "bench" || thing === "cafe" || thing === "folk")) settle(thing satisfies Haunt, x, y, heading, size, own, z, REACH[thing] - 8, cast.picks, rain, late, settled, busy);
+        if (cast && (thing === "bench" || thing === "cafe" || thing === "folk")) settle(thing satisfies Haunt, x, y, heading, size, own, z, PEOPLE_REACH_M, cast.picks, rain, late, settled, busy);
         if (thing === "folk") continue;
         if (HUNG.has(thing)) { const [high, tint] = unhung(own); this.add(crowd, x, y, sin, cos, thing === "unit" ? 1 : size, 1, 1, WALL_PAINTS[tint] ?? 0, z + high, 0, 0, 1); continue; }
         this.add(crowd, x, y, sin, cos, thing === "awning" ? size : 1, thing === "kerb" ? size : 1, 1, thing === "bicycles" ? Math.floor(own * 8) : own, z, 0, 0, thing === "bicycles" ? -2 : 0);

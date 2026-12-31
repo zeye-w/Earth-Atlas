@@ -22,6 +22,8 @@ export function localHour(time: number, city: string, longitude: number): number
 const DAY: ReadonlyArray<readonly [hour: number, share: number]> = [
   [0, 0.16], [2, 0.06], [4.5, 0.05], [6, 0.18], [8.5, 0.85], [10, 0.7], [12.5, 1], [15, 0.75], [18, 1], [20, 0.8], [22, 0.42], [24, 0.16],
 ];
+/** Of the people there is room for, at the busiest hour: quiet streets, and less to draw. */
+export const PEOPLE_SHARE = 0.5;
 /** What the lights chosen by hand stand for. */
 export const CHOSEN_HOURS = { day: 14, dusk: 18.5, night: 22 } as const;
 
