@@ -49,7 +49,10 @@ def above_the_streets(name, heights, step):
     low = np.percentile(heights[town], 20)
     level += (np.minimum(low, level) - level) * u * u * (3 - 2 * u)
     t = np.clip((away * step - 0.5 * step) / 280, 0, 1)
-    return np.maximum(0, heights - level) * t * t * (3 - 2 * t)
+    hills = np.maximum(0, heights - level) * t * t * (3 - 2 * t)
+    # Plains and low rises stay with the level ground, on which suburbs are drawn.
+    v = np.clip((ndimage.maximum_filter(hills, max(3, round(500 / step))) - 25) / 65, 0, 1)
+    return hills * v * v * (3 - 2 * v)
 
 
 def build(name):
