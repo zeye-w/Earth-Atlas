@@ -568,7 +568,7 @@ export function plantTrees(plan: CityPlan, limit: number, reach: number, streame
   const random = randomFrom(plan.buildings.length + plan.roads.length * 7919);
   // Launch pads stand clear, and roads in open country are not avenues.
   const inside = (x: number, y: number) => { const away = Math.hypot(x, y); return away < reach && (!plan.ground || away > PAD_OPEN_M); };
-  const street: Tree[] = [], park: Tree[] = [];
+  const { trees: few } = styleOf(plan), street: Tree[] = [], park: Tree[] = [];
   const under = decksOver(raisedRoads(plan)), mapped = unpackLine(plan.trees ?? [], plan.unit);
   for (let i = 0; i < mapped.length; i += 2) if (inside(mapped[i], mapped[i + 1]) && !under(mapped[i], mapped[i + 1], 2.5).length && (!streamed || at(mapped[i],mapped[i+1],0)<125)) street.push({ x: mapped[i], y: mapped[i + 1], height: 7 + random() * 6, tone: random() });
   const mappedCount=street.length;
@@ -584,7 +584,7 @@ export function plantTrees(plan: CityPlan, limit: number, reach: number, streame
       for (; next < length; next += 13 + random() * 9) {
         for (const side of [-1, 1]) {
           const x = points[i] + dx / length * next - side * dy / length * aside, y = points[i + 1] + dy / length * next + side * dx / length * aside;
-          if (random() < 0.75 && inside(x, y) && at(x, y, 0) < 60) street.push({ x, y, height: 7 + random() * 5, tone: random() });
+          if (random() < 0.75 * (few?.street ?? 1) && inside(x, y) && at(x, y, 0) < 60) street.push({ x, y, height: 7 + random() * 5, tone: random() });
         }
       }
       next -= length;
@@ -599,6 +599,9 @@ export function plantTrees(plan: CityPlan, limit: number, reach: number, streame
   // In the greenery between the houses.
   const garden = yardsOf(plan).filter(({ x, y, tree }) => tree && inside(x, y) && at(x, y, 0) < 60).map(({ x, y }): Tree => ({ x, y, height: 5 + random() * 6, tone: random() }));
   // Too many: keep an even sample of all.
-  const all = [...street, ...park, ...garden], keep = Math.min(1, limit / Math.max(1, all.length));
-  return all.filter(() => random() < keep);
+  const share = (trees: Tree[], part = 1) => part < 1 ? trees.filter(() => random() < part) : trees;
+  const all = [...street, ...share(park, few?.park), ...share(garden, few?.garden)], keep = Math.min(1, limit / Math.max(1, all.length));
+  const kept = all.filter(() => random() < keep);
+  // The shader (cityStreets.ts) tells the kind of tree by its tone: here evergreens, and those that turn yellow.
+  return few ? kept.map((tree) => ({ ...tree, height: tree.height * few.tall, tone: (Math.floor(tree.tone * 70) + 0.02 + 0.33 * random()) / 71.7 })) : kept;
 }

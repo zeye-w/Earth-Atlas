@@ -135,7 +135,7 @@ export class CityScenery {
     this.options = options;
     this.ground = new Material({ translucent: false, fabric: {
       type: "TerraScopeCityGround",
-      uniforms: { sea: Material.DefaultImageId, seaHalf: 0, aurora: 0, clock: 0, plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, outpost: new Cartesian3(0, 0, 0.001), fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, wild: 0, night: 0, cityAir: new Cartesian4(), season: new Cartesian4(), wet: 0, sun: new Cartesian3(0, 0, 1), heights: Material.DefaultImageId, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3(), glow: new Cartesian4(), leafy: 0 },
+      uniforms: { northern: 0, sea: Material.DefaultImageId, seaHalf: 0, aurora: 0, clock: 0, plan: Material.DefaultImageId, light: Material.DefaultImageId, base: Color.fromCssColorString(GROUND_COLOR), half: SHEET_M, drawn: 0, outpost: new Cartesian3(0, 0, 0.001), fine: Material.DefaultImageId, fineLight: Material.DefaultImageId, finePlace: new Cartesian3(0, 0, 1), fineDrawn: 0, wild: 0, night: 0, cityAir: new Cartesian4(), season: new Cartesian4(), wet: 0, sun: new Cartesian3(0, 0, 1), heights: Material.DefaultImageId, burst: new Cartesian3(0, 0, 300), burstColor: new Cartesian3(), glow: new Cartesian4(), leafy: 0 },
       source: `${hazeGlsl("cityAir")}${BURST_GLSL}
       float groundHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float groundNoise(vec2 p) {
@@ -240,6 +240,8 @@ export class CityScenery {
         tuft = mix(tuft, mix(color * vec3(1.06, 0.95, 0.88), vec3(0.40, 0.31, 0.19), 0.7 * smoothstep(0.60, 0.85, groundNoise(metres / 4.0))), season.y * 0.8);
         tuft = mix(tuft, vec3(dot(color, vec3(0.4, 0.5, 0.1))) * vec3(1.12, 1.02, 0.78), season.z * 0.75);
         color = mix(color, tuft, 1.0 - paved);
+        // In the far north it is thin, and mixed with moss.
+        color = mix(color, mix(vec3(dot(color, vec3(0.4, 0.5, 0.1))), color, 0.55) * mix(vec3(1.02, 0.98, 0.88), vec3(1.16, 1.02, 0.84), groundNoise(metres / 33.0)), northern * (1.0 - paved));
         // Grass is mown, trodden and dry in places.
         color = mix(color, color * mix(vec3(0.82, 0.92, 0.80), vec3(1.16, 1.06, 0.92), groundNoise(metres / 27.0)), (1.0 - paved) * 0.8);
         float water = max(offshore * (1.0 - inside), smoothstep(0.10, 0.17, color.b - color.r) * max(inside, offshore));
@@ -361,6 +363,7 @@ export class CityScenery {
         return m;
       }`,
     } });
+    this.ground.uniforms.northern = options.around ? 1 : 0;
     this.materials = [this.ground, sky];
 
     const s = SHEET_M;
